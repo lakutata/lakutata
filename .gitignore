@@ -298,6 +298,8 @@ build/**/*
 !.postpublish.js
 # Re-ignore OS junk files that the src negation above would otherwise re-include
 **/.DS_Store
+# Gradle's project cache, written when an editor opens the Android project of a template (after the packages/ negations)
+.gradle/
 package-lock.json
 #The website installs its tools from its own lockfile (its builds are repeatable)
 !website/package-lock.json
