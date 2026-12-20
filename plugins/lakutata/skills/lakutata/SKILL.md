@@ -1,15 +1,15 @@
 ---
 name: lakutata
 description: >-
-  Writes, changes and tests applications built on lakutata 3.x, the IoC application framework for Node.js and TypeScript
-  (web services and APIs, command line tools, Electron and NW.js desktop applications, React Native mobile applications
-  for Android, iOS and HarmonyOS, services on devices, MCP servers). Use it when a project depends on "lakutata" or
-  "@lakutata/*", imports from 'lakutata' or 'lakutata/...', calls Application.run(), has classes extending Component,
-  Provider, Controller or DTO, uses decorators such as @Inject, @Configurable, @Expect, @GET, @POST, @CLIAction,
-  @ServiceAction, @Schedule or @QueueAction, calls buildEntrypoints() or an adapter such as expressHTTPEntrypoint(),
-  extends "lakutata/tsconfig.json", or runs the lakutata command (@lakutata/cli). Also for creating a project from a
-  lakutata template, and for upgrading to 3.x a lakutata 2.x project or a 1.x one (packages @lakutata/core 1.x,
-  @lakutata-component/*, @lakutata-module/*).
+  Writes, changes, tests, packages and deploys applications built on lakutata 3.x, the IoC application framework for
+  Node.js and TypeScript; creates projects from its templates, and upgrades 2.x and 1.x projects (@lakutata/core 1.x,
+  @lakutata-component/*, @lakutata-module/*) to 3.x. Use it whenever code, configuration, scripts, a Dockerfile or
+  container images change in a project that depends on "lakutata" or "@lakutata/*", imports from 'lakutata' or
+  'lakutata/...', calls Application.run(), has classes extending Component, Provider, Controller or DTO, uses decorators
+  such as @Inject, @Configurable, @Expect, @GET, @POST, @CLIAction, @ServiceAction, @Schedule or @QueueAction, calls
+  buildEntrypoints() or an adapter such as expressHTTPEntrypoint(), extends "lakutata/tsconfig.json", or runs the
+  lakutata command (@lakutata/cli). For web services and APIs, command line tools, Electron and NW.js desktop
+  applications, React Native mobile applications, services on devices and MCP servers.
 license: MIT
 metadata:
   framework: lakutata
@@ -91,10 +91,20 @@ website.
 | Listening on a network interface whatever its addresses (the `interface` option of the entrypoints, or `@lakutata/netif` alone); the interfaces and their changes | `Netif.md` |
 | Serial ports and classic Bluetooth devices: opening a port as a stream, its line and modem lines, finding it by its USB ids, unplugged devices (`@lakutata/serial`) | `Serial.md` |
 | WebRTC: the signaling, a TURN server, a media server, peer connections, service actions over data channels, a browser client (`@lakutata/webrtc`) | `WebRTC.md` |
-| Bundles, executables, installers | `Packaging.md`, `Installers.md` |
+| Bundles, executables, installers; container images | `Packaging.md`, `Installers.md` |
 | A whole application of a kind (REST API, CLI tool, web, desktop or mobile application, calls between services, background jobs, MCP server, service on a device) | `examples/README.md` and its pages |
 | A 2.x project to bring to 3.x | `https://lakutata.com/doc/en/UpgradingFrom2.md` (the installed 2.x package does not have it) |
 | A 1.x project to bring to 3.x | `https://lakutata.com/doc/en/UpgradingFrom1.md` (the installed 1.x packages do not have it) |
+
+**Use what the framework provides before another library.** Read its guide first, and do not import the library
+yourself, even when the task names it (a driver named in a task is the `type` of the database):
+
+| Need | Use | Not |
+|---|---|---|
+| A database, SQLite included | `buildDatabaseOptions()` with the entities and repositories of `lakutata/orm` (`Database.md`) | `better-sqlite3`, `pg` or `mysql2` imported in a component |
+| Password hashes | `PasswordHash` from `lakutata/provider/passwordHash` (`Security.md`) | `bcrypt`, `crypto.scrypt` |
+| Jobs; locks; caches; queues | `@Schedule`; `lakutata/com/mutex`; `lakutata/com/cacher`; `lakutata/com/queue` | `setInterval`, another package |
+| Logs; HTTP errors | `@Inject('log')`; an `Exception` subclass | `console.log`; a status set by hand |
 
 ## A project
 
@@ -141,26 +151,22 @@ Import only from the subpaths of the packages (the main ones are below; the `exp
 | `lakutata/com/i18n`, `lakutata/com/monitor`, `lakutata/com/docker`, `lakutata/com/containerd` | Other components |
 | `lakutata/security`, `lakutata/provider/passwordHash`, `lakutata/utils` | Security, password hashes, helpers |
 
-Separate packages: `@lakutata/cli` (the `lakutata` command), `@lakutata/nats`, `@lakutata/grpc`, `@lakutata/mcp`,
-`@lakutata/dbus`, `@lakutata/webrtc` (WebRTC: the signaling, a TURN server, a media server, peer connections, the
-service actions of an application called through data channels, a browser client), `@lakutata/ffi` (the C functions of
-native libraries, declared with the C declarations of their headers), `@lakutata/math` (symbolic and numeric
-mathematics: equations, derivatives, integrals, limits, matrices, statistics, decimals of any precision; plain
-functions, no component), `@lakutata/barcode` (barcodes and QR codes: 32 formats generated as PNG, SVG or pixels and
-read from images; a component, `Barcode`), `@lakutata/netif` (servers and UDP sockets listening on a network interface
-whatever its addresses, the interfaces of the machine and their changes; plain classes, no component; the entrypoints
-that listen on a port use it through their `interface` option), `@lakutata/mongo-embedded` (the embedded MongoDB of the
-`mongo-embedded` databases of `lakutata/orm`, compiled when installed), `@lakutata/thermal` (receipts, labels and
-wristbands written in HTML, rendered to a thermal printer's dots and encoded as ESC/POS, TSPL or ZPL; plain functions),
-`@lakutata/thermal-printer` (a component, `ThermalPrinterManager`, finding printers and opening them from definitions
-saved as JSON; a provider, `ThermalPrinter`, for each), `@lakutata/serial` (serial ports and classic Bluetooth devices
-as streams; plain functions), `@lakutata/ldap` (LDAP: the components `LDAPClient` and `LDAPServer`, and
-`DirectoryBackend` keeping the entries of the server in the application's database), `@lakutata/ldap-engine` (the LDAP
-protocol, client and server without an application; plain functions and classes). The packages with native code
-(`@lakutata/barcode`, `@lakutata/netif`, `@lakutata/thermal`, `@lakutata/serial`, `@lakutata/math`,
-`@lakutata/mongo-embedded`) compile it when they are installed, which needs Python 3 and a C++ compiler. The adapters
-and drivers need their library installed (`express`, `fastify`, `commander`, `socket.io`, `ws`, `pg`, `mysql2`,
-`better-sqlite3`, `ioredis`…): they are optional peer dependencies, of `lakutata` or of the package that uses them.
+Separate packages, installed when they are needed (the table of guides says what each one does):
+
+- With components or providers: `@lakutata/barcode` (`Barcode`), `@lakutata/ldap` (`LDAPClient`, `LDAPServer`,
+  `DirectoryBackend`), `@lakutata/thermal-printer` (`ThermalPrinterManager`, and a provider, `ThermalPrinter`, for each
+  printer).
+- Plain functions and classes, no component: `@lakutata/ffi`, `@lakutata/ldap-engine`, `@lakutata/math`,
+  `@lakutata/netif` (the entrypoints that listen on a port use it through their `interface` option),
+  `@lakutata/serial`, `@lakutata/thermal`.
+- The others: `@lakutata/cli` (the `lakutata` command), `@lakutata/dbus`, `@lakutata/grpc`, `@lakutata/mcp`,
+  `@lakutata/mongo-embedded` (the embedded MongoDB of the `mongo-embedded` databases of `lakutata/orm`),
+  `@lakutata/nats`, `@lakutata/webrtc`.
+
+The packages with native code (`barcode`, `netif`, `thermal`, `serial`, `math`, `mongo-embedded`) compile it when they
+are installed, which needs Python 3 and a C++ compiler. The adapters and drivers need their library installed
+(`express`, `fastify`, `commander`, `socket.io`, `ws`, `pg`, `mysql2`, `better-sqlite3`, `ioredis`…): they are optional
+peer dependencies, of `lakutata` or of the package that uses them.
 
 ## An application
 
@@ -330,3 +336,6 @@ Application
 12. A test file launches the application once, in `before()`, on a port of its own (`node --test` runs files in
     parallel), and calls `await app.dispose()` in `after()`, or the test run never ends. `Application.run()` launches
     once per process.
+13. `docker buildx build` attaches attestations to an image: an extra `unknown/unknown` entry, which makes the pushed
+    tag invalid in some registries (GitLab's). Build every image to push with `--provenance=false --sbom=false`, and
+    one for several platforms also with `--output type=image,push=true,oci-mediatypes=false`.

@@ -82,7 +82,7 @@ DeepSeek Harness（`dsh`）是 DeepSeek 的开源智能体框架，目前处于�
 - **文件夹：** 项目根目录（最近的、包含 `.git` 的上级文件夹；没有时为当前文件夹）中的 `.dsh/skills` 或 `.agents/skills`，其次是用户目录中的 `~/.dsh/skills` 或 `~/.agents/skills`。多个文件夹中有同名技能时，按此顺序采用第一个。
 - **确认：** 在 Web 界面中新建一个会话，在输入框中输入 `/`，候选项中会出现 `lakutata`。在 Web 界面和终端界面中，输入 `/lakutata` 都可以主动使用该技能。智能体无需重启即可发现新增或修改的技能，但已经打开的会话不会刷新候选项，此时请完整输入 `/lakutata`。
 - **更新：** `npx skills update lakutata`；对于手动复制的文件夹，重新复制一次即可。
-- **注意：** 默认情况下，模型只能看到技能描述的前 500 个字符，而该技能的描述更长，其中关于新建项目、从 1.x 或 2.x 升级的部分会被截断。执行这两类任务时，请输入 `/lakutata`。
+- **注意：** 默认情况下，模型只能看到技能描述的前 500 个字符，而该技能的描述更长。如果模型在执行任务时没有自动加载该技能，请输入 `/lakutata`。
 - **官方文档：** [本地技能](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.zh.md)、[在消息中使用技能](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-skill/README.zh.md)。
 
 ## Devin Desktop

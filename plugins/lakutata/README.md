@@ -155,9 +155,8 @@ from one version to the next.
   without a restart, but the suggestions of a session that is already open are not refreshed: type `/lakutata` in full
   there.
 - **Update:** `npx skills update lakutata`; a manually copied folder is updated by copying it again.
-- **Note:** by default, the model sees only the first 500 characters of a skill's description, and this skill's is
-  longer: the part about creating a project and upgrading one from 1.x or 2.x is cut off. Type `/lakutata` for these
-  tasks.
+- **Note:** by default, the model sees only the first 500 characters of a skill's description, which is longer for this
+  skill. If the model does not load the skill by itself for a task, type `/lakutata`.
 - **Its documentation:**
   [Local skills](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md),
   [Using a skill in a message](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-skill/README.md).
