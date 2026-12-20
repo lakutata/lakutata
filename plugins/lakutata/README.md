@@ -25,11 +25,36 @@ The details come from the documentation, in this order:
    read `node_modules`. They follow the latest sources, so the installed package takes precedence when both exist.
 
 The skill therefore seldom has to be updated when the framework changes. Some assistants keep `node_modules` away from
-their file tools (Cursor, Devin Desktop and Gemini CLI, for example; see their sections); the skill then reads the
+their file tools (Devin Desktop, Gemini CLI and Grok Build, for example; see their sections); the skill then reads the
 guides through a shell command, or from this website.
 
 Once installed, an assistant uses the skill automatically when a task involves Lakutata, as the skill's description
 says. Each section also says how to ask for it explicitly.
+
+## Antigravity
+
+This section covers the Antigravity app, the Antigravity IDE and Antigravity CLI (`agy`), which replaces Gemini CLI for
+most individual users.
+
+- **Install:** `npx skills add lakutata/lakutata -a antigravity-cli` writes the skill to `.agents/skills/lakutata` in
+  the project (with `-g`, to `~/.gemini/config/skills`, which the app, the IDE and the CLI all read); or copy the
+  folder.
+- **Folders:** `.agents/skills` in the project; the app and the CLI also read it in each parent folder up to the
+  repository root. In your home folder, `~/.gemini/config/skills`; the app and the CLI also read `~/.agents/skills`. The
+  CLI alone also reads `~/.gemini/skills`, where `gemini skills install` writes, and `~/.gemini/antigravity-cli/skills`:
+  a skill there takes precedence over one with the same name anywhere else. Antigravity does not read `.gemini/skills`
+  in the project: move a skill installed there for Gemini CLI to `.agents/skills`.
+- **Check:** in the app, Settings > Projects > your project lists a project's skills under Customizations, and the
+  Installed tab of Plugins lists those in your home folder; in the CLI, `/skills`; in the IDE, the Customizations menu
+  of the agent side panel. In the app and the CLI, type `/lakutata` to use the skill explicitly.
+- **Update:** `npx skills update lakutata`; a manually copied folder is updated by copying it again. The change applies
+  from your next message; in a running CLI session, `/skills reload` also updates the list of skills and the commands.
+- **Note:** in the IDE's strict mode, the agent cannot open the files that git ignores, such as `node_modules`. The
+  skill then reads the guides from this website, once `lakutata.com` is on the browser allowlist or you approve the
+  request, or with a terminal command that you are asked to approve. In the app, remote conversations load only the
+  skills committed to `.agents/skills` in the repository and those uploaded in Customizations > Skills.
+- **Its documentation:** [Agent skills](https://antigravity.google/docs/skills/),
+  [Migrating from Gemini CLI](https://antigravity.google/docs/cli/gcli-migration/).
 
 ## Claude Code
 
@@ -81,23 +106,6 @@ says. Each section also says how to ask for it explicitly.
   skills.
 - **Its documentation:** [Skills](https://docs.cline.bot/customization/skills).
 
-## CodeBuddy
-
-- **Install:** `npx skills add lakutata/lakutata -a codebuddy` writes the skill to `.codebuddy/skills/lakutata` in the
-  project (with `-g`, to `~/.codebuddy/skills`). The CodeBuddy IDE can also import it, with the Import Skill button at
-  the top right of its Skills settings. 
-- **Folders:** CodeBuddy Code (the CLI) reads `.codebuddy/skills` in the project and `~/.codebuddy/skills` in your home
-  folder; a project skill takes precedence over one with the same name in your home folder. The IDE reads
-  `.codebuddy/skills` in the workspace; its documentation does not name the folder in your home folder.
-- **Check:** `/skills` in CodeBuddy Code lists the loaded skills; the IDE lists them in its settings, as Project Skills
-  and User Skills. Ask for the lakutata skill by name to use it explicitly.
-- **Update:** its documentation does not say. A skill installed with `npx skills` is updated by
-  `npx skills update lakutata`; a manually copied folder, by copying it again.
-- **Note:** the documentation of the CodeBuddy plugins for VS Code and JetBrains does not mention skills: use CodeBuddy
-  Code or the CodeBuddy IDE.
-- **Its documentation:** [Skills of CodeBuddy Code](https://www.codebuddy.ai/docs/cli/skills),
-  [Skills of the IDE](https://www.codebuddy.ai/docs/ide/Features/Skills).
-
 ## Codex
 
 - **Install:** Codex installs this repository's plugin from its marketplace:
@@ -131,26 +139,28 @@ says. Each section also says how to ask for it explicitly.
 - **Its documentation:** [Build skills](https://learn.chatgpt.com/docs/build-skills),
   [Plugins](https://learn.chatgpt.com/docs/plugins).
 
-## Cursor
+## DeepSeek Harness
 
-- **Install:** open Customize, choose From GitHub Repository and enter this repository's address,
-  `https://github.com/lakutata/lakutata`; then select Install on the `lakutata` plugin and choose a project or user
-  scope. In the Cursor CLI, `agent plugin marketplace add https://github.com/lakutata/lakutata`, then install the plugin
-  from `/plugin`. Or `npx skills add lakutata/lakutata -a cursor`, which writes the skill to `.agents/skills/lakutata`
-  in the project (with `-g`, to `~/.cursor/skills`).
-- **Folders:** `.cursor/skills` or `.agents/skills` in the project, `~/.cursor/skills` or `~/.agents/skills` in your
-  home folder; Cursor also loads `.claude/skills` and `~/.claude/skills`.
-- **Check:** open Customize in the sidebar, then Skills. In the Agent chat, type `/` and search for `lakutata` to use
-  the skill explicitly; in the Cursor CLI, `/skills` lists the skills. Cursor looks for skills when it starts.
-- **Update:** a team marketplace is updated with Refresh, or after each push with Enable Auto Refresh. For a
-  repository imported by one user, Cursor staff confirmed on its forum that the plugin stays on the commit it was
-  imported at, a known bug: until it is fixed, `npx skills` keeps the skill up to date with
-  `npx skills update lakutata`. A manually copied folder is updated by copying it again; then restart Cursor.
-- **Note:** Cursor blocks the files it ignores from its Agent, and it ignores `node_modules` by default: the agent
-  cannot open the installed package's guides with its file tools. The skill then reads them with a terminal command,
-  which Cursor does not block, or from this website. Cloud Agents receive the skills in `~/.cursor/skills`, not those in
-  `~/.agents/skills`.
-- **Its documentation:** [Agent Skills](https://cursor.com/docs/skills), [Plugins](https://cursor.com/docs/plugins).
+DeepSeek Harness (`dsh`) is DeepSeek's open-source agent harness. It is a developer preview, so its behavior can change
+from one version to the next.
+
+- **Install:** `npx skills add lakutata/lakutata -a universal` writes the skill to `.agents/skills/lakutata` in the
+  project (with `-g`, to `~/.agents/skills`); or copy the `lakutata` folder (from
+  [the zip](https://lakutata.com/lakutata-skill.zip)) to one of the folders below.
+- **Folders:** `.dsh/skills` or `.agents/skills` at the project root (the nearest parent folder that contains `.git`, or
+  the current folder when there is none), then `~/.dsh/skills` or `~/.agents/skills` in your home folder. When several
+  hold a skill with the same name, the first one in this order is used.
+- **Check:** start a new session in the web UI and type `/` in the message box: `lakutata` is among the suggestions.
+  `/lakutata` uses the skill explicitly, in the web UI and in the terminal UI. The agent finds new and changed skills
+  without a restart, but the suggestions of a session that is already open are not refreshed: type `/lakutata` in full
+  there.
+- **Update:** `npx skills update lakutata`; a manually copied folder is updated by copying it again.
+- **Note:** by default, the model sees only the first 500 characters of a skill's description, and this skill's is
+  longer: the part about creating a project and upgrading one from 1.x or 2.x is cut off. Type `/lakutata` for these
+  tasks.
+- **Its documentation:**
+  [Local skills](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md),
+  [Using a skill in a message](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-skill/README.md).
 
 ## Devin Desktop
 
@@ -182,6 +192,10 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
 
 ## Gemini CLI
 
+Since June 18, 2026, Gemini CLI no longer serves the free tier or the Google AI Pro and Ultra subscriptions; it still
+works with a paid API key or a Gemini Code Assist Standard or Enterprise license. Other users continue with Antigravity
+CLI (see Antigravity).
+
 - **Install:**
 
   ```bash
@@ -190,7 +204,7 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
 
   This installs it for you, in `~/.gemini/skills`; add `--scope workspace` to install it in the project
   (`.gemini/skills`). Or `npx skills add lakutata/lakutata -a gemini-cli`, which writes the skill to
-  `.agents/skills/lakutata` in the project (with `-g`, to `~/.gemini/skills`).
+  `.agents/skills/lakutata` in the project (with `-g`, to `~/.agents/skills`).
 - **Folders:** `.gemini/skills` or `.agents/skills` in the project, `~/.gemini/skills` or `~/.agents/skills` in your
   home folder; a project skill takes precedence over one with the same name in your home folder.
 - **Check:** `/skills list` in a session, or `gemini skills list` in a shell. Gemini CLI looks for skills when a session
@@ -232,7 +246,7 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
     ```
 
   - Or `npx skills add lakutata/lakutata -a github-copilot`, which writes the skill to `.agents/skills/lakutata` in the
-    project (with `-g`, to `~/.copilot/skills`).
+    project (with `-g`, to `~/.agents/skills`).
   - Or, with the GitHub CLI, `gh skill install lakutata/lakutata lakutata --agent github-copilot --scope project` (see
     the last section), which writes the skill to `.agents/skills/lakutata` in the project (with `--scope user`, to
     `~/.copilot/skills`).
@@ -252,10 +266,42 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
 - **Its documentation:** [Agent skills](https://docs.github.com/en/copilot/concepts/customizations/agent-skills),
   [Agent plugins in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-plugins).
 
+## Grok Build
+
+Cursor is now Grok Build. The name covers the desktop app (the Agents Window and the editor) and the Terminal UI
+(`grok`), which read different folders; the app's folders are still named `.cursor`.
+
+- **Install:** for the desktop app, open Customize, choose From GitHub Repository and enter this repository's address,
+  `https://github.com/lakutata/lakutata`, then install the `lakutata` plugin; or
+  `npx skills add lakutata/lakutata -a cursor`, which writes the skill to `.agents/skills/lakutata` in the project (with
+  `-g`, to `~/.agents/skills`). For the Terminal UI, `npx skills add lakutata/lakutata -a grok` writes it to
+  `.grok/skills/lakutata` (with `-g`, to `~/.grok/skills`). On the Teams and Enterprise plans, an admin can import this
+  repository for the whole team: in Dashboard > Plugins & MCPs > Team marketplaces, click New marketplace, choose Import
+  from a repository and paste the same address; the members then find the plugin in Customize.
+- **Folders:** the desktop app reads `.agents/skills` or `.cursor/skills` in the project and `~/.agents/skills` or
+  `~/.cursor/skills` in your home folder; it also loads `.claude/skills` and `.codex/skills`, in both places. The
+  Terminal UI reads `.grok/skills` in the project, and `~/.grok/skills` or `~/.agents/skills` in your home folder; by
+  default, it also scans the `.cursor` and Claude skills folders. For a skill used in both, the documentation recommends
+  `~/.agents/skills`.
+- **Check:** in the desktop app, open Customize in the sidebar, then Skills; in the chat, type `/` and search for
+  `lakutata` to use the skill explicitly. In the Terminal UI, `/skills` lists the skills and `/lakutata` uses this one;
+  in a shell, `grok inspect` shows what it finds in the current folder. The desktop app looks for skills when it starts.
+- **Update:** `npx skills update lakutata`; a manually copied folder is updated by copying it again; then restart Grok
+  Build. A team marketplace is updated with Refresh. The documentation does not say how a plugin imported by one user is
+  updated.
+- **Note:** the desktop app blocks the files it ignores from its agent, and it ignores `node_modules` by default: the
+  agent cannot open the installed package's guides with its file tools. The skill then reads them with a terminal
+  command, which is not blocked, or from this website. Cloud Agents never receive the skills in `~/.agents/skills`: copy
+  the folder to `~/.cursor/skills` and turn on Sync Skills for Cloud Agents.
+- **Its documentation:** [Agent skills](https://docs.grok.com/build/agents-window/skills),
+  [Plugins](https://docs.grok.com/build/agents-window/plugins),
+  [Skills in the Terminal UI](https://docs.grok.com/build/features/skills-plugins-marketplaces).
+
 ## Kiro
 
 - **Install:** in the Kiro IDE, open Agent Steering & Skills in the Kiro panel, click +, choose Import a skill, then
-  GitHub, and paste the skill folder's address:
+  Import skill from a repository URL (Import skill from GitHub in earlier versions), and paste the skill folder's
+  address:
 
   ```text
   https://github.com/lakutata/lakutata/tree/main/plugins/lakutata/skills/lakutata
@@ -266,7 +312,9 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
   enter for a power in a repository subfolder. For the Kiro CLI, `npx skills add lakutata/lakutata -a kiro-cli` writes
   the skill to `.kiro/skills/lakutata` in the project (with `-g`, to `~/.kiro/skills`).
 - **Folders:** `.kiro/skills` in the project and `~/.kiro/skills` in your home folder; a project skill takes precedence
-  over one with the same name in your home folder. Kiro's documentation does not name `.agents/skills`.
+  over one with the same name in your home folder. The Kiro CLI, from version 3.7.1, also reads `.agents/skills` in the
+  project and `~/.agents/skills` in your home folder; in each of the two places, a skill in `.kiro/skills` takes
+  precedence over one with the same name in `.agents/skills`.
 - **Check:** in the IDE, the Agent Steering & Skills section; in the CLI, `/context show` lists the session's skills.
   Type `/lakutata` to use the skill explicitly. The CLI looks for skills when a new chat session starts.
 - **Update:** its documentation does not say for skills: import the skill again in the IDE. A power has Check for
@@ -280,7 +328,7 @@ Windsurf was renamed Devin Desktop on June 2, 2026. Devin Local, its agent, read
 ## OpenCode
 
 - **Install:** OpenCode has no installer for skills. `npx skills add lakutata/lakutata -a opencode` writes the skill to
-  `.agents/skills/lakutata` in the project (with `-g`, to `~/.config/opencode/skills`); or copy the folder.
+  `.agents/skills/lakutata` in the project (with `-g`, to `~/.agents/skills`); or copy the folder.
 - **Folders:** `.opencode/skills`, `.agents/skills` or `.claude/skills`, in each folder from the current one up to the
   git worktree root; `~/.config/opencode/skills`, `~/.agents/skills` or `~/.claude/skills` in your home folder.
 - **Check:** in OpenCode 1, `opencode debug skill` lists the skills; OpenCode 2's documentation gives no list. In
@@ -350,6 +398,48 @@ Tongyi Lingma (通义灵码) was renamed Qoder CN on May 20, 2026.
   files, choose yes.
 - **Its documentation:** [Skills](https://docs.trae.ai/ide/skills),
   [Skills of Trae CN](https://docs.trae.cn/ide_skills).
+
+## WorkBuddy
+
+WorkBuddy is Tencent's desktop AI assistant for everyday work, which can also be used for software development.
+WorkBuddy Code, the coding assistant formerly named CodeBuddy, is a separate product: see the next section.
+
+- **Install:** open Skills, click Add Skill > Upload Skill, and select
+  [the zip](https://lakutata.com/lakutata-skill.zip); WorkBuddy runs a security check, then installs the skill for all
+  your projects.
+- **Folders:** the documentation of the international version says that a skill can also be placed in the project's
+  skills folder, but does not name the folders. The Chinese version keeps uploaded skills in `~/.workbuddy/skills`; in
+  coding tasks, it also reads `.codebuddy/skills` in the project, where `npx skills add lakutata/lakutata -a codebuddy`
+  writes the skill, and `~/.codebuddy/skills` in your home folder.
+- **Check:** the Skills page lists the installed skills, with a switch for each. Ask for the lakutata skill by name to
+  use it explicitly.
+- **Update:** its documentation does not say. Uninstall the uploaded skill and upload the new zip; a skill installed
+  with `npx skills` is updated by `npx skills update lakutata`.
+- **Note:** a skill that you turn off is no longer used in new conversations, but a conversation that has already loaded
+  it keeps it.
+- **Its documentation:**
+  [Skills](https://www.workbuddy.ai/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills), and in
+  Chinese,
+  [Projects](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Project).
+
+## WorkBuddy Code
+
+CodeBuddy is now WorkBuddy Code. Its command is still `codebuddy`, and its folders are still named `.codebuddy`.
+
+- **Install:** `npx skills add lakutata/lakutata -a codebuddy` writes the skill to `.codebuddy/skills/lakutata` in the
+  project (with `-g`, to `~/.codebuddy/skills`). The WorkBuddy Code IDE can also import it, with the Import Skill button
+  at the top right of its Skills settings.
+- **Folders:** the CLI reads `.codebuddy/skills` in the project and `~/.codebuddy/skills` in your home folder; a project
+  skill takes precedence over one with the same name in your home folder. The IDE reads `.codebuddy/skills` in the
+  workspace; its documentation does not name the folder in your home folder.
+- **Check:** in the CLI, `/skills` lists the loaded skills, and `/lakutata` uses this one explicitly. The IDE lists them
+  in its settings, as Project Skills and User Skills; ask for the lakutata skill by name to use it explicitly.
+- **Update:** its documentation does not say. A skill installed with `npx skills` is updated by
+  `npx skills update lakutata`; a manually copied folder, by copying it again.
+- **Note:** a skill turned off in `/skills` cannot be used with `/lakutata` either. In the IDE, turn it on or off in
+  Settings > Skills.
+- **Its documentation:** [Skills of the CLI](https://www.workbuddy.ai/docs/cli/skills),
+  [Skills of the IDE](https://www.workbuddy.ai/docs/ide/Features/Skills).
 
 ## Claude apps
 

@@ -14,9 +14,20 @@ Lakutata 官方的 Agent Skill（智能体技能），供 AI 编程助手使用�
 2. **已安装的包的类型声明**，用于确认确切的函数签名和选项。
 3. **本网站上的 Markdown 格式指南**，例如 <https://lakutata.com/doc/en/Overview.md>，全部列在 <https://lakutata.com/llms.txt> 中，在项目尚未安装 `lakutata`（新项目）或助手无法读取 `node_modules` 时使用。这些指南跟随最新的源码，因此两者都可用时，以已安装的包为准。
 
-因此框架更新时，技能本身很少需要更新。有些助手的文件工具会避开 `node_modules`（例如 Cursor、Devin Desktop 和 Gemini CLI，见各自的小节），此时技能会通过终端命令读取指南，或读取本网站上的版本。
+因此框架更新时，技能本身很少需要更新。有些助手的文件工具会避开 `node_modules`（例如 Devin Desktop、Gemini CLI 和 Grok Build，见各自的小节），此时技能会通过终端命令读取指南，或读取本网站上的版本。
 
 安装之后，任务涉及 Lakutata 时，助手会按照技能的描述自动使用该技能。每一节也写明了如何主动要求助手使用该技能。
+
+## Antigravity
+
+本节适用于 Antigravity 桌面应用、Antigravity IDE 和 Antigravity 命令行（`agy`）。对于大多数个人用户，Antigravity 命令行已取代 Gemini CLI。
+
+- **安装：** `npx skills add lakutata/lakutata -a antigravity-cli` 将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.gemini/config/skills`，桌面应用、IDE 和命令行都会读取该文件夹）；也可以手动复制文件夹。
+- **文件夹：** 项目中的 `.agents/skills`；桌面应用和命令行还会逐级读取上级文件夹中的 `.agents/skills`，直到仓库根目录。用户目录中为 `~/.gemini/config/skills`；桌面应用和命令行也会读取 `~/.agents/skills`。只有命令行还会读取 `~/.gemini/skills`（`gemini skills install` 写入的文件夹）和 `~/.gemini/antigravity-cli/skills`；同名时，这两处的技能优先于其他所有位置。Antigravity 不读取项目中的 `.gemini/skills`，因此为 Gemini CLI 安装在该处的技能需要移到 `.agents/skills`。
+- **确认：** 在桌面应用中，Settings > Projects 中所选项目的 Customizations 部分列出项目中的技能，Plugins 的 Installed 标签页列出用户目录中的技能；在命令行中使用 `/skills`；在 IDE 中，查看智能体侧边面板的 Customizations 菜单。在桌面应用和命令行中，输入 `/lakutata` 可以主动使用该技能。
+- **更新：** `npx skills update lakutata`；对于手动复制的文件夹，重新复制一次即可。改动从下一条消息开始生效；在正在运行的命令行会话中，`/skills reload` 还会刷新技能列表和命令。
+- **注意：** 在 IDE 的严格模式（strict mode）下，智能体无法打开被 git 忽略的文件，例如 `node_modules`。此时技能会读取本网站上的指南（需要将 `lakutata.com` 加入浏览器允许列表，或由用户批准请求），或使用需要用户批准的终端命令读取。在桌面应用中，远程会话只加载提交到仓库 `.agents/skills` 中的技能，以及在 Customizations > Skills 中上传的技能。
+- **官方文档：** [Agent skills](https://antigravity.google/docs/skills/)、[从 Gemini CLI 迁移](https://antigravity.google/docs/cli/gcli-migration/)。
 
 ## Claude Code
 
@@ -42,15 +53,6 @@ Lakutata 官方的 Agent Skill（智能体技能），供 AI 编程助手使用�
 - **注意：** Cline 的云端代理不加载任何技能；在包含多个文件夹的工作区中，Cline 只读取第一个文件夹中的技能。
 - **官方文档：** [Skills](https://docs.cline.bot/customization/skills)。
 
-## CodeBuddy
-
-- **安装：** `npx skills add lakutata/lakutata -a codebuddy` 将技能写入项目中的 `.codebuddy/skills/lakutata`（加 `-g` 则写入 `~/.codebuddy/skills`）。CodeBuddy IDE 也能导入该技能，方法是使用技能设置页右上角的“导入 Skill”按钮。
-- **文件夹：** CodeBuddy Code（命令行）读取项目中的 `.codebuddy/skills` 和用户目录中的 `~/.codebuddy/skills`；同名时，项目中的技能优先。IDE 读取工作区中的 `.codebuddy/skills`；其文档未给出用户目录中的文件夹。
-- **确认：** 在 CodeBuddy Code 中，`/skills` 列出已加载的技能；IDE 在设置中分 Project Skills 和 User Skills 列出这些技能。直接说出 lakutata 技能的名称，即可主动使用该技能。
-- **更新：** CodeBuddy 的文档未说明。通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新；对于手动复制的文件夹，重新复制一次即可。
-- **注意：** CodeBuddy 的 VS Code 和 JetBrains 插件的文档未提及技能，因此请使用 CodeBuddy Code 或 CodeBuddy IDE。
-- **官方文档：** [CodeBuddy Code 的 Skills](https://www.codebuddy.cn/docs/cli/skills)、[IDE 的 Skills](https://www.codebuddy.cn/docs/ide/Features/Skills)。
-
 ## Codex
 
 - **安装：** Codex 可以从本仓库的插件市场安装插件：
@@ -72,14 +74,16 @@ Lakutata 官方的 Agent Skill（智能体技能），供 AI 编程助手使用�
 - **注意：** 主动使用插件中的该技能时（`$lakutata:lakutata`），Codex 只将其 `SKILL.md` 的前 8,000 字节加入提示，并提示该技能已被截断；通过 `npx skills` 或 `$skill-installer` 安装的副本会完整加入，因此在 Codex 中建议使用这两种方式之一。插件可以在 Codex 命令行和 ChatGPT 桌面应用中使用；IDE 扩展不支持插件，改为读取技能文件夹。如需关闭该技能而不删除，请在 `~/.codex/config.toml` 中添加一个 `[[skills.config]]` 条目，写明技能的路径和 `enabled = false`。
 - **官方文档：** [Build skills](https://learn.chatgpt.com/docs/build-skills)、[Plugins](https://learn.chatgpt.com/docs/plugins)。
 
-## Cursor
+## DeepSeek Harness
 
-- **安装：** 打开 Customize，选择 From GitHub Repository，填入本仓库的地址 `https://github.com/lakutata/lakutata`；然后在 lakutata 插件上选择 Install，再选择项目或用户范围。在 Cursor 命令行中，先运行 `agent plugin marketplace add https://github.com/lakutata/lakutata`，再在 `/plugin` 中安装插件。也可以运行 `npx skills add lakutata/lakutata -a cursor`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.cursor/skills`）。
-- **文件夹：** 项目中的 `.cursor/skills` 或 `.agents/skills`，用户目录中的 `~/.cursor/skills` 或 `~/.agents/skills`；Cursor 也会加载 `.claude/skills` 和 `~/.claude/skills`。
-- **确认：** 打开侧边栏的 Customize，再打开 Skills。在 Agent 对话中输入 `/` 并搜索 lakutata，可以主动使用该技能；在 Cursor 命令行中，`/skills` 列出所有技能。Cursor 在启动时查找技能。
-- **更新：** 团队插件市场使用 Refresh 更新，开启 Enable Auto Refresh 后，每次推送都会更新。对于单个用户导入的仓库，Cursor 的工作人员在论坛上确认，插件会停留在导入时的提交上，这是一个已知问题。在修复之前，可以通过 `npx skills` 安装，再用 `npx skills update lakutata` 使技能保持最新。对于手动复制的文件夹，重新复制一次，然后重启 Cursor。
-- **注意：** Cursor 不允许其 Agent 访问被忽略的文件，而 `node_modules` 默认被忽略，因此 Agent 无法用文件工具打开已安装的包中的指南。此时技能会用终端命令读取这些指南（Cursor 不拦截终端命令），或读取本网站上的版本。云端代理（Cloud Agents）能获取 `~/.cursor/skills` 中的技能，但无法获取 `~/.agents/skills` 中的技能。
-- **官方文档：** [Agent Skills](https://cursor.com/docs/skills)、[Plugins](https://cursor.com/docs/plugins)。
+DeepSeek Harness（`dsh`）是 DeepSeek 的开源智能体框架，目前处于开发者预览阶段，不同版本的行为可能有变化。
+
+- **安装：** `npx skills add lakutata/lakutata -a universal` 将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.agents/skills`）；也可以将 `lakutata` 文件夹（来自[该 zip 文件](https://lakutata.com/lakutata-skill.zip)）复制到下列任一文件夹中。
+- **文件夹：** 项目根目录（最近的、包含 `.git` 的上级文件夹；没有时为当前文件夹）中的 `.dsh/skills` 或 `.agents/skills`，其次是用户目录中的 `~/.dsh/skills` 或 `~/.agents/skills`。多个文件夹中有同名技能时，按此顺序采用第一个。
+- **确认：** 在 Web 界面中新建一个会话，在输入框中输入 `/`，候选项中会出现 `lakutata`。在 Web 界面和终端界面中，输入 `/lakutata` 都可以主动使用该技能。智能体无需重启即可发现新增或修改的技能，但已经打开的会话不会刷新候选项，此时请完整输入 `/lakutata`。
+- **更新：** `npx skills update lakutata`；对于手动复制的文件夹，重新复制一次即可。
+- **注意：** 默认情况下，模型只能看到技能描述的前 500 个字符，而该技能的描述更长，其中关于新建项目、从 1.x 或 2.x 升级的部分会被截断。执行这两类任务时，请输入 `/lakutata`。
+- **官方文档：** [本地技能](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.zh.md)、[在消息中使用技能](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-skill/README.zh.md)。
 
 ## Devin Desktop
 
@@ -100,13 +104,15 @@ Windsurf 已于 2026 年 6 月 2 日更名为 Devin Desktop。其智能体 Devin
 
 ## Gemini CLI
 
+自 2026 年 6 月 18 日起，Gemini CLI 不再支持免费用户以及 Google AI Pro 和 Ultra 订阅，仅支持付费的 API 密钥，以及 Gemini Code Assist 的 Standard 和 Enterprise 许可；其他用户请改用 Antigravity 命令行（见 Antigravity 一节）。
+
 - **安装：**
 
   ```bash
   gemini skills install https://github.com/lakutata/lakutata --path plugins/lakutata/skills/lakutata
   ```
 
-  该命令将技能安装到用户目录（`~/.gemini/skills`），对当前用户的所有项目生效；加 `--scope workspace` 则安装到项目中（`.gemini/skills`）。也可以运行 `npx skills add lakutata/lakutata -a gemini-cli`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.gemini/skills`）。
+  该命令将技能安装到用户目录（`~/.gemini/skills`），对当前用户的所有项目生效；加 `--scope workspace` 则安装到项目中（`.gemini/skills`）。也可以运行 `npx skills add lakutata/lakutata -a gemini-cli`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.agents/skills`）。
 - **文件夹：** 项目中的 `.gemini/skills` 或 `.agents/skills`，用户目录中的 `~/.gemini/skills` 或 `~/.agents/skills`；同名时，项目中的技能优先。
 - **确认：** 在会话中输入 `/skills list`，或在终端中运行 `gemini skills list`。Gemini CLI 在会话开始时查找技能；`/skills reload` 无需重启即可发现新的技能。要求 Gemini CLI“使用 lakutata 技能”即可主动使用该技能；激活技能之前，Gemini CLI 会请求用户确认。
 - **更新：** 没有更新命令，请先运行 `gemini skills uninstall lakutata`（项目中的安装需要加上 `--scope workspace`），再重新安装。
@@ -134,7 +140,7 @@ Windsurf 已于 2026 年 6 月 2 日更名为 Devin Desktop。其智能体 Devin
     }
     ```
 
-  - 也可以运行 `npx skills add lakutata/lakutata -a github-copilot`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.copilot/skills`）。
+  - 也可以运行 `npx skills add lakutata/lakutata -a github-copilot`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.agents/skills`）。
   - 也可以用 GitHub 命令行运行 `gh skill install lakutata/lakutata lakutata --agent github-copilot --scope project`（见最后一节），将技能写入项目中的 `.agents/skills/lakutata`（加 `--scope user` 则写入 `~/.copilot/skills`）。
 - **文件夹：** 仓库中的 `.github/skills`、`.claude/skills` 或 `.agents/skills`；用户目录中的 `~/.copilot/skills` 或 `~/.agents/skills`（VS Code 还读取 `~/.claude/skills`）。
 - **确认：** 在 Copilot 命令行中使用 `/skills list` 或 `/skills info lakutata`；在提示中输入 `/lakutata` 可以主动使用该技能，`/skills reload` 无需重启即可加载新的技能。在 VS Code 中，在对话框中输入 `/` 查看技能；从插件安装的技能为 `/lakutata:lakutata`。云端代理根据技能的描述决定是否使用该技能。
@@ -142,16 +148,27 @@ Windsurf 已于 2026 年 6 月 2 日更名为 Devin Desktop。其智能体 Devin
 - **注意：** 在 GitHub Actions 上运行的云端代理会话中，`.github/workflows/copilot-setup-steps.yml` 可以在代理开始工作前运行 `npm ci`；云端沙盒会话（可选择时的默认环境）不运行该文件。否则代理可能自行安装依赖，或者技能读取本网站上的指南。Copilot 代码审查、GitHub Copilot 应用和 JetBrains IDE 中也能使用技能。
 - **官方文档：** [代理技能](https://docs.github.com/zh/copilot/concepts/customizations/agent-skills)、[VS Code 中的 Agent plugins](https://code.visualstudio.com/docs/agent-customization/agent-plugins)。
 
+## Grok Build
+
+Cursor 现已更名为 Grok Build。该名称涵盖桌面应用（Agents Window 和编辑器）和终端界面（Terminal UI，命令为 `grok`），两者读取的文件夹不同；桌面应用的文件夹仍以 `.cursor` 命名。
+
+- **安装：** 对于桌面应用，打开 Customize，选择 From GitHub Repository，填入本仓库的地址 `https://github.com/lakutata/lakutata`，然后安装 `lakutata` 插件；也可以运行 `npx skills add lakutata/lakutata -a cursor`，将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.agents/skills`）。对于终端界面，`npx skills add lakutata/lakutata -a grok` 将技能写入 `.grok/skills/lakutata`（加 `-g` 则写入 `~/.grok/skills`）。使用 Teams 或 Enterprise 方案时，管理员可以为整个团队导入本仓库：在 Dashboard > Plugins & MCPs > Team marketplaces 中点击 New marketplace，选择 Import from a repository，然后粘贴同一地址；团队成员随后即可在 Customize 中找到该插件。
+- **文件夹：** 桌面应用读取项目中的 `.agents/skills` 或 `.cursor/skills`，以及用户目录中的 `~/.agents/skills` 或 `~/.cursor/skills`；在这两处，桌面应用也会加载 `.claude/skills` 和 `.codex/skills`。终端界面读取项目中的 `.grok/skills`，以及用户目录中的 `~/.grok/skills` 或 `~/.agents/skills`；默认情况下，终端界面还会扫描 `.cursor` 和 Claude 的技能文件夹。如果两者都要使用某个技能，官方文档建议放在 `~/.agents/skills` 中。
+- **确认：** 在桌面应用中，打开侧边栏的 Customize，再打开 Skills；在对话中输入 `/` 并搜索 lakutata，可以主动使用该技能。在终端界面中，`/skills` 列出所有技能，`/lakutata` 使用该技能；在终端中运行 `grok inspect`，会显示在当前文件夹中发现的内容。桌面应用在启动时查找技能。
+- **更新：** `npx skills update lakutata`；对于手动复制的文件夹，重新复制一次即可；然后重启 Grok Build。团队插件市场使用 Refresh 更新。对于单个用户导入的插件，官方文档未说明如何更新。
+- **注意：** 桌面应用不允许其智能体访问被忽略的文件，而 `node_modules` 默认被忽略，因此智能体无法用文件工具打开已安装的包中的指南。此时技能会用终端命令读取这些指南（终端命令不受此限制），或读取本网站上的版本。云端代理（Cloud Agents）无法获取 `~/.agents/skills` 中的技能；如需使用，请将文件夹复制到 `~/.cursor/skills`，并开启 Sync Skills for Cloud Agents。
+- **官方文档：** [Agent skills](https://docs.grok.com/build/agents-window/skills)、[Plugins](https://docs.grok.com/build/agents-window/plugins)、[终端界面中的技能](https://docs.grok.com/build/features/skills-plugins-marketplaces)。
+
 ## Kiro
 
-- **安装：** 在 Kiro IDE 中，打开 Kiro 面板的 Agent Steering & Skills，点击 +，选择 Import a skill，再选择 GitHub，粘贴技能文件夹的地址：
+- **安装：** 在 Kiro IDE 中，打开 Kiro 面板的 Agent Steering & Skills，点击 +，选择 Import a skill，再选择 Import skill from a repository URL（较早的版本中为 Import skill from GitHub），粘贴技能文件夹的地址：
 
   ```text
   https://github.com/lakutata/lakutata/tree/main/plugins/lakutata/skills/lakutata
   ```
 
   Kiro 会将技能复制到技能文件夹中，并立即生效。本仓库的插件文件夹也是一个 Kiro Power，导入路径为 Powers panel > Add Custom Power > Import power from GitHub；Kiro 的文档没有说明 Power 位于仓库的子文件夹中时应填写什么地址。Kiro 命令行可以使用 `npx skills add lakutata/lakutata -a kiro-cli`，将技能写入项目中的 `.kiro/skills/lakutata`（加 `-g` 则写入 `~/.kiro/skills`）。
-- **文件夹：** 项目中的 `.kiro/skills` 和用户目录中的 `~/.kiro/skills`；同名时，项目中的技能优先。Kiro 的文档未提及 `.agents/skills`。
+- **文件夹：** 项目中的 `.kiro/skills` 和用户目录中的 `~/.kiro/skills`；同名时，项目中的技能优先。Kiro 命令行从 3.7.1 版本开始，也会读取项目中的 `.agents/skills` 和用户目录中的 `~/.agents/skills`；同名时，同一位置的 `.kiro/skills` 中的技能优先。
 - **确认：** 在 IDE 中查看 Agent Steering & Skills 部分；在命令行中，`/context show` 列出会话中的技能。输入 `/lakutata` 可以主动使用该技能。命令行在新的对话会话开始时查找技能。
 - **更新：** Kiro 的文档没有说明技能如何更新，在 IDE 中重新导入技能即可。Power 可以在 Powers panel 中通过 Check for updates 更新。通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新。
 - **注意：** Kiro 命令行只在用户信任工作区之后才加载其中的技能。自定义智能体默认不加载技能，除非在 `resources` 中列出，例如 `skill://.kiro/skills/*/SKILL.md`。网页版和手机版的 Kiro 没有用户目录中的技能（`~/.kiro/skills`）。
@@ -159,7 +176,7 @@ Windsurf 已于 2026 年 6 月 2 日更名为 Devin Desktop。其智能体 Devin
 
 ## OpenCode
 
-- **安装：** OpenCode 没有安装技能的工具。`npx skills add lakutata/lakutata -a opencode` 将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.config/opencode/skills`）；也可以直接复制文件夹。
+- **安装：** OpenCode 没有安装技能的工具。`npx skills add lakutata/lakutata -a opencode` 将技能写入项目中的 `.agents/skills/lakutata`（加 `-g` 则写入 `~/.agents/skills`）；也可以直接复制文件夹。
 - **文件夹：** 从当前文件夹到 git 工作树根目录之间每一层的 `.opencode/skills`、`.agents/skills` 或 `.claude/skills`；用户目录中的 `~/.config/opencode/skills`、`~/.agents/skills` 或 `~/.claude/skills`。
 - **确认：** 在 OpenCode 1 中，`opencode debug skill` 列出所有技能；OpenCode 2 的文档没有提供列出技能的方法。在 OpenCode 2 中，在提示中写入 `@lakutata` 即可加载该技能；在 OpenCode 1 中，任务符合时，模型会用其 `skill` 工具加载技能，你也可以直接说出技能的名称。
 - **更新：** OpenCode 的文档未说明。通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新；对于手动复制的文件夹，重新复制一次即可。
@@ -194,6 +211,28 @@ Windsurf 已于 2026 年 6 月 2 日更名为 Devin Desktop。其智能体 Devin
 - **更新：** Trae 的文档未说明。请替换技能文件夹中的 `SKILL.md`；通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新。
 - **注意：** 上传的技能只保留 `SKILL.md`，其他文件需要手动添加；该技能只有这一个文件。Trae 中国版只加载可信目录中的项目技能。打开项目时如果出现“是否信任此文件夹中的文件的作者？”，请选择“是，我信任此作者”。
 - **官方文档：** [技能（国际版）](https://docs.trae.ai/ide/skills)、[技能（中国版）](https://docs.trae.cn/ide_skills)。
+
+## WorkBuddy
+
+WorkBuddy 是腾讯的桌面端 AI 工作台，用于日常办公，也可以进行代码开发。WorkBuddy Code（原名 CodeBuddy）是另一款编程产品，见下一节。
+
+- **安装：** 在左侧边栏打开“专家·技能·连接器”，选择“技能”页签，点击“添加技能 > 上传技能”，选择[该 zip 文件](https://lakutata.com/lakutata-skill.zip)。安装后，该技能对当前用户的所有项目生效。如需随项目共享该技能，可以运行 `npx skills add lakutata/lakutata -a codebuddy`，将技能写入项目中的 `.codebuddy/skills/lakutata`，WorkBuddy 在进行代码开发时会读取该文件夹。
+- **文件夹：** 上传的技能保存在 `~/.workbuddy/skills` 中。进行代码开发时，WorkBuddy 还会读取项目中的 `.codebuddy/skills` 和用户目录中的 `~/.codebuddy/skills`；同名时，项目中的技能优先。
+- **确认：** “技能”页签的“已安装”中列出已安装的技能，每个技能都有开关。直接说出 lakutata 技能的名称，即可主动使用该技能。
+- **更新：** WorkBuddy 的文档未说明。请卸载已上传的技能，再上传新的 zip 文件；通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新。
+- **注意：** 关闭技能后，新的会话不再使用该技能，但已经加载该技能的会话仍可继续使用。
+- **官方文档：** [技能](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)、[项目](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Project)。
+
+## WorkBuddy Code
+
+CodeBuddy 现已更名为 WorkBuddy Code。其命令仍为 `codebuddy`，文件夹仍以 `.codebuddy` 命名。
+
+- **安装：** `npx skills add lakutata/lakutata -a codebuddy` 将技能写入项目中的 `.codebuddy/skills/lakutata`（加 `-g` 则写入 `~/.codebuddy/skills`）。WorkBuddy Code IDE 也能导入该技能，方法是使用技能设置页右上角的“导入 Skill”按钮。
+- **文件夹：** 命令行读取项目中的 `.codebuddy/skills` 和用户目录中的 `~/.codebuddy/skills`；同名时，项目中的技能优先。IDE 读取工作区中的 `.codebuddy/skills`；其文档未给出用户目录中的文件夹。
+- **确认：** 在命令行中，`/skills` 列出已加载的技能，输入 `/lakutata` 可以主动使用该技能。IDE 在设置中分 Project Skills 和 User Skills 列出这些技能；直接说出 lakutata 技能的名称，即可主动使用该技能。
+- **更新：** WorkBuddy Code 的文档未说明。通过 `npx skills` 安装的技能使用 `npx skills update lakutata` 更新；对于手动复制的文件夹，重新复制一次即可。
+- **注意：** 在 `/skills` 中关闭某个技能后，输入 `/lakutata` 也无法使用该技能。在 IDE 中，请在“设置 > 技能”中开启或关闭技能。
+- **官方文档：** [命令行的 Skills](https://www.workbuddy.cn/docs/cli/skills)、[IDE 的 Skills](https://www.workbuddy.cn/docs/ide/Features/Skills)。
 
 ## Claude 应用
 
