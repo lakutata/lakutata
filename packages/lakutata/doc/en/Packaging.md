@@ -7,6 +7,8 @@ A compiled application can be shipped without its `node_modules`, in three forms
 - **installers**: system packages (deb, rpm, pkg, msi…) that install the executable, put its program in the PATH and can
   register it as a service ([Installers](Installers.md)).
 
+A service is often deployed as a container image instead: see section 7.
+
 `lakutata package bundle`, `package exe` and `package installer` build them with `@lakutata/builder`, which the project
 installs (`npm install --save-dev @lakutata/builder`; templates that pack their application already include it).
 
@@ -200,3 +202,41 @@ holds `NAME=value` or `NAME="value"` lines, and comments (`#`). Its values repla
 ```bash
 LAKUTATA_ENV_FILE=/etc/greet.env ./greet
 ```
+
+## 7. Container images
+
+The `service` and `web-*` templates have a `Dockerfile` and two scripts in the `package.json` at the project root:
+
+```json
+{
+  "scripts": {
+    "docker:build": "docker buildx build --provenance=false --sbom=false --tag shop:$npm_package_version --load .",
+    "docker:push": "docker buildx build --platform linux/amd64 --provenance=false --sbom=false --tag $DOCKER_REPOSITORY:$npm_package_version --tag $DOCKER_REPOSITORY:latest --push ."
+  }
+}
+```
+
+`docker:build` builds the image for the local machine, and `docker:push` builds it for `linux/amd64` and pushes it to
+the repository named by `DOCKER_REPOSITORY`, tagged with the project's version and `latest`:
+
+```bash
+docker login registry.example.com
+DOCKER_REPOSITORY=registry.example.com/team/shop npm run docker:push
+```
+
+**Keep `--provenance=false --sbom=false`** in every command that builds an image to be pushed, including the ones that
+you write for other projects or for a CI pipeline. By default, `docker buildx build` attaches a provenance attestation
+to the image: the tag then refers to an index with an additional `unknown/unknown` entry, which some registries, such as
+GitLab's, list as an invalid tag. The attestation stays with an image that is built first and pushed later with
+`docker push`, so the options belong to the build.
+
+An image for several platforms is always an index. Write it in Docker's format rather than in the OCI one, which some
+registries also list as invalid:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
+  --tag registry.example.com/team/shop:1.2.0 --output type=image,push=true,oci-mediatypes=false .
+```
+
+`docker buildx imagetools inspect registry.example.com/team/shop:1.2.0` shows what was pushed: the platforms of the
+image, and no `unknown/unknown` entry.

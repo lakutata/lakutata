@@ -18,7 +18,9 @@ Results and errors alike are answered as `{errno, errMsg, data}`, errors with st
 `API_TOKEN`, every request except those to `/health` must carry `Authorization: Bearer <API_TOKEN>`
 (`packages/app/src/middlewares/Authenticate.ts`). `/health` reports whether the process is responding.
 
-Run `docker login <registry>` once before pushing; Docker keeps the credentials.
+Run `docker login <registry>` once before pushing; Docker keeps the credentials. Both scripts turn off the build
+attestations (`--provenance=false --sbom=false`): some registries, such as GitLab's, list a tag that carries them as
+invalid.
 
 <!-- @if installer -->
 ## The installers

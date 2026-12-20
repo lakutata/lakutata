@@ -6,6 +6,8 @@
 - **可执行文件**：一个无需安装 Node.js 即可运行的程序；
 - **安装包**：系统的软件包（deb、rpm、pkg、msi 等），用于安装可执行文件、将程序加入 PATH，并可将程序注册为服务（见[安装包](Installers.md)）。
 
+服务也常以容器镜像的形式部署，见第 7 节。
+
 `lakutata package bundle`、`package exe` 和 `package installer` 借助 `@lakutata/builder` 生成上述三种形式，项目需要安装此构建器（`npm install --save-dev @lakutata/builder`；需要打包应用的模板已包含该依赖）。
 
 `mobile-react` 模板的手机应用采用另一种方式发布。`lakutata mobile stage` 将应用打包为单文件包，供手机应用内嵌的 Node.js 运行；应用商店所需的发布版本由手机应用的原生工程构建（见模板为项目生成的 README 中的 The packaging 一节）。
@@ -157,3 +159,34 @@ const ui: string = resources ? path.join(resources, 'ui') : path.join(path.dirna
 ```bash
 LAKUTATA_ENV_FILE=/etc/greet.env ./greet
 ```
+
+## 7. 容器镜像
+
+`service` 和 `web-*` 模板带有 `Dockerfile`，并在项目根目录的 `package.json` 中提供两个脚本：
+
+```json
+{
+  "scripts": {
+    "docker:build": "docker buildx build --provenance=false --sbom=false --tag shop:$npm_package_version --load .",
+    "docker:push": "docker buildx build --platform linux/amd64 --provenance=false --sbom=false --tag $DOCKER_REPOSITORY:$npm_package_version --tag $DOCKER_REPOSITORY:latest --push ."
+  }
+}
+```
+
+`docker:build` 为本机构建镜像；`docker:push` 构建 `linux/amd64` 镜像，并推送到 `DOCKER_REPOSITORY` 指定的镜像仓库，标签为项目的版本号和 `latest`：
+
+```bash
+docker login registry.example.com
+DOCKER_REPOSITORY=registry.example.com/team/shop npm run docker:push
+```
+
+凡是构建待推送镜像的命令，**都应保留 `--provenance=false --sbom=false`**，包括为其他项目或 CI 流水线编写的命令。`docker buildx build` 默认会为镜像附加来源证明（provenance attestation），此时标签指向的是一个索引，其中多出一个 `unknown/unknown` 条目。部分镜像仓库（例如 GitLab 的镜像仓库）会将这样的标签显示为“无效标签”。先构建、之后再用 `docker push` 推送的镜像同样带有该证明，因此这两个参数应加在构建命令上。
+
+多平台镜像必然是一个索引。请使用 Docker 格式，而不是 OCI 格式，因为部分镜像仓库同样会将 OCI 格式的索引显示为无效：
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
+  --tag registry.example.com/team/shop:1.2.0 --output type=image,push=true,oci-mediatypes=false .
+```
+
+`docker buildx imagetools inspect registry.example.com/team/shop:1.2.0` 可以查看推送的结果：其中应只有镜像的各个平台，没有 `unknown/unknown` 条目。

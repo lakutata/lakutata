@@ -16,8 +16,8 @@
     "migration:show": "lakutata migration show --package app",
     "start": "npm start -w app",
     "version:patch": "lakutata version patch --yes",
-    "docker:build": "docker buildx build --tag {$APP_ID}:$npm_package_version --load .",
-    "docker:push": "docker buildx build --platform linux/amd64 --tag $DOCKER_REPOSITORY:$npm_package_version --tag $DOCKER_REPOSITORY:latest --push ."
+    "docker:build": "docker buildx build --provenance=false --sbom=false --tag {$APP_ID}:$npm_package_version --load .",
+    "docker:push": "docker buildx build --platform linux/amd64 --provenance=false --sbom=false --tag $DOCKER_REPOSITORY:$npm_package_version --tag $DOCKER_REPOSITORY:latest --push ."
   },
   "devDependencies": {
     "@lakutata/cli": "^{$LAKUTATA_VERSION}",

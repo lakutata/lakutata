@@ -116,7 +116,7 @@ LDAP directory server).
 | [Command-Line Tool](Command.md) | The `lakutata` command: creating projects, migrations, translations, environment variables |
 | [Workspaces](Workspaces.md) | Multi-package projects: running scripts, versioning packages, adding packages |
 | [Native Addons](NativeAddons.md) | Native addons in C++ or Rust: creating them, linking libraries, shipping them |
-| [Packaging](Packaging.md) | Bundles and executables, and what a packed application reads at run time |
+| [Packaging](Packaging.md) | Bundles and executables, what a packed application reads at run time, and container images |
 | [Installers](Installers.md) | Each platform's installers, services, installer scripts, signing |
 
 Each `@lakutata/*` package has its own README, and every subpath's type declarations document each export with an
