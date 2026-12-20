@@ -29,6 +29,7 @@
   "license": "MIT",
   "files": [
     "template",
+    "!template/**/.gradle",
     "features",
     "README.md",
     "LICENSE"
