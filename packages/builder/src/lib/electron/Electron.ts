@@ -3,7 +3,7 @@ import {chmod, mkdir, mkdtemp, rm, stat, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import {bundleProject, type BundleResult} from '../Bundle.js'
+import {bundleApplication, type BundleResult} from '../Bundle.js'
 import type {ExecutableResult} from '../Executable.js'
 import {applicationIcon, icnsFile, icoFile, writeLinuxIcons} from '../Icons.js'
 import type {InstallerConfig, InstallerOptions, InstallerResult} from '../Installer.js'
@@ -228,14 +228,14 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
         //The directory of the native addons and of the resources, copied into the resources of Electron: electron-builder
         //leaves out the node_modules at the root of a directory it copies, the packages of the native tree
         const extra: string = path.join(work, 'extra')
-        const bundle: BundleResult = await bundleProject({
+        //electron is the one of its runtime
+        const bundle: BundleResult = await bundleApplication({
             project: project,
             entry: options.entry,
             minify: options.minify,
-            external: ['electron', ...options.external ?? []],
             outfile: path.join(application, 'main.cjs'),
             directories: {native: path.join(extra, 'main.native'), resources: path.join(extra, 'main.resources')}
-        })
+        }, ['electron'])
         warnings.push(...bundle.warnings)
         const maintainer: string = platform === 'linux' ? packageMaintainer(author, name, warnings) : author ?? name
         //The packages of fpm need a homepage

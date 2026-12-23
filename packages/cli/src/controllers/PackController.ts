@@ -26,7 +26,7 @@ export class PackController extends Controller {
     @CLIAction('package bundle', BundleDTO, {description: 'Bundle the compiled application and its dependencies into one file run by node'})
     public async bundle(input: BundleDTO): Promise<undefined> {
         const {bundleProject} = await loadBuilder(process.cwd())
-        const result: BundleResult = await bundleProject({project: process.cwd(), entry: input.entry, outfile: input.outfile, minify: input.minify, external: input.external, node: input.node})
+        const result: BundleResult = await bundleProject({project: process.cwd(), entry: input.entry, outfile: input.outfile, minify: input.minify, node: input.node})
         done(`${path.relative(process.cwd(), result.outfile)} (${megabytes(result.size)}): node ${path.relative(process.cwd(), result.outfile)}`)
         //The native addons and the scripts of the workers are next to the bundle, which is distributed with them
         if (result.nativeDirectory) {
@@ -46,7 +46,7 @@ export class PackController extends Controller {
     @CLIAction('package exe', ExecutableDTO, {description: 'Make the executable of the compiled application for this platform, which runs without Node.js installed'})
     public async executable(input: ExecutableDTO): Promise<undefined> {
         const {buildExecutable} = await loadBuilder(process.cwd())
-        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, external: input.external, compile: input.compile, layout: input.layout, nodeProgram: input.nodeProgram})
+        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, compile: input.compile, layout: input.layout, nodeProgram: input.nodeProgram})
         //A builder older than the tool makes the executable of Node.js
         if (input.compile && !result.compiled) throw new Error('The builder of the project (@lakutata/builder) does not compile the executables with Bun: install the one of this version of the tool')
         step(result.compiled ? `Compiled into machine code by ${result.runtime}` : `${result.runtime} embedded`)
@@ -63,7 +63,7 @@ export class PackController extends Controller {
     @CLIAction('package installer', InstallerDTO, {description: 'Make the installers of the compiled application for this platform: its executable, its native addons and its resources installed, its program in the PATH, its service registered'})
     public async installer(input: InstallerDTO): Promise<undefined> {
         const {buildInstaller} = await loadBuilder(process.cwd())
-        const result: InstallerResult = await buildInstaller({project: process.cwd(), targets: input.target, outdir: input.outdir, entry: input.entry, minify: input.minify, external: input.external, nodeProgram: input.nodeProgram, arch: input.arch, progress: (line: string): void => step(`Downloading ${line}`)})
+        const result: InstallerResult = await buildInstaller({project: process.cwd(), targets: input.target, outdir: input.outdir, entry: input.entry, minify: input.minify, nodeProgram: input.nodeProgram, arch: input.arch, progress: (line: string): void => step(`Downloading ${line}`)})
         if (result.nwjs) {
             step(`NW.js ${result.nwjs.runtime.version} (${result.nwjs.runtime.platform}): ${path.basename(result.nwjs.directory)}`)
             if (result.nwjs.stage.addons.rebuilt.length) step(`Native addons built for NW.js: ${result.nwjs.stage.addons.rebuilt.join(', ')}`)

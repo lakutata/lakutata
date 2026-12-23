@@ -1,7 +1,7 @@
 import {existsSync} from 'node:fs'
 import {lstat, mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {bundleProject, type BundleResult} from '../Bundle.js'
+import {bundleApplication, type BundleResult} from '../Bundle.js'
 import {type NativeFile, type NativeLink, packNativeTree, writeNativeTree} from '../Native.js'
 import {BUN_NATIVE_ASSETS} from '../NativeRuntime.js'
 import {type IosSdk, MOBILE_ADDONS_FILE, type MobileAddons, prepareAndroidAddons, prepareHarmonyAddons, prepareIosAddons} from './Addons.js'
@@ -34,11 +34,6 @@ export type MobileStageOptions = {
      * Minify the bundle (true by default)
      */
     minify?: boolean
-    /**
-     * The modules left out of the bundle, besides `@lakutata/netif` (the listening on network interfaces, which the
-     * mobile systems do not have)
-     */
-    external?: string[]
     /**
      * The libnode of the system: the directory it is put into (packages/ipc/native/node/out/<platform> in the projects
      * of the mobile-react template), its headers (include/node) and its libraries. The bundle targets its version of
@@ -209,16 +204,16 @@ export async function stageMobileApp(options: MobileStageOptions): Promise<Mobil
     //The resources of the HAP of HarmonyOS leave out the files whose names start with a dot (the .lakutata of the native
     //tree): there the tree is embedded, packed into the project, extracted at run time
     const harmony: boolean = options.platform === 'harmony'
-    const bundle: BundleResult = await bundleProject({
+    //@lakutata/netif left out: the mobile systems have no listening on network interfaces
+    const bundle: BundleResult = await bundleApplication({
         project: project,
         entry: options.entry,
         outfile: path.join(directory, 'app.cjs'),
         node: version,
         minify: options.minify ?? true,
-        external: ['@lakutata/netif', ...options.external ?? []],
         native: harmony ? 'embedded' : 'directory',
         directories: {native: 'app.native', resources: 'resources'}
-    })
+    }, ['@lakutata/netif'])
     //The tree its addons are built in: next to the bundle, or written there to be packed (HarmonyOS)
     const tree: string | undefined = harmony && bundle.native ? path.join(directory, 'app.native') : bundle.nativeDirectory
     if (harmony && bundle.native) await writeNativeTree(bundle.native, tree!)

@@ -1,11 +1,10 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync, execSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {buildExecutable, bundleProject} from '../index.js'
-import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
 
 /**
  * Whether Bun is installed
@@ -89,35 +88,24 @@ exports.load = async (name) => {
         assert.strictEqual(runWithoutPackages(project, result.outfile), 'fakepg bundled | missing MODULE_NOT_FOUND')
     })
 
-    it('loads the external modules of an executable from a node_modules next to it, whatever its runtime and its layout', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        //Without native tree, and with one (a file the application reads by its path)
-        const sources: Record<string, string> = {
-            'external': 'console.log(require(\'extdemo\') + \' \' + require(\'node:path\').basename(\'/a/b\'))\n',
-            'external-tree': 'console.log(require(\'extdemo\') + \' \' + require(\'node:fs\').readFileSync(require(\'node:path\').join(__dirname, \'b.txt\'), \'utf8\'))\n'
-        }
-        for (const [name, source] of Object.entries(sources)) {
-            const project: string = path.join(work, name)
-            writeProject(project, {
-                'package.json': JSON.stringify({name: name, version: '1.0.0', main: 'build/index.js'}),
-                'build/index.js': source,
-                'build/b.txt': 'b',
-                'node_modules/extdemo/package.json': JSON.stringify({name: 'extdemo', version: '1.0.0', main: 'index.js'}),
-                'node_modules/extdemo/index.js': 'module.exports = \'external\'\n'
-            })
-            //The executables of Node.js in both layouts, the one compiled by Bun (in a directory)
-            const forms: { name: string, options: Record<string, unknown> }[] = [
-                {name: 'node-file', options: {layout: 'file', ...NODE_EXECUTABLE}},
-                {name: 'node-directory', options: {layout: 'directory', ...NODE_EXECUTABLE}},
-                ...hasBun() ? [{name: 'compiled', options: {compile: true}}] : []
-            ]
-            for (const form of forms) {
-                const result = await buildExecutable({project: project, outdir: path.join(project, `executable-${form.name}`), external: ['extdemo'], ...form.options})
-                //The module given next to the executable
-                cpSync(path.join(project, 'node_modules'), path.join(path.dirname(result.file), 'node_modules'), {recursive: true})
-                const printed: string = execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: path.join(work, `${name}-cache`)}, timeout: 60000}).toString().trim()
-                assert.strictEqual(printed, 'external b', `${name}, ${form.name}`)
-            }
-        }
+    it('leaves the modules of Bun out (bun:sqlite): node throws when it loads them, the executables compiled by Bun have them', async (): Promise<void> => {
+        const project: string = path.join(work, 'bun-modules')
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'bun-modules', version: '1.0.0', main: 'build/index.js'}),
+            'build/index.js': `let loaded
+try {
+    loaded = typeof require('bun:sqlite').Database
+} catch {
+    loaded = 'thrown'
+}
+console.log((process.versions.bun ? 'bun ' : 'node ') + loaded)
+`
+        })
+        const result = await bundleProject({project: project})
+        assert.strictEqual(execFileSync(process.execPath, [result.outfile], {cwd: tmpdir(), timeout: 60000}).toString().trim(), 'node thrown')
+        if (!hasBun()) return
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        assert.strictEqual(execFileSync(compiled.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), 'bun function')
     })
 
     it('bundles what the requires of the ES modules load (createRequire(import.meta.url)), whatever their names', async (): Promise<void> => {

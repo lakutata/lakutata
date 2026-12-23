@@ -27,10 +27,6 @@ export type BundleOptions = {
      */
     minify?: boolean
     /**
-     * The modules left out of the bundle, loaded at run time
-     */
-    external?: string[]
-    /**
      * Where the native tree goes: next to the bundle (the bundles run by node, by default), or given back (the executables
      * embed it)
      */
@@ -127,7 +123,7 @@ const IMPORT_META_URL: string = '__lakutataImportMetaUrl'
 /**
  * The first code of a bundle compiled into an executable by Bun, and of its scripts: its file is the executable (as in
  * the executables of Node.js; the files of the modules Bun compiles are the ones they are compiled from), its require
- * loads the modules of node and the ones of a node_modules next to the executable (the ones left out of the bundle)
+ * loads the modules of the runtime
  */
 //node-compat: process.getBuiltinModule (Bun only)
 const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.getBuiltinModule(\'node:path\').dirname(__filename),require=typeof require===\'function\'?require:process.getBuiltinModule(\'node:module\').createRequire(__filename);'
@@ -202,6 +198,16 @@ function prepend(code: string, first: string): string {
  * @param options
  */
 export async function bundleProject(options: BundleOptions): Promise<BundleResult> {
+    return bundleApplication(options, [])
+}
+
+/**
+ * Bundle the application, the modules its runtime provides left out (electron for the applications of Electron,
+ * @lakutata/netif for the mobile applications, whose systems have none)
+ * @param options
+ * @param provided
+ */
+export async function bundleApplication(options: BundleOptions, provided: string[]): Promise<BundleResult> {
     const project: string = path.resolve(options.project)
     const manifestFile: string = path.join(project, 'package.json')
     if (!existsSync(manifestFile)) throw new Error(`${project} has no package.json`)
@@ -236,7 +242,7 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
             minify: options.minify ?? true,
             //The names of the classes are the ones of the objects of the container and of the errors
             keepNames: true,
-            external: options.external ?? [],
+            external: provided,
             //The dynamic imports of the modules left out are requires (the require of the bundle loads the native ones)
             supported: {'dynamic-import': false},
             banner: {js: `var ${IMPORT_META_URL}=require('node:url').pathToFileURL(__filename).href;`},
@@ -336,7 +342,8 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
         code = prepend(code, nativeBanner({name: name, hash: native.hash, directory: path.basename(nativeDirectory), modules: native.modules, embedded: embedded, executable: executable, ...compile ? {compiled: compiled.map((script: NativeFile): string => script.path), packages: native.packages} : {}}))
         if (!embedded) await writeNativeTree(native, nativeDirectory)
     } else if (executable) {
-        //Without tree, an executable still loads the modules left out of the bundle from next to it
+        //Without tree, the require of an executable gives the errors of node for the modules not bundled (the optional
+        //dependencies not installed)
         code = prepend(code, nativeBanner({name: name, hash: '', directory: '', modules: [], embedded: false, executable: true, ...compile ? {compiled: []} : {}}))
     }
     if (!embedded) {

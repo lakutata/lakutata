@@ -103,6 +103,11 @@ const LIBRARY: RegExp = /\.(node|dylib|dll|so)$|\.so\.\d+(\.\d+)*$/
 const RESOLVING: string = 'lakutataNativeResolving'
 
 /**
+ * The modules of Bun (bun:sqlite, bun:ffi): provided by its runtime
+ */
+const BUN_MODULE: RegExp = /^bun:/
+
+/**
  * The files of the packages node never loads: their types, their source maps, their sources in TypeScript, their
  * documentation, the sources and the objects of their addons in C and C++ (better-sqlite3 holds the source of SQLite)
  */
@@ -493,6 +498,8 @@ export class NativeCollector {
             setup: (build: PluginBuild): void => {
                 build.onResolve({filter: /.*/}, async (args) => {
                     if (args.pluginData?.[RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
+                    //The modules of Bun (bun:sqlite): it provides them, node throws when they are loaded
+                    if (BUN_MODULE.test(args.path)) return {path: args.path, external: true}
                     const file: string | undefined = await this.resolve(build, args)
                     //An optional dependency of the package importing it, not installed: left out, it throws when it is
                     //loaded at run time, as without the bundle (the drivers of the stores the application does not use)
@@ -593,6 +600,7 @@ export class NativeCollector {
                     setup: (trace: PluginBuild): void => {
                         trace.onResolve({filter: /.*/}, async (args) => {
                             if (args.pluginData?.[RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
+                            if (BUN_MODULE.test(args.path)) return {path: args.path, external: true}
                             const file: string | undefined = await this.resolve(trace, args)
                             //The requires which cannot be followed (computed paths) are left to the run time
                             if (!file || ADDON.test(file)) return {path: args.path, external: true}

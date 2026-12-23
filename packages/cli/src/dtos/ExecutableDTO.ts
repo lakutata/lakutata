@@ -11,9 +11,6 @@ export class ExecutableDTO extends DTO {
     @Expect(DTO.Boolean().optional().default(true).description('Minify the bundle embedded in the executable'))
     public minify: boolean
 
-    @Expect(DTO.Array(DTO.String()).optional().description('The modules left out of the bundle (they are not in the executable: they are loaded from a node_modules next to it)'))
-    public external?: string[]
-
     @Expect(DTO.Boolean().optional().default(false).description('Compile the application into machine code with Bun (1.5.0 or later, installed in the project or on the system), instead of embedding it in Node.js: the executable is laid out in a directory, its native addons and resources next to it'))
     public compile: boolean
 

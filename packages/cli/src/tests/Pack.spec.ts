@@ -32,11 +32,10 @@ let project: string
 
 /**
  * The repository installs @lakutata/netif, which the entrypoint loads when an adapter listens on a network interface:
- * the bundler would ship it with an application of the repository whatever its options. Left out of the packing of the
- * applications without interface, as in a project which does not install it (an optional dependency not installed is
- * left out alike).
+ * the applications of the repository ship it (its addon in their native tree), as the ones of a project installing it;
+ * it is loaded only when an interface is listened on
  */
-const WITHOUT_NETIF: string[] = ['--external', '@lakutata/netif']
+const NETIF_DIRECTORY: string = 'native'
 
 /**
  * The extension of the executables of the platform
@@ -171,12 +170,12 @@ Application.run({
     after((): void => rmSync(project, {recursive: true, force: true}))
 
     it('bundles the application into one file which runs without its node_modules', async (): Promise<void> => {
-        const bundled = await runCommand(process.execPath, [CLI, 'package', 'bundle', ...WITHOUT_NETIF])
+        const bundled = await runCommand(process.execPath, [CLI, 'package', 'bundle'])
         assert.strictEqual(bundled.code, 0, bundled.output)
         //Named after the bin of the package
         const bundle: string = path.join(project, 'dist', 'greet.cjs')
         assert.ok(existsSync(bundle))
-        //Moved elsewhere, the bundle has what it needs
+        //Moved elsewhere, the bundle has what it needs (@lakutata/netif, in its tree, is not loaded)
         const moved: string = path.join(project, 'moved', 'greet.cjs')
         mkdirSync(path.dirname(moved))
         writeFileSync(moved, readFileSync(bundle))
@@ -194,11 +193,12 @@ Application.run({
     })
 
     it('makes the executable of this platform, which runs without Node.js', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--outdir', 'bin', ...NODE_PROGRAM, ...WITHOUT_NETIF])
+        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--outdir', 'bin', ...NODE_PROGRAM])
         assert.strictEqual(made.code, 0, made.output)
         const executable: string = path.join(project, 'bin', process.platform === 'win32' ? 'greet.exe' : 'greet')
         assert.ok(existsSync(executable), made.output)
-        const greeted = await runCommand(executable, ['greet', '--name', 'executable'], {PATH: ''})
+        //Its native tree (@lakutata/netif) extracted at its first run, into the directory given
+        const greeted = await runCommand(executable, ['greet', '--name', 'executable'], {PATH: '', LAKUTATA_NATIVE_DIR: path.join(project, 'extracted')})
         assert.strictEqual(greeted.code, 0, greeted.output)
         assert.strictEqual(greeted.output.trim(), 'Hello, executable!')
         //Its resources embedded, extracted at its first run
@@ -211,13 +211,13 @@ Application.run({
     })
 
     it('compiles the application into machine code with Bun, in a directory, its mode the one of its run', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled', ...WITHOUT_NETIF])
+        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'])
         assert.strictEqual(made.code, 0, made.output)
         assert.match(made.output, /Compiled into machine code by Bun \d+\.\d+\.\d+/)
         assert.match(made.output, /Resources next to the executable: texts/)
-        //The executable and its resources, in a directory
+        //The executable, its native tree (@lakutata/netif) and its resources, in a directory
         const directory: string = path.join(project, 'compiled', 'greet')
-        assert.deepStrictEqual(readdirSync(directory).sort(), [`greet${EXE}`, 'resources'])
+        assert.deepStrictEqual(readdirSync(directory).sort(), [`greet${EXE}`, NETIF_DIRECTORY, 'resources'].sort())
         const executable: string = path.join(directory, `greet${EXE}`)
         const greeted = await runCommand(executable, ['greet', '--name', 'bun'], {PATH: ''})
         assert.strictEqual(greeted.code, 0, greeted.output)
@@ -248,11 +248,11 @@ Application.run({
     })
 
     it('makes the executable in a directory, its resources next to it', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--layout', 'directory', '--outdir', 'layouts', ...NODE_PROGRAM, ...WITHOUT_NETIF])
+        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--layout', 'directory', '--outdir', 'layouts', ...NODE_PROGRAM])
         assert.strictEqual(made.code, 0, made.output)
         assert.match(made.output, /Resources next to the executable: texts/)
         const directory: string = path.join(project, 'layouts', 'greet')
-        assert.deepStrictEqual(readdirSync(directory).sort(), [process.platform === 'win32' ? 'greet.exe' : 'greet', 'resources'])
+        assert.deepStrictEqual(readdirSync(directory).sort(), [`greet${EXE}`, NETIF_DIRECTORY, 'resources'].sort())
         //Moved, it runs without extracting anything
         const moved: string = path.join(project, 'installed', 'greet')
         cpSync(directory, moved, {recursive: true})
@@ -262,7 +262,7 @@ Application.run({
     })
 
     it('makes the installers of macOS on macOS', {skip: (process.platform !== 'darwin' && 'the installers of Linux are tested in containers (the Docker tests of the builder)') || NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'installer', '--outdir', 'installers', ...NODE_PROGRAM, ...WITHOUT_NETIF])
+        const made = await runCommand(process.execPath, [CLI, 'package', 'installer', '--outdir', 'installers', ...NODE_PROGRAM])
         assert.strictEqual(made.code, 0, made.output)
         assert.deepStrictEqual(readdirSync(path.join(project, 'installers')).sort(), [`greet-1.0.0-${process.arch}.pkg`, `greet-1.0.0-darwin-${process.arch}.tar.gz`])
         assert.match(made.output, /Resources: texts/)
@@ -274,9 +274,17 @@ Application.run({
         assert.match(refused.output, /Bun is not installed: install it in the project \(npm install --save-dev bun\)/)
     })
 
-    it('bundles an application without native addon as it is', (): void => {
-        assert.doesNotMatch(readFileSync(path.join(project, 'dist', 'greet.cjs'), 'utf8'), /lakutataNativeRequire/)
-        assert.ok(!existsSync(path.join(project, 'dist', 'greet.native')))
+    it('bundles an application without native addon as it is', async (): Promise<void> => {
+        //Without the framework, whose entrypoint ships @lakutata/netif in the repository
+        const plain: string = path.join(project, 'plain')
+        mkdirSync(path.join(plain, 'build'), {recursive: true})
+        writeFileSync(path.join(plain, 'package.json'), JSON.stringify({name: 'plain', version: '1.0.0', main: 'build/index.js'}))
+        writeFileSync(path.join(plain, 'build', 'index.js'), 'console.log(require(\'node:path\').basename(__filename))\n')
+        const bundled = await runCommand(process.execPath, [CLI, 'package', 'bundle'], {}, plain)
+        assert.strictEqual(bundled.code, 0, bundled.output)
+        assert.doesNotMatch(readFileSync(path.join(plain, 'dist', 'plain.cjs'), 'utf8'), /lakutataNativeRequire/)
+        assert.ok(!existsSync(path.join(plain, 'dist', 'plain.native')))
+        assert.strictEqual((await runCommand(process.execPath, [path.join(plain, 'dist', 'plain.cjs')], {}, plain)).output.trim(), 'plain.cjs')
     })
 
 })

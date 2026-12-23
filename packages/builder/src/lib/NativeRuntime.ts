@@ -31,8 +31,8 @@ export type NativeRuntimeConfig = {
     root?: string
     /**
      * Whether the bundle is the one of an executable, which its process.execPath runs (in both layouts): it runs the
-     * scripts of its tree it is started for (fork()), and an executable of Node.js loads the modules left out of the
-     * bundle (--external) from next to it
+     * scripts of its tree it is started for (fork()), and the modules not bundled (the optional dependencies not
+     * installed) throw as node throws
      */
     executable?: boolean
     /**
@@ -198,9 +198,9 @@ export function lakutataNativeRequire(nodeRequire: NodeJS.Require, config: Nativ
             throw error
         }
     }
-    //The modules left out of the bundle (--external), next to an executable of Node.js: the require of its single
-    //executable application loads the modules of node only (the one of a bundle run by node loads them); the one of an
-    //executable compiled by Bun looks them up from the files of the executable
+    //The modules not bundled (the optional dependencies not installed): the require of a single executable application
+    //of Node.js loads the modules of node only, and the one of an executable compiled by Bun looks them up from the files
+    //of the executable; looked up from the executable, they throw the error of node (MODULE_NOT_FOUND)
     const disk: NodeJS.Require | undefined = sea?.isSea() || config.compiled ? createRequire(process.execPath) : undefined
     const outside = (id: string): NodeJS.Require => disk && !isBuiltin(id) ? disk : nodeRequire
 

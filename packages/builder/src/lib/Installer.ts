@@ -156,7 +156,6 @@ export type InstallerOptions = {
     project: string
     entry?: string
     minify?: boolean
-    external?: string[]
     /**
      * The packages made, the ones of the configuration by default
      */
@@ -354,12 +353,11 @@ export async function buildInstaller(options: InstallerOptions): Promise<Install
             await writeFile(icon, icoFile(application.image))
         }
         //The executable and what it loads; or the application of NW.js (its runtime, its executable named after it)
-        const nwjs: NwjsApp | undefined = desktop ? await buildNwjsApp({project: project, entry: options.entry, minify: options.minify, external: options.external, arch: options.arch, outdir: path.join(work, 'stage'), progress: options.progress}) : undefined
+        const nwjs: NwjsApp | undefined = desktop ? await buildNwjsApp({project: project, entry: options.entry, minify: options.minify, arch: options.arch, outdir: path.join(work, 'stage'), progress: options.progress}) : undefined
         const executable: ExecutableResult | undefined = nwjs ? undefined : await buildExecutable({
             project: project,
             entry: options.entry,
             minify: options.minify,
-            external: options.external,
             compile: config.compile,
             nodeProgram: options.nodeProgram,
             layout: 'directory',

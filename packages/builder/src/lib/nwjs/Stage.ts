@@ -49,10 +49,6 @@ export type NwjsStageOptions = {
      */
     minify?: boolean
     /**
-     * The modules left out of the bundle
-     */
-    external?: string[]
-    /**
      * The system of the runtime (process.platform), the one of the machine by default
      */
     platform?: NodeJS.Platform
@@ -156,7 +152,6 @@ export async function stageNwjsApp(options: NwjsStageOptions): Promise<NwjsStage
         outfile: path.join(directory, 'app.cjs'),
         node: release.node,
         minify: options.minify ?? false,
-        external: options.external,
         directories: {native: 'app.native', resources: 'resources'}
     })
     //Its addons loaded by the runtime: its architecture, its headers, its library of Node.js on Windows
