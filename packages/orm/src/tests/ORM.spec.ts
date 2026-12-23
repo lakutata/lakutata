@@ -10,6 +10,7 @@ import {As} from '@lakutata/utils'
 import {BaseEntity, DataSource, DefaultNamingStrategy, EntitySchema, type MigrationInterface, NamingStrategyV03, type QueryRunner} from '../exports/ORM.js'
 import {Column, Entity, ManyToOne, OneToMany, PrimaryGeneratedColumn} from '../exports/ORMDecorators.js'
 import {buildDatabaseOptions, Database} from '../exports/DatabaseComponent.js'
+import {connectionOptionsOf} from '../lib/ConnectionOptions.js'
 import {buildDatabaseOptions as BuildDatabaseProviderOptions, Database as DatabaseProvider} from '../exports/DatabaseProvider.js'
 import {resolveImport} from './support/ResolveImport.js'
 
@@ -108,6 +109,32 @@ async function inDirectory(fn: (directory: string) => Promise<void>): Promise<vo
 }
 
 describe('The ORM', (): void => {
+
+    it('loads the entities, the migrations and the subscribers of the globs packed with the application, refuses the others in it', (): void => {
+        const globals: Record<symbol, unknown> = globalThis as Record<symbol, unknown>
+        class PackedNote {}
+        class PackedTag {}
+        class Extra {}
+        class PackedMigration {}
+        const schema: EntitySchema = new EntitySchema({name: 'packed_schema', columns: {id: {type: Number, primary: true}}})
+        //The table of a packed application (written by the builder): an ES module, a CommonJS module as its default
+        globals[Symbol.for('lakutata.globs')] = {
+            'build/entities/*.js': [(): Record<string, unknown> => ({PackedNote, schema}), (): Record<string, unknown> => ({default: PackedTag})],
+            'build/migrations/*.js': [(): Record<string, unknown> => ({PackedMigration})]
+        }
+        try {
+            const options = connectionOptionsOf({type: 'sqljs', entities: ['./build/entities/*.js', Extra], migrations: ['@runtime/build/migrations/*.js'], subscribers: ['build/none/*.js']})
+            assert.deepStrictEqual(options.entities, [PackedNote, schema, PackedTag, Extra])
+            assert.deepStrictEqual(options.migrations, [PackedMigration])
+            //Not packed: a glob of the disk when the application is not packed, refused when it is
+            assert.deepStrictEqual(options.subscribers, ['build/none/*.js'])
+            globals[Symbol.for('lakutata.packaged')] = {resources: (): string => tmpdir()}
+            assert.throws((): unknown => connectionOptionsOf({type: 'sqljs', entities: ['build/none/*.js']}), /The entities "build\/none\/\*\.js" were not packed with the application/)
+        } finally {
+            delete globals[Symbol.for('lakutata.globs')]
+            delete globals[Symbol.for('lakutata.packaged')]
+        }
+    })
 
     it('builds the options of the database components and providers', (): void => {
         assert.deepStrictEqual(buildDatabaseOptions({type: 'better-sqlite3', database: ':memory:'}), {class: Database, options: {type: 'better-sqlite3', database: ':memory:'}})
