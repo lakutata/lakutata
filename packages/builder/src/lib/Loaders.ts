@@ -169,6 +169,45 @@ function matchesNothing(node: any, source: string, file: string): boolean {
 }
 
 /**
+ * The constant tables of texts of a module: the variables given an object or an array of texts, never assigned again
+ * nor changed (const BINARIES = {musl: './musl_x64/koffi.node', glibc: './linux_x64/koffi.node'}), by their names
+ * @param program
+ */
+function textTables(program: any): Map<string, string[]> {
+    const tables: Map<string, string[]> = new Map()
+    const changed: Set<string> = new Set()
+    walk(program, (node: any): void => {
+        if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier') {
+            const init: any = node.init
+            const values: any[] | undefined = init?.type === 'ObjectExpression' ? init.properties.map((property: any): any => property.type === 'Property' && !property.computed ? property.value : undefined) :
+                init?.type === 'ArrayExpression' ? init.elements : undefined
+            if (tables.has(node.id.name)) changed.add(node.id.name)
+            else if (values?.length && values.every((value: any): boolean => value?.type === 'Literal' && typeof value.value === 'string')) tables.set(node.id.name, values.map((value: any): string => value.value))
+        }
+        //Assigned, or one of its entries assigned or removed
+        const target: any = node.type === 'AssignmentExpression' ? node.left : node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete') ? node.argument : undefined
+        const name: string | undefined = target?.type === 'Identifier' ? target.name : target?.type === 'MemberExpression' && target.object.type === 'Identifier' ? target.object.name : undefined
+        if (name) changed.add(name)
+    })
+    for (const name of changed) tables.delete(name)
+    return tables
+}
+
+/**
+ * The texts an expression may give, when they are the ones of a constant table: an entry of the table (BINARIES[libc]),
+ * the variable of a loop over its values (for (const file of Object.values(BINARIES)))
+ * @param node
+ * @param tables
+ * @param loops the variables of the loops over the tables, by their names, with the ranges of the loops
+ */
+function tableTextsOf(node: any, tables: Map<string, string[]>, loops: { name: string, table: string, start: number, end: number }[]): string[] | undefined {
+    if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && tables.has(node.object.name)) return tables.get(node.object.name)
+    if (node.type !== 'Identifier') return undefined
+    const loop = loops.find((candidate): boolean => candidate.name === node.name && node.start >= candidate.start && node.end <= candidate.end)
+    return loop ? tables.get(loop.table) : undefined
+}
+
+/**
  * The source of a module of a package holding addons, its scripts compiled by Bun (--compile), with the addons its loaders
  * find at run time loaded by their files: the calls of bindings and of node-gyp-build, whose files are known when it is
  * bundled; the requires whose patterns match no file throwing as node throws. With the addon declared for the package
@@ -178,7 +217,7 @@ function matchesNothing(node: any, source: string, file: string): boolean {
  * @param declared the addon declared for the package of the module
  */
 export function rewriteLoaders(source: string, file: string, declared?: string): string | undefined {
-    if (!declared && !/\b(bindings|node-gyp-build|node-pre-gyp)\b|\brequire\s*\(\s*`/.test(source) && !/\brequire\s*\(\s*['"]\.\.?\/[^'"]*['"]\s*\+/.test(source)) return undefined
+    if (!declared && !/\b(bindings|node-gyp-build|node-pre-gyp)\b|\brequire\s*\(\s*`|\brequire\s*\(\s*[A-Za-z_$][\w$]*\s*[[)]/.test(source) && !/\brequire\s*\(\s*['"]\.\.?\/[^'"]*['"]\s*\+/.test(source)) return undefined
     const program: any = parseModule(source)
     if (!program) return undefined
     const edits: { start: number, end: number, text: string }[] = []
@@ -248,6 +287,36 @@ export function rewriteLoaders(source: string, file: string, declared?: string):
                 if (node.type === 'ImportDeclaration' && PRE_GYP.has(node.source.value) && node.specifiers.length === 1 && node.specifiers[0].local.name === name) edits.push({start: node.start, end: node.end, text: `const ${name} = {}`})
             })
         }
+    }
+    //The requires of a text of a constant table (the addon of the C library of the system, chosen at run time): each
+    //text required by itself, which esbuild follows; the others, and the ones matching no file, the error of node
+    const tables: Map<string, string[]> = textTables(program)
+    if (tables.size) {
+        const loops: { name: string, table: string, start: number, end: number }[] = []
+        walk(program, (node: any): void => {
+            if (node.type !== 'ForOfStatement' || node.left.type !== 'VariableDeclaration' || node.left.declarations[0]?.id.type !== 'Identifier') return
+            const right: any = node.right
+            const table: string | undefined = right.type === 'Identifier' && tables.has(right.name) ? right.name :
+                right.type === 'CallExpression' && right.arguments.length === 1 && right.arguments[0].type === 'Identifier' && tables.has(right.arguments[0].name) &&
+                right.callee.type === 'MemberExpression' && right.callee.object.type === 'Identifier' && right.callee.object.name === 'Object' && right.callee.property.name === 'values' ? right.arguments[0].name : undefined
+            if (table) loops.push({name: node.left.declarations[0].id.name, table: table, start: node.body.start, end: node.body.end})
+        })
+        const exists = (request: string): boolean => {
+            try {
+                createRequire(file).resolve(request)
+                return true
+            } catch {
+                return false
+            }
+        }
+        walk(program, (node: any): void => {
+            if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || node.arguments.length !== 1) return
+            const texts: string[] | undefined = tableTextsOf(node.arguments[0], tables, loops)
+            if (!texts || edits.some((edit): boolean => node.start >= edit.start && node.end <= edit.end)) return
+            const request: string = source.slice(node.arguments[0].start, node.arguments[0].end)
+            const cases: string = [...new Set(texts)].filter(exists).map((text: string): string => `case ${JSON.stringify(text)}: return require(${JSON.stringify(text)})`).join('; ')
+            edits.push({start: node.start, end: node.end, text: `((request) => { switch (request) { ${cases}${cases ? '; ' : ''}default: throw Object.assign(new Error("Cannot find module '" + request + "'"), {code: 'MODULE_NOT_FOUND'}) } })(${request})`})
+        })
     }
     //The requires matching no file: the error of node when they are called
     walk(program, (node: any): void => {
