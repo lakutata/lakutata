@@ -827,6 +827,7 @@ export class SpannerDriver implements Driver {
             throw new DriverPackageNotInstalledError(
                 "Spanner",
                 "@google-cloud/spanner",
+                e,
             )
         }
     }

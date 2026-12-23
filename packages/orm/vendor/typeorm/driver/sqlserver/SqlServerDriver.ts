@@ -1161,7 +1161,7 @@ export class SqlServerDriver implements Driver {
             this.mssql = mssql
         } catch (e) {
             // todo: better error for browser env
-            throw new DriverPackageNotInstalledError("SQL Server", "mssql")
+            throw new DriverPackageNotInstalledError("SQL Server", "mssql", e)
         }
     }
 

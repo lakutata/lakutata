@@ -98,10 +98,11 @@ export class MongoEmbeddedDriver extends MongoDriver {
     protected loadDependencies(): any {
         try {
             this.embedded = requireDriverPackage("@lakutata/mongo-embedded")
-        } catch {
+        } catch (error) {
             throw new DriverPackageNotInstalledError(
                 "MongoDB (embedded)",
                 "@lakutata/mongo-embedded",
+                error,
             )
         }
         this.mongodb = { ObjectId: this.embedded.ObjectId }

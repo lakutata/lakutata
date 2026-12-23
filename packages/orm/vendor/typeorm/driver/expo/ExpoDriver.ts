@@ -40,10 +40,11 @@ export class ExpoDriver extends AbstractSqliteDriver {
         try {
             this.sqlite =
                 this.options.driver ?? PlatformTools.load("expo-sqlite")
-        } catch {
+        } catch (error) {
             throw new DriverPackageNotInstalledError(
                 "Expo SQLite",
                 "expo-sqlite",
+                error,
             )
         }
 

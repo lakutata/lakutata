@@ -8,16 +8,19 @@ import type { ObjectId as BSONObjectId } from "../mongodb/bson.typings"
  * installed.
  */
 function loadObjectId(): typeof BSONObjectId {
+    let cause: unknown
     try {
         return requireDriverPackage("@lakutata/mongo-embedded").ObjectId
-    } catch {
-        // Not installed
+    } catch (error) {
+        // Not installed, or failing to load
+        cause = error
     }
     return class ObjectId {
         constructor() {
             throw new DriverPackageNotInstalledError(
                 "MongoDB (embedded)",
                 "@lakutata/mongo-embedded",
+                cause,
             )
         }
     } as unknown as typeof BSONObjectId

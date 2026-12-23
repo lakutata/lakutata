@@ -1057,8 +1057,8 @@ export class OracleDriver implements Driver {
         try {
             const oracle = this.options.driver ?? PlatformTools.load("oracledb")
             this.oracle = oracle
-        } catch {
-            throw new DriverPackageNotInstalledError("Oracle", "oracledb")
+        } catch (error) {
+            throw new DriverPackageNotInstalledError("Oracle", "oracledb", error)
         }
         const thickMode = this.options.thickMode
         if (thickMode) {

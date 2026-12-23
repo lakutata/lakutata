@@ -556,7 +556,7 @@ export class MongoDriver implements Driver {
             const mongodb = this.options.driver ?? PlatformTools.load("mongodb")
             this.mongodb = mongodb
         } catch (e) {
-            throw new DriverPackageNotInstalledError("MongoDB", "mongodb")
+            throw new DriverPackageNotInstalledError("MongoDB", "mongodb", e)
         }
     }
 

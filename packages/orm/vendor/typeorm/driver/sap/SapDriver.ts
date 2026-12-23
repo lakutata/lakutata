@@ -941,11 +941,12 @@ export class SapDriver implements Driver {
             this.streamClient = PlatformTools.load(
                 "@sap/hana-client/extension/Stream",
             )
-        } catch {
+        } catch (error) {
             // todo: better error for browser env
             throw new DriverPackageNotInstalledError(
                 "SAP Hana",
                 "@sap/hana-client",
+                error,
             )
         }
     }

@@ -1157,7 +1157,7 @@ export class CockroachDriver implements Driver {
             } catch (e) {}
         } catch (e) {
             // todo: better error for browser env
-            throw new DriverPackageNotInstalledError("Postgres", "pg")
+            throw new DriverPackageNotInstalledError("Postgres", "pg", e)
         }
     }
 

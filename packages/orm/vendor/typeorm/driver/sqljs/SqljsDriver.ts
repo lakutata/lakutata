@@ -320,7 +320,7 @@ export class SqljsDriver extends AbstractSqliteDriver {
                     this.options.driver ?? PlatformTools.load("sql.js")
                 this.sqlite = sqlite
             } catch (e) {
-                throw new DriverPackageNotInstalledError("sql.js", "sql.js")
+                throw new DriverPackageNotInstalledError("sql.js", "sql.js", e)
             }
         }
     }

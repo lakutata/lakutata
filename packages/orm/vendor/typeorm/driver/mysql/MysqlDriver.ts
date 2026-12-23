@@ -1146,7 +1146,7 @@ export class MysqlDriver implements Driver {
         try {
             this.mysql = this.options.driver ?? PlatformTools.load("mysql2")
         } catch (e) {
-            throw new DriverPackageNotInstalledError("Mysql", "mysql2")
+            throw new DriverPackageNotInstalledError("Mysql", "mysql2", e)
         }
     }
 

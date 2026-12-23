@@ -122,6 +122,7 @@ export class CordovaDriver extends AbstractSqliteDriver {
             throw new DriverPackageNotInstalledError(
                 "Cordova-SQLite",
                 "cordova-sqlite-storage",
+                e,
             )
         }
     }

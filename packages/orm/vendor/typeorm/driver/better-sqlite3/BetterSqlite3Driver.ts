@@ -180,7 +180,7 @@ export class BetterSqlite3Driver extends AbstractSqliteDriver {
                 this.options.driver ?? PlatformTools.load("better-sqlite3")
             this.sqlite = sqlite
         } catch (e) {
-            throw new DriverPackageNotInstalledError("SQLite", "better-sqlite3")
+            throw new DriverPackageNotInstalledError("SQLite", "better-sqlite3", e)
         }
     }
 

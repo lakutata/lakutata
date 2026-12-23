@@ -1037,10 +1037,11 @@ export class ReactNativeDriver implements Driver {
             this.sqlite =
                 this.options.driver ??
                 PlatformTools.load("react-native-sqlite-storage")
-        } catch {
+        } catch (error) {
             throw new DriverPackageNotInstalledError(
                 "React-Native",
                 "react-native-sqlite-storage",
+                error,
             )
         }
     }
