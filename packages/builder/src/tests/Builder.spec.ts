@@ -127,6 +127,18 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.doesNotMatch(postinstall, /launchctl enable/)
     })
 
+    it('checks the runtime of the installers: node, electron or nwjs, compiled by Bun with node only', async (): Promise<void> => {
+        const installer = (config: Record<string, unknown>): void => write('package.json', JSON.stringify({name: 'reader', version: '1.0.0', main: 'build/index.js', lakutata: {installer: config}}))
+        installer({runtime: 'bun'})
+        await assert.rejects(buildInstaller({project: project}), /The runtime of the installers \(lakutata\.installer\.runtime\) must be one of node, electron, nwjs: "bun" is not\. An executable compiled by Bun is made by "compile": true/)
+        for (const runtime of ['electron', 'nwjs']) {
+            installer({runtime: runtime, compile: true})
+            await assert.rejects(buildInstaller({project: project}), /The executables compiled by Bun \(lakutata\.installer\.compile\) are the ones of the runtime node/)
+        }
+        installer({compile: 'yes'})
+        await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile\) must be true or false/)
+    })
+
     it('checks the scripts of the installers: their moments, their files, the installers running them', async (): Promise<void> => {
         const platform: string = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux'
         const installer = (config: Record<string, unknown>): void => write('package.json', JSON.stringify({name: 'reader', version: '1.0.0', main: 'build/index.js', lakutata: {installer: {[platform]: config}}}))

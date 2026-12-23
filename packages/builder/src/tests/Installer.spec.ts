@@ -122,8 +122,8 @@ for version in 1.0.0 1.0.1; do
 done
 `
         must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, '-v', `${out}:/out`, 'node:24-bookworm', 'sh', '-s', '--', 'deb', 'rpm', 'archlinux', 'tar.gz'], build)
-        //On Alpine (musl), the executables of Node.js do not load native addons: the ones of Bun do
-        const alpine: string = build.replace('npm install', `node -e "const p = require('/w/package.json'); p.lakutata.installer.runtime = 'bun'; p.devDependencies = {bun: '1.4.2'}; require('fs').writeFileSync('/w/package.json', JSON.stringify(p))"
+        //On Alpine (musl), the executables of Node.js do not load native addons: the ones compiled by Bun do
+        const alpine: string = build.replace('npm install', `node -e "const p = require('/w/package.json'); p.lakutata.installer.compile = true; p.devDependencies = {bun: '1.5.0'}; require('fs').writeFileSync('/w/package.json', JSON.stringify(p))"
 npm install`)
         must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, '-v', `${out}:/out`, 'node:24-alpine', 'sh', '-s', '--', 'apk'], `apk add --no-cache python3 make g++ >/dev/null\n${alpine}`)
         //The packages of the Electron application (electron-builder), its packages of fpm made by the fpm of the system
@@ -155,8 +155,8 @@ node -e "import('@lakutata/builder').then(b => b.buildInstaller({project: '/w', 
         else console.log(`The packages: ${out}`)
     })
 
-    it('tells to make the executables with Bun on musl, where the ones of Node.js do not load native addons', (): void => {
-        assert.match(refused, /The executables of Node\.js do not load native addons on musl \(Alpine\): make the executable with Bun/)
+    it('tells to compile the executables with Bun on musl, where the ones of Node.js do not load native addons', (): void => {
+        assert.match(refused, /The executables of Node\.js do not load native addons on musl \(Alpine\): compile the executable with Bun \(--compile, or "compile": true of lakutata\.installer\)/)
     })
 
     it('makes the packages of each system, named as they name them', (): void => {

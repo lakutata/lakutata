@@ -8,7 +8,7 @@ import {runCommand} from './Processes.js'
 import {bundleProject, programName, type BundleOptions, type BundleResult} from './Bundle.js'
 import {applicationIcon, icoFile, setExecutableIcon} from './Icons.js'
 import {packNativeTree, type NativeFile} from './Native.js'
-import {BUN_NATIVE_ASSETS, NATIVE_DATA_ASSET, NATIVE_INDEX_ASSET} from './NativeRuntime.js'
+import {NATIVE_DATA_ASSET, NATIVE_INDEX_ASSET} from './NativeRuntime.js'
 
 export type ExecutableOptions = Omit<BundleOptions, 'outfile' | 'native' | 'directories'> & {
     /**
@@ -18,14 +18,14 @@ export type ExecutableOptions = Omit<BundleOptions, 'outfile' | 'native' | 'dire
     /**
      * One file, its native tree and its resources embedded, extracted at its first run (by default); or a directory, the
      * executable and its native tree (native) and its resources (resources) next to it, loaded from there (the
-     * installers, the images)
+     * installers, the images). An executable compiled by Bun (compile) is laid out in a directory only
      */
     layout?: 'file' | 'directory'
     /**
      * The node program embedded in the executable, which also makes its single executable application. Another Node.js
      * than the one running the build (20.12, 21.7 or later, which have the assets of the single executable applications),
      * so that an older Node.js can run the build; the bundle is written in the syntax of the node program. The one
-     * running the build by default.
+     * running the build by default. Not with compile, whose executable embeds no Node.js
      */
     nodeProgram?: string
 }
@@ -60,9 +60,14 @@ export type ExecutableResult = {
      */
     directory?: string
     /**
-     * The runtime embedded in the executable, and its version ("Node.js v24.11.1", "Bun 1.4.2")
+     * The runtime embedded in the executable, or the compiler of its scripts (compile), and its version ("Node.js
+     * v24.11.1", "Bun 1.5.0")
      */
     runtime: string
+    /**
+     * Whether the scripts of the application are compiled into the executable by Bun (compile)
+     */
+    compiled: boolean
     /**
      * What to do before distributing the executable (sign it)
      */
@@ -102,8 +107,13 @@ async function quiet<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * The first version of Bun compiling the scripts into machine code (bun build --compile --aot)
+ */
+const BUN_AOT: number[] = [1, 5, 0]
+
+/**
  * The bun of the project (the bun package of npm, in its node_modules or in the ones of its workspace), else the one of
- * the system
+ * the system; Bun 1.5.0 or later
  * @param project
  * @return the command, and the version of Bun
  */
@@ -119,7 +129,12 @@ async function findBun(project: string): Promise<{ command: string, version: str
     for (const command of candidates) {
         if (command !== 'bun' && !existsSync(command)) continue
         const result = await runCommand(command, ['--version'], project).catch((): undefined => undefined)
-        if (result?.code === 0) return {command: command, version: result.output.trim()}
+        if (result?.code !== 0) continue
+        const version: string = result.output.trim()
+        const numbers: number[] = version.split(/[.-]/).slice(0, 3).map(Number)
+        const differs: number = BUN_AOT.findIndex((number: number, index: number): boolean => numbers[index] !== number)
+        if (differs >= 0 && numbers[differs] < BUN_AOT[differs]) throw new Error(`Bun ${version} does not compile the scripts into machine code: the executables are compiled by Bun ${BUN_AOT.join('.')} or later (npm install --save-dev bun@latest)`)
+        return {command: command, version: version}
     }
     throw new Error('Bun is not installed: install it in the project (npm install --save-dev bun), or on the system (https://bun.sh)')
 }
@@ -146,7 +161,7 @@ async function nodeOfExecutable(program?: string): Promise<{ path: string, versi
     const probe: { code: number, output: string } = await runCommand(node, ['-e', "let assets=false;try{assets=typeof require('node:sea').getAsset==='function'}catch{}process.stdout.write(process.version+' '+assets)"], process.cwd()).catch((error: Error): { code: number, output: string } => ({code: 1, output: error.message}))
     const [version, assets] = probe.output.trim().split(' ')
     if (probe.code !== 0 || !/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`${node} cannot be run as the node program of the executable: ${probe.output.trim()}`)
-    if (assets !== 'true') throw new Error(`The executables of Node.js need the assets of its single executable applications (Node.js 20.12, 21.7 or later): ${node} is Node.js ${version}. Give a newer node program (nodeProgram, --node-program). Or make the executable with Bun (--runtime bun)`)
+    if (assets !== 'true') throw new Error(`The executables of Node.js need the assets of its single executable applications (Node.js 20.12, 21.7 or later): ${node} is Node.js ${version}. Give a newer node program (nodeProgram, --node-program). Or compile the executable with Bun (--compile)`)
     return {path: node, version: version}
 }
 
@@ -195,10 +210,10 @@ async function embedInNode(bundle: BundleResult, work: string, file: string, war
 }
 
 /**
- * Compile a bundle into an executable of Bun, in bytecode: the files of the native tree are embedded beside it, the
- * executable gives their paths to the require of the bundle (BUN_NATIVE_ASSETS). As the executables of Node.js, it loads neither the .env
- * nor the bunfig.toml of the directory it runs in; it reads the package.json of the packages it loads from the disk (the
- * native tree, the modules left out)
+ * Compile a bundle into an executable by Bun, into machine code (AOT): the scripts the application runs on their own (its
+ * workers, its child processes) compiled with it, as entries of the executable named by their paths in the tree. The
+ * code loaded from the disk is its native addons, from the tree next to the executable. As the executables of Node.js,
+ * it loads neither the .env nor the bunfig.toml of the directory it runs in
  * @param bun
  * @param bundle
  * @param work
@@ -206,24 +221,19 @@ async function embedInNode(bundle: BundleResult, work: string, file: string, war
  * @param icon the icon of the application (ico, Windows)
  */
 async function compileWithBun(bun: { command: string, version: string }, bundle: BundleResult, work: string, file: string, icon?: Buffer): Promise<string> {
-    let entry: string = bundle.outfile
-    if (bundle.native) {
-        const {index, data} = packNativeTree(bundle.native)
-        await writeFile(path.join(work, 'native.gz'), data)
-        await writeFile(path.join(work, 'native.json'), JSON.stringify(index))
-        entry = path.join(work, 'main.mjs')
-        await writeFile(entry, [
-            `import data from './native.gz' with {type: 'file'}`,
-            `import index from './native.json' with {type: 'file'}`,
-            `globalThis[Symbol.for(${JSON.stringify(BUN_NATIVE_ASSETS)})] = {data, index}`,
-            //Not imported: the bytecode of Bun is the one of CommonJS modules, without top-level await
-            `require(${JSON.stringify(`./${path.basename(bundle.outfile)}`)})`
-        ].join('\n'))
+    //The scripts next to the bundle, as in the tree: the files of the executable are named from their directory
+    const entries: string[] = [bundle.outfile]
+    for (const script of bundle.scripts ?? []) {
+        const at: string = path.join(path.dirname(bundle.outfile), ...script.path.split('/'))
+        await mkdir(path.dirname(at), {recursive: true})
+        await writeFile(at, script.content!)
+        entries.push(at)
     }
     await must(bun.command, [
-        'build', entry, '--compile', '--outfile', file,
-        //Compiled to the bytecode of JavaScriptCore: it starts without parsing the bundle
-        '--bytecode',
+        'build', ...entries, '--compile', '--aot',
+        //The native addons of the tree next to the executable: machine code, loaded from the disk
+        '--aot-allow-code-from-disk',
+        '--outfile', file,
         '--compile-autoload-package-json', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig',
         //The icon of the application (Windows)
         ...icon ? [`--windows-icon=${await writeIcon(work, icon)}`] : []
@@ -260,13 +270,16 @@ export function v8Addons(files: NativeFile[]): string[] {
 export async function buildExecutable(options: ExecutableOptions): Promise<ExecutableResult> {
     const project: string = path.resolve(options.project)
     const outdir: string = path.resolve(project, options.outdir ?? 'dist')
+    const compile: boolean = !!options.compile
+    if (compile && options.layout === 'file') throw new Error('The executables compiled by Bun (--compile) are laid out in a directory only: the executable, its native addons (native) and its resources (resources) next to it. Leave the layout out (--layout)')
+    if (compile && options.nodeProgram) throw new Error('The node program (--node-program) is embedded in the executables of Node.js: the executables compiled by Bun (--compile) embed none')
     //Bun is found before the application is bundled
-    const bun: { command: string, version: string } | undefined = options.runtime === 'bun' ? await findBun(project) : undefined
+    const bun: { command: string, version: string } | undefined = compile ? await findBun(project) : undefined
     //The node program embedded, checked before the application is bundled
     const node: { path: string, version: string } | undefined = bun ? undefined : await nodeOfExecutable(options.nodeProgram)
     const work: string = await mkdtemp(path.join(os.tmpdir(), 'lakutata-executable-'))
     try {
-        const directory: boolean = options.layout === 'directory'
+        const directory: boolean = compile || options.layout === 'directory'
         //The directory of the executable: dist/<name>, its native tree and its resources written there (the links of
         //the tree are the ones of their directory), the one of the executable alone otherwise
         const manifest: Record<string, any> = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'))
@@ -283,7 +296,7 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
             directories: {native: path.join(target, 'native'), resources: path.join(target, 'resources')}
         })
         //The executables of Node.js do not load the native addons on musl (postject rewrites their symbols): the ones of Bun do
-        if (!bun && detectLibc() === 'musl' && bundle.native?.files.some((file): boolean => file.path.endsWith('.node'))) throw new Error('The executables of Node.js do not load native addons on musl (Alpine): make the executable with Bun (--runtime bun, or "runtime": "bun" of lakutata.installer)')
+        if (!bun && detectLibc() === 'musl' && bundle.native?.files.some((file): boolean => file.path.endsWith('.node'))) throw new Error('The executables of Node.js do not load native addons on musl (Alpine): compile the executable with Bun (--compile, or "compile": true of lakutata.installer)')
         const file: string = path.join(target, process.platform === 'win32' ? `${bundle.name}.exe` : bundle.name)
         await rm(file, {force: true})
         //The native tree and the resources of the layout directory are not embedded
@@ -294,7 +307,7 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
         await mkdir(path.dirname(made), {recursive: true})
         const warnings: string[] = [...bundle.warnings]
         //Bun loads the addons of Node-API; an addon built on the V8 API of Node.js may fail when it is loaded
-        if (bun) for (const name of v8Addons(bundle.native?.files ?? [])) warnings.push(`${name}: its addon is built on the V8 API of Node.js, not on Node-API, and Bun may not load it (the executable then fails when it loads the package): make the executable with Node.js (--runtime node)`)
+        if (bun) for (const name of v8Addons(bundle.native?.files ?? [])) warnings.push(`${name}: its addon is built on the V8 API of Node.js, not on Node-API, and Bun may not load it (the executable then fails when it loads the package): make the executable with Node.js (without --compile)`)
         //The icon of the application: the one of the executables of Windows (the ones of macOS and Linux have none)
         const application = applicationIcon(project, manifest)
         const icon: Buffer | undefined = application && process.platform === 'win32' ? icoFile(application.image) : undefined
@@ -312,6 +325,7 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
             resources: bundle.resources,
             directory: directory ? target : undefined,
             runtime: runtime,
+            compiled: compile,
             warnings: warnings
         }
     } finally {

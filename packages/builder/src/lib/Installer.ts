@@ -72,11 +72,15 @@ export type InstallerConfig = {
     license?: string
     vendor?: string
     /**
-     * The runtime of the executable: node (by default) or bun; electron for the Electron applications, whose installers
-     * are made by electron-builder; nwjs for the applications of NW.js (lakutata.nwjs: its version), installed as desktop
+     * The runtime of the executable: node (by default); electron for the Electron applications, whose installers are
+     * made by electron-builder; nwjs for the applications of NW.js (lakutata.nwjs: its version), installed as desktop
      * applications (shortcuts, /Applications, desktop entries)
      */
-    runtime?: 'node' | 'bun' | 'electron' | 'nwjs'
+    runtime?: 'node' | 'electron' | 'nwjs'
+    /**
+     * Whether the executable is compiled by Bun, its scripts into machine code (runtime node only)
+     */
+    compile?: boolean
     /**
      * The configuration of electron-builder of an Electron application, merged over the one made from lakutata.installer
      */
@@ -264,12 +268,21 @@ function packageAuthor(author: unknown): string | undefined {
 }
 
 /**
+ * The runtimes of the installers (lakutata.installer.runtime)
+ */
+const INSTALLER_RUNTIMES = ['node', 'electron', 'nwjs'] as const
+
+/**
  * The configuration of the installers of a project, checked
  * @param manifest
  */
 function installerConfig(manifest: Record<string, any>): InstallerConfig {
     const config: unknown = manifest.lakutata?.installer ?? {}
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('The installers of the application (lakutata.installer of its package.json) must be an object')
+    const {runtime, compile} = config as InstallerConfig
+    if (runtime !== undefined && !(INSTALLER_RUNTIMES as readonly unknown[]).includes(runtime)) throw new Error(`The runtime of the installers (lakutata.installer.runtime) must be one of ${INSTALLER_RUNTIMES.join(', ')}: ${JSON.stringify(runtime)} is not. An executable compiled by Bun is made by "compile": true`)
+    if (compile !== undefined && typeof compile !== 'boolean') throw new Error('Whether the executable is compiled by Bun (lakutata.installer.compile) must be true or false')
+    if (compile && runtime !== undefined && runtime !== 'node') throw new Error(`The executables compiled by Bun (lakutata.installer.compile) are the ones of the runtime node: the applications of ${runtime === 'electron' ? 'Electron' : 'NW.js'} run in their own runtime`)
     return config as InstallerConfig
 }
 
@@ -347,7 +360,7 @@ export async function buildInstaller(options: InstallerOptions): Promise<Install
             entry: options.entry,
             minify: options.minify,
             external: options.external,
-            runtime: config.runtime as 'node' | 'bun' | undefined,
+            compile: config.compile,
             nodeProgram: options.nodeProgram,
             layout: 'directory',
             outdir: path.join(work, 'stage')

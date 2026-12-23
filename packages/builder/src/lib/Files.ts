@@ -13,14 +13,14 @@ export const FILES_DIRECTORY: string = '.lakutata/files'
 /**
  * A piece of a path to a script: a text, or an expression known at run time only (the source of the expression)
  */
-type Part = { text: string } | { expression: string }
+export type Part = { text: string } | { expression: string }
 
 /**
  * A path to a script given from a module: from its directory (path.join, path.resolve, a concatenation or a template of
  * __dirname), a URL relative to its file (new URL('./x.js', import.meta.url)), a URL text from its file
  * (import.meta.url + '/../x.js'), or a file resolved when the application is bundled (require.resolve)
  */
-type ScriptPath = {
+export type ScriptPath = {
     /**
      * What the expression gives: a path, a URL, the text of a URL
      */
@@ -49,6 +49,22 @@ const CODE: RegExp = /\.(c|m)?js$|^package\.json$|^node_modules$/
 export type AddonPackages = {
     packageOf(file: string): string | undefined
     nativeFilesOf(root: string, directory: string): string[]
+    /**
+     * The key of a directory of a package whose native files are in the tree with the package (@package/<key>/<path>:
+     * the packages holding addons whose scripts are compiled by Bun), undefined for the others
+     */
+    packageKeyOf?(directory: string): string | undefined
+}
+
+/**
+ * The options of the collector of the files
+ */
+export type FileCollectorOptions = {
+    /**
+     * Whether the scripts are compiled into an executable by Bun (--compile): the paths to the files are given by their
+     * keys and their paths from them, the executable gives the scripts it holds and the tree the other files
+     */
+    compiled?: boolean
 }
 
 /**
@@ -99,7 +115,7 @@ const WORKER_THREADS: Set<string> = new Set(['worker_threads', 'node:worker_thre
  * sequence (the calls of tsc: (0, node_path_1.join)(...))
  * @param node
  */
-function calleeName(node: any): string | undefined {
+export function calleeName(node: any): string | undefined {
     if (node?.type === 'Identifier') return node.name
     if (node?.type === 'MemberExpression') return node.computed ? (typeof node.property.value === 'string' ? node.property.value : undefined) : node.property.name
     if (node?.type === 'SequenceExpression') return calleeName(node.expressions[node.expressions.length - 1])
@@ -111,7 +127,7 @@ function calleeName(node: any): string | undefined {
  * @param node
  * @param name
  */
-function isImportMeta(node: any, name: string): boolean {
+export function isImportMeta(node: any, name: string): boolean {
     return node?.type === 'MemberExpression' && !node.computed && node.object.type === 'MetaProperty' && node.object.meta.name === 'import' && node.property.name === name
 }
 
@@ -141,7 +157,7 @@ function isFilename(node: any): boolean {
  * fileURLToPath(new URL('.', <its URL>))
  * @param node
  */
-function isDirname(node: any): boolean {
+export function isDirname(node: any): boolean {
     if (node?.type === 'Identifier') return node.name === '__dirname'
     if (isImportMeta(node, 'dirname')) return true
     if (node?.type !== 'CallExpression') return false
@@ -157,7 +173,7 @@ function isDirname(node: any): boolean {
  * @param node
  * @param modules
  */
-function isRequireOf(node: any, modules: Set<string>): boolean {
+export function isRequireOf(node: any, modules: Set<string>): boolean {
     return node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require' && node.arguments[0]?.type === 'Literal' && modules.has(node.arguments[0].value)
 }
 
@@ -166,7 +182,7 @@ function isRequireOf(node: any, modules: Set<string>): boolean {
  * @param node
  * @param source
  */
-function partsOf(node: any, source: string): Part[] | undefined {
+export function partsOf(node: any, source: string): Part[] | undefined {
     if (node?.type === 'Literal') return typeof node.value === 'string' ? [{text: node.value}] : undefined
     if (node?.type === 'TemplateLiteral') {
         const parts: Part[] = []
@@ -212,7 +228,7 @@ function partsOfOperands(operands: any[], source: string): Part[] | undefined {
  * The text of parts known when the application is bundled, undefined when one is known at run time only
  * @param parts
  */
-function textOf(parts: Part[]): string | undefined {
+export function textOf(parts: Part[]): string | undefined {
     return parts.every((part: Part): boolean => 'text' in part) ? parts.map((part: Part): string => (part as { text: string }).text).join('') : undefined
 }
 
@@ -222,7 +238,7 @@ function textOf(parts: Part[]): string | undefined {
  * @param source
  * @param file the module
  */
-function scriptPathOf(node: any, source: string, file: string): ScriptPath | undefined {
+export function scriptPathOf(node: any, source: string, file: string): ScriptPath | undefined {
     //new URL('./worker.js', import.meta.url), new URL('./worker.js', pathToFileURL(__filename))
     if (node?.type === 'NewExpression' && calleeName(node.callee) === 'URL' && node.arguments.length === 2 && isFileURL(node.arguments[1])) {
         const parts: Part[] | undefined = partsOf(node.arguments[0], source)
@@ -292,7 +308,7 @@ function scriptPathOf(node: any, source: string, file: string): ScriptPath | und
  * @param node
  * @param visit
  */
-function walk(node: any, visit: (node: any) => boolean | void): void {
+export function walk(node: any, visit: (node: any) => boolean | void): void {
     if (!node || typeof node.type !== 'string') return
     if (visit(node) === false) return
     for (const key of Object.keys(node)) {
@@ -345,8 +361,9 @@ export class FileCollector {
      * @param project The directory of the project: the scripts are named from it (as the modules the bundler gives, its
      * real path)
      * @param addons The packages sharing the framework and holding addons
+     * @param options
      */
-    constructor(project: string, protected readonly addons?: AddonPackages) {
+    constructor(project: string, protected readonly addons?: AddonPackages, protected readonly options: FileCollectorOptions = {}) {
         this.project = realpathSync(project)
     }
 
@@ -557,15 +574,23 @@ export class FileCollector {
             }
             //A path to nothing yet (a directory the application creates): left as it is
             if (!targets.scripts.length && !targets.files.length) return true
-            const key: string = this.keyOf(targets.directory)
-            const at = (target: string): string => [FILES_DIRECTORY, key, path.relative(targets.directory, target).split(path.sep).join('/')].filter(Boolean).join('/')
-            for (const script of targets.scripts) this.scripts.set(at(script), script)
-            for (const data of targets.files) this.files.set(at(data), data)
-            for (const root of targets.roots) this.roots.add(root)
+            //The files of a package whose native files are in the tree with it (its scripts are compiled): not copied
+            const packageKey: string | undefined = this.options.compiled && !targets.scripts.length ? this.addons?.packageKeyOf?.(targets.directory) : undefined
+            const key: string = packageKey ?? this.keyOf(targets.directory)
+            if (!packageKey) {
+                const at = (target: string): string => [FILES_DIRECTORY, key, path.relative(targets.directory, target).split(path.sep).join('/')].filter(Boolean).join('/')
+                for (const script of targets.scripts) this.scripts.set(at(script), script)
+                for (const data of targets.files) this.files.set(at(data), data)
+                for (const root of targets.roots) this.roots.add(root)
+            }
             const relative: string = `\`${targets.rest.map((part: Part): string => 'text' in part ? templateText(part.text) : `\${${part.expression}}`).join('')}\``
-            const text: string = found.kind === 'url' ? `new URL(${relative}, require.lakutataFilesURL(${JSON.stringify(key)}))` :
-                found.kind === 'url-text' ? `(require.lakutataFilesURL(${JSON.stringify(key)}) + ${relative})` :
-                    `require("node:path").join(require.lakutataFiles(${JSON.stringify(key)}), ${relative})`
+            //Compiled by Bun: the scripts are in the executable, the other files in the tree, each path given at run time
+            const text: string = this.options.compiled ? (found.kind === 'url' ? `new URL(require.lakutataFileURL(${JSON.stringify(key)}, ${relative}))` :
+                found.kind === 'url-text' ? `require.lakutataFileURL(${JSON.stringify(key)}, ${relative})` :
+                    `require.lakutataFile(${JSON.stringify(key)}, ${relative})`) :
+                found.kind === 'url' ? `new URL(${relative}, require.lakutataFilesURL(${JSON.stringify(key)}))` :
+                    found.kind === 'url-text' ? `(require.lakutataFilesURL(${JSON.stringify(key)}) + ${relative})` :
+                        `require("node:path").join(require.lakutataFiles(${JSON.stringify(key)}), ${relative})`
             followed.add(node)
             edits.push({start: node.start, end: node.end, text: text})
             return false

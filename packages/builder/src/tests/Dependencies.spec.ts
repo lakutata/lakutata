@@ -104,16 +104,40 @@ exports.load = async (name) => {
                 'node_modules/extdemo/package.json': JSON.stringify({name: 'extdemo', version: '1.0.0', main: 'index.js'}),
                 'node_modules/extdemo/index.js': 'module.exports = \'external\'\n'
             })
-            for (const runtime of hasBun() ? ['node', 'bun'] as const : ['node'] as const) {
-                for (const layout of ['file', 'directory'] as const) {
-                    const result = await buildExecutable({project: project, outdir: path.join(project, `executable-${runtime}-${layout}`), runtime: runtime, layout: layout, external: ['extdemo'], ...runtime === 'node' ? NODE_EXECUTABLE : {}})
-                    //The module given next to the executable
-                    cpSync(path.join(project, 'node_modules'), path.join(path.dirname(result.file), 'node_modules'), {recursive: true})
-                    const printed: string = execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: path.join(work, `${name}-cache`)}, timeout: 60000}).toString().trim()
-                    assert.strictEqual(printed, 'external b', `${name}, ${runtime}, ${layout}`)
-                }
+            //The executables of Node.js in both layouts, the one compiled by Bun (in a directory)
+            const forms: { name: string, options: Record<string, unknown> }[] = [
+                {name: 'node-file', options: {layout: 'file', ...NODE_EXECUTABLE}},
+                {name: 'node-directory', options: {layout: 'directory', ...NODE_EXECUTABLE}},
+                ...hasBun() ? [{name: 'compiled', options: {compile: true}}] : []
+            ]
+            for (const form of forms) {
+                const result = await buildExecutable({project: project, outdir: path.join(project, `executable-${form.name}`), external: ['extdemo'], ...form.options})
+                //The module given next to the executable
+                cpSync(path.join(project, 'node_modules'), path.join(path.dirname(result.file), 'node_modules'), {recursive: true})
+                const printed: string = execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: path.join(work, `${name}-cache`)}, timeout: 60000}).toString().trim()
+                assert.strictEqual(printed, 'external b', `${name}, ${form.name}`)
             }
         }
+    })
+
+    it('bundles what the requires of the ES modules load (createRequire(import.meta.url)), whatever their names', async (): Promise<void> => {
+        const project: string = path.join(work, 'module-require')
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'module-require', version: '1.0.0', type: 'module', main: 'build/index.js'}),
+            'build/index.js': `import {createRequire} from 'node:module'
+const require = createRequire(import.meta.url)
+const load = createRequire(import.meta.url), other = 1
+console.log([require('dep-a'), load('dep-b'), createRequire(import.meta.url)('dep-c'), other].join(' '))
+`,
+            'node_modules/dep-a/package.json': JSON.stringify({name: 'dep-a', version: '1.0.0', main: 'index.js'}),
+            'node_modules/dep-a/index.js': 'module.exports = \'a\'\n',
+            'node_modules/dep-b/package.json': JSON.stringify({name: 'dep-b', version: '1.0.0', main: 'index.js'}),
+            'node_modules/dep-b/index.js': 'module.exports = \'b\'\n',
+            'node_modules/dep-c/package.json': JSON.stringify({name: 'dep-c', version: '1.0.0', main: 'index.js'}),
+            'node_modules/dep-c/index.js': 'module.exports = \'c\'\n'
+        })
+        const result = await bundleProject({project: project})
+        assert.strictEqual(runWithoutPackages(project, result.outfile), 'a b c 1')
     })
 
     it('fails on the packages not installed which are not optional', async (): Promise<void> => {

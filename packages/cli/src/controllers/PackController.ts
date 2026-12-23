@@ -45,11 +45,11 @@ export class PackController extends Controller {
     @CLIAction('package exe', ExecutableDTO, {description: 'Make the executable of the compiled application for this platform, which runs without Node.js installed'})
     public async executable(input: ExecutableDTO): Promise<undefined> {
         const {buildExecutable} = await loadBuilder(process.cwd())
-        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, external: input.external, runtime: input.runtime, layout: input.layout, nodeProgram: input.nodeProgram})
-        step(`${result.runtime} embedded`)
+        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, external: input.external, compile: input.compile, layout: input.layout, nodeProgram: input.nodeProgram})
+        step(result.compiled ? `Compiled into machine code by ${result.runtime}` : `${result.runtime} embedded`)
         if (result.native.length) step(result.directory ? `Native addons next to the executable: ${result.native.join(', ')}` : `Native addons embedded, extracted at the first run: ${result.native.join(', ')}`)
         if (result.resources.length) step(result.directory ? `Resources next to the executable: ${result.resources.join(', ')}` : `Resources embedded, extracted at the first run: ${result.resources.join(', ')}`)
-        if (result.workers.length) step(result.directory ? `Scripts run on their own next to the executable: ${result.workers.join(', ')}` : `Scripts run on their own embedded, extracted at the first run: ${result.workers.join(', ')}`)
+        if (result.workers.length) step(result.compiled ? `Scripts run on their own compiled into the executable: ${result.workers.join(', ')}` : result.directory ? `Scripts run on their own next to the executable: ${result.workers.join(', ')}` : `Scripts run on their own embedded, extracted at the first run: ${result.workers.join(', ')}`)
         if (result.files.length) step(result.directory ? `Files read by their paths next to the executable: ${result.files.join(', ')}` : `Files read by their paths embedded, extracted at the first run: ${result.files.join(', ')}`)
         for (const warning of result.warnings) warn(warning)
         if (result.directory) done(`${path.relative(process.cwd(), result.directory)}: the executable and what it loads, distributed together`)
@@ -67,7 +67,7 @@ export class PackController extends Controller {
             if (result.nwjs.stage.addons.renamed.length) step(`Native addons loading the Node.js of NW.js (node.dll): ${result.nwjs.stage.addons.renamed.join(', ')}`)
         }
         if (result.executable) {
-            step(`${result.executable.runtime} embedded`)
+            step(result.executable.compiled ? `Compiled into machine code by ${result.executable.runtime}` : `${result.executable.runtime} embedded`)
             if (result.executable.native.length) step(`Native addons: ${result.executable.native.join(', ')}`)
             if (result.executable.resources.length) step(`Resources: ${result.executable.resources.join(', ')}`)
         }

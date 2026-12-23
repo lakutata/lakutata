@@ -191,7 +191,7 @@ async function nwjsPage(executable: string, directory: string): Promise<string> 
 const WEBSOCKET: typeof WebSocket = globalThis.WebSocket ?? (await import('ws')).WebSocket as unknown as typeof WebSocket
 
 /**
- * Whether Bun is installed, which makes the executables of --runtime bun
+ * Whether Bun is installed, which compiles the executables of --compile
  */
 const BUN: boolean = ((): boolean => {
     try {
@@ -221,9 +221,11 @@ function filesUnder(directory: string): string[] {
  */
 async function serveFromExecutable(project: string, assets: (page: string) => string[] = (): string[] => [], options: string[] = ['--layout', 'directory']): Promise<string> {
     const outdir: string = `dist-${options.join('').replace(/\W+/g, '-')}`
-    const made = await runIn(process.execPath, [CLI, 'package', 'exe', ...options, ...NODE_PROGRAM, '--outdir', outdir], path.join(project, 'packages', 'app'))
+    //Compiled by Bun: no node program, in a directory
+    const compile: boolean = options.includes('--compile')
+    const made = await runIn(process.execPath, [CLI, 'package', 'exe', ...options, ...compile ? [] : NODE_PROGRAM, '--outdir', outdir], path.join(project, 'packages', 'app'))
     assert.strictEqual(made.code, 0, made.output)
-    const directory: boolean = options.includes('directory')
+    const directory: boolean = compile || options.includes('directory')
     assert.match(made.output, directory ? /Resources next to the executable: ui/ : /Resources embedded, extracted at the first run: ui/)
     const executable: string = path.join(project, 'packages', 'app', outdir, ...directory ? ['app'] : [], process.platform === 'win32' ? 'app.exe' : 'app')
     const port: number = 20000 + Math.floor(Math.random() * 5000)
@@ -555,10 +557,10 @@ describe('The templates of the repository', (): void => {
         const tested = await runIn(process.execPath, [CLI, 'run', 'test'], project)
         assert.strictEqual(tested.code, 0, tested.output)
         assert.match(tested.output, /pass 4/)
-        //Packed into an executable (in a directory, in one file, of Bun), it renders its pages by the standalone build of
-        //its resources, and serves their files
+        //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the standalone
+        //build of its resources, and serves their files
         const scripts = (html: string): string[] => [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((matched: RegExpMatchArray): string => matched[1])
-        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--runtime', 'bun']] : []]) {
+        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
             const page: string = await serveFromExecutable(project, scripts, options)
             assert.match(page, /<title>Console<\/title>/, options.join(' '))
             assert.ok(scripts(page).length, page)
@@ -597,10 +599,10 @@ describe('The templates of the repository', (): void => {
         const tested = await runIn(process.execPath, [CLI, 'run', 'test'], project)
         assert.strictEqual(tested.code, 0, tested.output)
         assert.match(tested.output, /pass 4/)
-        //Packed into an executable (in a directory, in one file, of Bun), it renders its pages by the build of Nitro of its
-        //resources, and serves their files
+        //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the build of
+        //Nitro of its resources, and serves their files
         const scripts = (html: string): string[] => [...html.matchAll(/src="(\/_nuxt\/[^"]+\.js)"/g)].map((matched: RegExpMatchArray): string => matched[1])
-        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--runtime', 'bun']] : []]) {
+        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
             const page: string = await serveFromExecutable(project, scripts, options)
             assert.match(page, /<h1>Board<\/h1>/, options.join(' '))
             assert.match(page, /data-ssr="true"/)

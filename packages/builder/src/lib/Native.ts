@@ -4,7 +4,8 @@ import {mkdir, readFile, rm, symlink, writeFile} from 'node:fs/promises'
 import {createRequire, isBuiltin} from 'node:module'
 import path from 'node:path'
 import {gzipSync} from 'node:zlib'
-import type {BuildResult, Plugin, PluginBuild} from 'esbuild'
+import type {BuildResult, Message, Plugin, PluginBuild} from 'esbuild'
+import {rewriteLoaders, rewriteModuleRequires} from './Loaders.js'
 
 /**
  * A file of the native tree: its path in the tree ("/" separated) and where it is read, or its content (a script of a
@@ -52,6 +53,26 @@ export type NativeTree = {
      * The hash of the tree, which names the directory it is extracted into
      */
     hash: string
+    /**
+     * The directories of the packages whose scripts are compiled by Bun (--compile), by their keys: their native files
+     */
+    packages?: Record<string, string>
+}
+
+/**
+ * The options of the collector of the native addons
+ */
+export type NativeCollectorOptions = {
+    /**
+     * Whether the application is compiled by Bun (--compile): the packages holding addons are bundled too, their scripts
+     * compiled, and their native files are in the tree without their scripts, laid out as node lays them out
+     */
+    compile?: boolean
+    /**
+     * The addons declared for the packages whose loaders the builder does not follow (lakutata.addons of the
+     * package.json), by package: their files from the directory of the package, the first one found loaded
+     */
+    declared?: Record<string, string[]>
 }
 
 /**
@@ -106,7 +127,7 @@ const OWN_FILE: RegExp = /__dirname|__filename|import\.meta|['"`]\.\.?\//
 /**
  * The require of an ES module, createRequire(import.meta.url): in the bundle, it is the require of the bundle
  */
-const MODULE_REQUIRE: RegExp = /\b(?:[A-Za-z_$][\w$]*\.)?createRequire\s*\(\s*import\.meta\.url\s*\)/g
+const MODULE_REQUIRE: RegExp = /\b(?:[A-Za-z_$][\w$]*\.)?createRequire\s*\(\s*import\.meta\.url\s*\)/
 
 type PackageInfo = {
     root: string
@@ -205,11 +226,84 @@ export class NativeCollector {
     protected readonly required: Map<string, Map<string, string>> = new Map()
 
     /**
-     * @param project the directory of the project, whose files are bundled
-     * @param runtime the runtime loading the tree: Bun resolves the packages with its condition (bun) first
+     * The packages whose native files are in the tree with them (--compile), by their keys
      */
-    constructor(protected readonly project: string, protected readonly runtime: 'node' | 'bun' = 'node') {
+    protected readonly keyed: Map<string, string> = new Map()
+
+    /**
+     * @param project the directory of the project, whose files are bundled
+     * @param options
+     */
+    constructor(protected readonly project: string, protected readonly options: NativeCollectorOptions = {}) {
         this.project = realpathSync(project)
+    }
+
+    /**
+     * Whether a package is one of the others, neither the project nor a package sharing the framework
+     * @param root
+     */
+    protected isThirdParty(root: string | undefined): root is string {
+        if (!root || root === this.project) return false
+        const info: PackageInfo | undefined = this.package(root)
+        return !!info && !sharesFramework(info.manifest)
+    }
+
+    /**
+     * The key of a directory of a package whose native files are in the tree with it (--compile): a package holding
+     * addons or libraries which does not share the framework; undefined for the others
+     * @param directory
+     * @returns @package/<key of the package>/<path of the directory in it>
+     */
+    public packageKeyOf(directory: string): string | undefined {
+        if (!this.options.compile) return undefined
+        //The package of the directory: the nearest one holding it
+        const root: string | undefined = this.packageRoot(path.join(directory, 'package.json'))
+        if (!this.isThirdParty(root)) return undefined
+        const info: PackageInfo = this.package(root)!
+        if (!info.addons && !info.libraries) return undefined
+        const key: string = createHash('sha256').update(root).digest('hex').slice(0, 16)
+        this.keyed.set(key, root)
+        const relative: string = path.relative(root, directory).split(path.sep).join('/')
+        return ['@package', key, ...relative ? [relative] : []].join('/')
+    }
+
+    /**
+     * The addon declared for the package of a module (lakutata.addons): the first of its files found
+     * @param root the directory of the package
+     */
+    protected declaredAddon(root: string): string | undefined {
+        const name: string = this.package(root)!.name
+        const candidates: string[] | undefined = this.options.declared?.[name]
+        if (!candidates) return undefined
+        const found: string | undefined = candidates.map((candidate: string): string => path.resolve(root, candidate)).find((file: string): boolean => existsSync(file))
+        if (!found) throw new Error(`${name}: none of the native addons declared for it (lakutata.addons of the package.json: ${candidates.join(', ')}) is in ${root}`)
+        return found
+    }
+
+    /**
+     * The requires esbuild cannot follow in the packages holding addons, in an application compiled by Bun: what they
+     * load is known at run time only, from the directory of their module, which the executable is not in. In a package
+     * whose dependencies hold the addons, the ones of a file of the package by its path (its requires by the names of
+     * the packages load their native files from the tree)
+     * @param warnings the warnings of the bundles (unsupported-require-call)
+     * @returns the errors, one by require
+     */
+    public unfollowedLoads(warnings: Message[]): string[] {
+        const errors: Set<string> = new Set()
+        for (const warning of warnings) {
+            if (warning.id !== 'unsupported-require-call' || !warning.location) continue
+            const absolute: string = path.resolve(warning.location.file)
+            const file: string = existsSync(absolute) ? realpathSync(absolute) : absolute
+            const root: string | undefined = this.packageRoot(file)
+            if (!this.isThirdParty(root)) continue
+            const info: PackageInfo = this.package(root)!
+            if (this.options.declared?.[info.name]) continue
+            if (!info.addons && !this.dependencies(root).some(({root: dependency}): boolean => !!this.package(dependency)?.addons)) continue
+            const written: string = warning.location.lineText.slice(warning.location.column, warning.location.column + 200)
+            if (!info.addons && !OWN_FILE.test(written)) continue
+            errors.add(`${info.name}: ${path.relative(root, file).split(path.sep).join('/')}:${warning.location.line} loads a module by a path known at run time only (${written.slice(0, 100).trim()}), which the builder cannot compile into the executable: declare the native addon it loads in lakutata.addons of the package.json, {"${info.name}": "<the path of its .node file from the directory of the package>"}`)
+        }
+        return [...errors]
     }
 
     /**
@@ -300,7 +394,8 @@ export class NativeCollector {
      * @param root
      */
     protected isNative(root: string | undefined): root is string {
-        if (!root || root === this.project) return false
+        //Compiled by Bun: the scripts of every package are compiled, their native files are in the tree with them
+        if (this.options.compile || !root || root === this.project) return false
         const info: PackageInfo | undefined = this.package(root)
         if (!info) return false
         //A package of the framework, or built on it, shares it with the application: bundled with it (one copy of its
@@ -321,7 +416,8 @@ export class NativeCollector {
         const root: string | undefined = this.packageRoot(file)
         if (!root || root === this.project) return undefined
         const info: PackageInfo | undefined = this.package(root)
-        return info?.addons && sharesFramework(info.manifest) ? root : undefined
+        //Compiled by Bun: every package holding addons is bundled with the application
+        return info?.addons && (sharesFramework(info.manifest) || this.options.compile) ? root : undefined
     }
 
     /**
@@ -416,6 +512,9 @@ export class NativeCollector {
                         return {path: args.path, external: true}
                     }
                     if (ADDON.test(file)) {
+                        //Compiled by Bun: the addon of a package is in the tree with the package, where its libraries are
+                        const owner: string | undefined = this.packageKeyOf(path.dirname(file))
+                        if (owner) return {path: `${owner}/${path.basename(file)}`, namespace: 'lakutata-native'}
                         const key: string = `.lakutata/addons/${createHash('sha256').update(file).digest('hex').slice(0, 16)}-${path.basename(file)}`
                         this.addons.set(key, file)
                         return {path: key, namespace: 'lakutata-native'}
@@ -427,9 +526,17 @@ export class NativeCollector {
                     let source: string = await readFile(args.path, 'utf8')
                     let changed: boolean = false
                     if (MODULE_REQUIRE.test(source)) {
-                        MODULE_REQUIRE.lastIndex = 0
-                        source = source.replace(MODULE_REQUIRE, 'require')
+                        source = rewriteModuleRequires(source)
                         changed = true
+                    }
+                    //Compiled by Bun: the addons the loaders of the packages find at run time are loaded by their files
+                    const root: string | undefined = this.options.compile ? this.packageRoot(args.path) : undefined
+                    if (this.isThirdParty(root)) {
+                        const rewritten: string | undefined = rewriteLoaders(source, args.path, this.declaredAddon(root))
+                        if (rewritten !== undefined) {
+                            source = rewritten
+                            changed = true
+                        }
                     }
                     for (const transform of transforms) {
                         const transformed: string | undefined = transform(source, args.path)
@@ -475,7 +582,7 @@ export class NativeCollector {
                 metafile: true,
                 platform: 'node',
                 format: 'cjs',
-                conditions: this.runtime === 'bun' ? ['bun'] : [],
+                conditions: this.options.compile ? ['bun'] : [],
                 logLevel: 'silent',
                 //The addons are loaded at run time (the paths of their globs may match nothing: sharp built from its sources)
                 external: ['*.node'],
@@ -622,9 +729,60 @@ export class NativeCollector {
     }
 
     /**
-     * The native tree of the application, once it is bundled; undefined when it has no native addon
+     * The native tree of an application compiled by Bun, once it is bundled: the native files of the packages holding
+     * addons or libraries which the application loads, and of the ones they depend on (the platform packages, the
+     * libraries their addons are linked with), without their scripts (compiled), laid out as node lays them out (their
+     * addons find their libraries); the addons of the application itself
+     * @param inputs the files bundled
      */
-    public async collect(): Promise<NativeTree | undefined> {
+    protected collectCompiled(inputs: Iterable<string>): NativeTree | undefined {
+        const included: Set<string> = new Set(this.keyed.values())
+        const pending: string[] = [...included]
+        for (const input of inputs) {
+            const root: string | undefined = this.packageRoot(input)
+            if (!this.isThirdParty(root)) continue
+            const info: PackageInfo = this.package(root)!
+            if (info.addons || info.libraries) included.add(root)
+            pending.push(root)
+        }
+        const visited: Set<string> = new Set()
+        while (pending.length) {
+            const root: string = pending.pop()!
+            if (visited.has(root)) continue
+            visited.add(root)
+            for (const {root: dependency} of this.dependencies(root)) {
+                if (!this.isThirdParty(dependency) || included.has(dependency)) continue
+                const info: PackageInfo = this.package(dependency)!
+                if (!info.addons && !info.libraries) continue
+                included.add(dependency)
+                pending.push(dependency)
+            }
+        }
+        if (!included.size && !this.addons.size) return undefined
+        const files: NativeFile[] = []
+        const directories: Map<string, string> = new Map()
+        for (const [directory, root] of [...this.layout(included)].sort(([a], [b]): number => a.localeCompare(b))) {
+            if (!directories.has(root)) directories.set(root, directory)
+            for (const file of this.packageFiles(root)) {
+                if (!SCRIPT.test(file)) files.push({path: `${directory}/${path.relative(root, file).split(path.sep).join('/')}`, source: file, mode: statSync(file).mode & 0o777})
+            }
+        }
+        for (const root of included) {
+            if (!directories.has(root)) throw new Error(`The native files of ${this.package(root)!.name} (${root}) cannot be laid out in the tree: another version of the package is there`)
+        }
+        const packages: Record<string, string> = {}
+        for (const [key, root] of this.keyed) packages[key] = directories.get(root)!
+        for (const [key, file] of this.addons) files.push({path: key, source: file, mode: statSync(file).mode & 0o777})
+        const modules: string[] = [...directories.values()].filter((directory: string): boolean => /^node_modules\/(@[^/]+\/)?[^/]+$/.test(directory)).map((directory: string): string => directory.slice('node_modules/'.length)).sort()
+        return {modules: modules, files: files, links: [], hash: hashNativeTree(files, []), packages: packages}
+    }
+
+    /**
+     * The native tree of the application, once it is bundled; undefined when it has no native addon
+     * @param inputs the files bundled (the packages of an application compiled by Bun)
+     */
+    public async collect(inputs: Iterable<string> = []): Promise<NativeTree | undefined> {
+        if (this.options.compile) return this.collectCompiled(inputs)
         if (!this.externals.size && !this.addons.size) return undefined
         const {build} = await import('esbuild')
         const included: Set<string> = new Set()

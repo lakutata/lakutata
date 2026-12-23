@@ -1,6 +1,7 @@
 import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from 'node:fs'
 import {chmod, cp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
+import type {Message} from 'esbuild'
 import {hashNativeTree, NativeCollector, type NativeFile, type NativeTree, writeNativeTree} from './Native.js'
 import {EMBEDDED_RESOURCES, nativeBanner, packagedBanner} from './NativeRuntime.js'
 import {FILES_DIRECTORY, FileCollector} from './Files.js'
@@ -35,9 +36,10 @@ export type BundleOptions = {
      */
     native?: 'directory' | 'embedded'
     /**
-     * The runtime running the bundle: node (by default), or bun (the executables of Bun, which bundle it again)
+     * Whether the bundle is compiled by Bun into an executable (--compile): its scripts run on their own (the workers,
+     * the child processes) are compiled with it, the packages holding addons are bundled too, the tree holds no script
      */
-    runtime?: 'node' | 'bun'
+    compile?: boolean
     /**
      * The version of Node.js running the bundle ("18.10", the one of NW.js 0.70): the bundle is written in the syntax that
      * version reads; the version running the build by default
@@ -95,6 +97,10 @@ export type BundleResult = {
      */
     files: string[]
     /**
+     * The scripts run on their own compiled with the bundle (compile): their paths in the tree, their bundles
+     */
+    scripts?: NativeFile[]
+    /**
      * What the bundle cannot follow: the scripts of the workers given by paths known at run time only, the directories
      * which cannot be shipped (holding the modules, holding code), the scripts bundled twice
      */
@@ -119,9 +125,9 @@ export function programName(manifest: Record<string, any>): string {
 const IMPORT_META_URL: string = '__lakutataImportMetaUrl'
 
 /**
- * The first code of a bundle embedded in an executable of Bun, which bundles it again into a function without the
- * arguments of the CommonJS modules: its file is the executable (as in the executables of Node.js), its require loads
- * the modules of node and the ones of a node_modules next to the executable (the ones left out of the bundle)
+ * The first code of a bundle compiled into an executable by Bun, and of its scripts: its file is the executable (as in
+ * the executables of Node.js; the files of the modules Bun compiles are the ones they are compiled from), its require
+ * loads the modules of node and the ones of a node_modules next to the executable (the ones left out of the bundle)
  */
 //node-compat: process.getBuiltinModule (Bun only)
 const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.getBuiltinModule(\'node:path\').dirname(__filename),require=typeof require===\'function\'?require:process.getBuiltinModule(\'node:module\').createRequire(__filename);'
@@ -166,6 +172,19 @@ function commonJSManifest(file: string): Buffer | undefined {
 }
 
 /**
+ * The addons declared for the packages whose loaders the builder does not follow (lakutata.addons of the package.json):
+ * {"<package>": "<its .node file from the directory of the package>"}, or the files to try, the first one found loaded
+ * @param manifest
+ */
+function declaredAddons(manifest: Record<string, any>): Record<string, string[]> {
+    const declared: unknown = manifest.lakutata?.addons
+    if (declared === undefined) return {}
+    const valid = (value: unknown): boolean => typeof value === 'string' || (Array.isArray(value) && value.length > 0 && value.every((file: unknown): boolean => typeof file === 'string'))
+    if (!declared || typeof declared !== 'object' || Array.isArray(declared) || !Object.values(declared).every(valid)) throw new Error('The addons of the packages (lakutata.addons of the package.json) must be {"<package>": "<the path of its .node file from the directory of the package>"}, or the paths to try')
+    return Object.fromEntries(Object.entries(declared).map(([name, files]): [string, string[]] => [name, typeof files === 'string' ? [files] : files]))
+}
+
+/**
  * The code with a code before it, after its hashbang
  * @param code
  * @param first
@@ -191,8 +210,15 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
     const entry: string = path.resolve(project, options.entry ?? manifest.main ?? 'build/App.js')
     if (!existsSync(entry)) throw new Error(`The entry ${path.relative(process.cwd(), entry) || entry} does not exist: build the project first`)
     const outfile: string = path.resolve(project, options.outfile ?? path.join('dist', `${name}.cjs`))
-    const collector: NativeCollector = new NativeCollector(project, options.runtime)
-    const files: FileCollector = new FileCollector(project, {packageOf: (file: string): string | undefined => collector.addonPackageOf(file), nativeFilesOf: (root: string, directory: string): string[] => collector.nativeFilesOf(root, directory)})
+    const compile: boolean = !!options.compile
+    const collector: NativeCollector = new NativeCollector(project, {compile: compile, declared: compile ? declaredAddons(manifest) : {}})
+    const files: FileCollector = new FileCollector(project, {
+        packageOf: (file: string): string | undefined => collector.addonPackageOf(file),
+        nativeFilesOf: (root: string, directory: string): string[] => collector.nativeFilesOf(root, directory),
+        packageKeyOf: (directory: string): string | undefined => collector.packageKeyOf(directory)
+    }, {compiled: compile})
+    //The warnings of the bundles: the requires esbuild does not follow (compile)
+    const warnings: Message[] = []
     //esbuild is loaded by the commands which need it
     const {build} = await import('esbuild')
     //The application, and each script of its workers (the bundler does not follow new Worker()): their native packages
@@ -217,8 +243,11 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
             define: {
                 'import.meta.url': IMPORT_META_URL,
                 //Bun replaces process.env.NODE_ENV with the mode of its build: the one of the run is read
-                ...options.runtime === 'bun' ? {'process.env.NODE_ENV': 'globalThis.process.env.NODE_ENV'} : {}
+                ...compile ? {'process.env.NODE_ENV': 'globalThis.process.env.NODE_ENV'} : {}
             },
+            //Compiled by Bun: the requires esbuild does not follow are reported in the packages too (the ones of the packages
+            //holding addons are checked)
+            ...compile ? {logOverride: {'unsupported-require-call': 'warning'}} : {},
             plugins: [collector.plugin([(source: string, file: string): string | undefined => files.transform(source, file)])],
             logLevel: 'silent'
         }).catch((error: Error & { errors?: { text: string, location?: { file: string, line: number } }[] }): never => {
@@ -232,6 +261,7 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
             const absolute: string = path.resolve(input)
             return existsSync(absolute) ? realpathSync(absolute) : absolute
         }))
+        warnings.push(...result.warnings)
         return {code: result.outputFiles[0].text, inputs: inputs}
     }
     const application = await bundle(entry, outfile)
@@ -252,24 +282,41 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
     }
     files.warnBundled(application.inputs)
     const embedded: boolean = options.native === 'embedded'
-    let native: NativeTree | undefined = await collector.collect()
+    let native: NativeTree | undefined = await collector.collect(inputs)
+    if (compile) {
+        //The packages loading their native files by paths the builder does not follow
+        const unfollowed: string[] = collector.unfollowedLoads(warnings)
+        if (unfollowed.length) throw new Error(`The application cannot be compiled:\n  ${unfollowed.join('\n  ')}`)
+    }
     const resources = resourceFiles(project, manifest)
+    //The scripts compiled into the executable (compile), by their paths in the tree
+    const compiled: NativeFile[] = []
     if (scripts.size || files.files.size) {
         //The scripts run from the tree: their require loads the native packages from it, their resources are the ones of
-        //the application (an executable gives them from the tree it extracted)
+        //the application (an executable gives them from the tree it extracted). Compiled by Bun: they are in the
+        //executable, whose directory holds the tree and the resources
         const modules: string[] = native?.modules ?? []
-        const tree: NativeFile[] = [{path: `${FILES_DIRECTORY}/package.json`, source: manifestFile, mode: 0o644, content: Buffer.from('{"type": "commonjs"}\n')}]
+        const tree: NativeFile[] = compile ? [] : [{path: `${FILES_DIRECTORY}/package.json`, source: manifestFile, mode: 0o644, content: Buffer.from('{"type": "commonjs"}\n')}]
         for (const [at, script] of [...scripts].sort(([a], [b]): number => a.localeCompare(b))) {
             const directory: string = path.dirname(path.join(nativeDirectory, ...at.split('/')))
-            const banner: string = packagedBanner(path.relative(directory, resourcesDirectory).split(path.sep).join('/')) +
+            const banner: string = compile ? BUN_PRELUDE + packagedBanner(path.basename(resourcesDirectory)) +
+                nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: false, root: path.basename(nativeDirectory), compiled: [...scripts.keys()].sort(), packages: native?.packages}) :
+                packagedBanner(path.relative(directory, resourcesDirectory).split(path.sep).join('/')) +
                 nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: embedded, root: path.relative(directory, nativeDirectory).split(path.sep).join('/')})
-            tree.push({path: at, source: files.scripts.get(at)!, mode: 0o644, content: Buffer.from(prepend(script, banner))})
+            const file: NativeFile = {path: at, source: files.scripts.get(at)!, mode: 0o644, content: Buffer.from(prepend(script, banner))}
+            if (compile) compiled.push(file)
+            else tree.push(file)
         }
         //The other files the application reads by their paths, as they are; a package.json read by its package (its
         //version) is of the CommonJS scripts of the tree next to it (its type would make them ES modules)
-        for (const [at, data] of files.files) tree.push({path: at, source: data, mode: statSync(data).mode & 0o777, content: path.basename(data) === 'package.json' ? commonJSManifest(data) : undefined})
+        for (const [at, data] of files.files) tree.push({path: at, source: data, mode: statSync(data).mode & 0o777, content: path.basename(data) === 'package.json' && !compile ? commonJSManifest(data) : undefined})
         const all: NativeFile[] = [...native?.files ?? [], ...tree]
-        native = {modules: modules, files: all, links: native?.links ?? [], hash: hashNativeTree(all, native?.links ?? [])}
+        native = {modules: modules, files: all, links: native?.links ?? [], hash: hashNativeTree(all, native?.links ?? []), packages: native?.packages}
+    }
+    if (compile) {
+        //Compiled by Bun, the tree holds no script: they would be run from the disk
+        const left: string[] = (native?.files ?? []).map((file: NativeFile): string => file.path).filter((file: string): boolean => /\.[cm]?js$/.test(file))
+        if (left.length) throw new Error(`The application cannot be compiled: the scripts ${left.join(', ')} would be loaded from the disk. A script read by its path as a file (an ES module, .mjs) is not compiled: import it, or give it a .js or .cjs file`)
     }
     await rm(nativeDirectory, {recursive: true, force: true})
     await rm(resourcesDirectory, {recursive: true, force: true})
@@ -286,11 +333,11 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
     }
     if (native) {
         //The require loading the native packages is the first code, after the hashbang
-        code = prepend(code, nativeBanner({name: name, hash: native.hash, directory: path.basename(nativeDirectory), modules: native.modules, embedded: embedded, executable: executable}))
+        code = prepend(code, nativeBanner({name: name, hash: native.hash, directory: path.basename(nativeDirectory), modules: native.modules, embedded: embedded, executable: executable, ...compile ? {compiled: compiled.map((script: NativeFile): string => script.path), packages: native.packages} : {}}))
         if (!embedded) await writeNativeTree(native, nativeDirectory)
-    } else if (executable && options.runtime !== 'bun') {
-        //Without tree, an executable of Node.js still loads the modules left out of the bundle from next to it
-        code = prepend(code, nativeBanner({name: name, hash: '', directory: '', modules: [], embedded: false, executable: true}))
+    } else if (executable) {
+        //Without tree, an executable still loads the modules left out of the bundle from next to it
+        code = prepend(code, nativeBanner({name: name, hash: '', directory: '', modules: [], embedded: false, executable: true, ...compile ? {compiled: []} : {}}))
     }
     if (!embedded) {
         for (const file of resources.files) {
@@ -301,7 +348,7 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
     }
     code = prepend(code, packagedBanner(path.basename(resourcesDirectory)))
     //Before the require of the native tree, which loads the modules of node by it
-    if (options.runtime === 'bun') code = prepend(code, BUN_PRELUDE)
+    if (compile) code = prepend(code, BUN_PRELUDE)
     await mkdir(path.dirname(outfile), {recursive: true})
     await writeFile(outfile, code)
     await chmod(outfile, 0o755)
@@ -315,6 +362,7 @@ export async function bundleProject(options: BundleOptions): Promise<BundleResul
         resources: resources.declared,
         resourcesDirectory: resources.files.length && !embedded ? resourcesDirectory : undefined,
         workers: [...new Set([...scripts.keys()].map((at: string): string => files.nameOf(files.scripts.get(at)!)))].sort(),
+        scripts: compile ? compiled : undefined,
         files: [...files.roots].filter((root: string): boolean => !files.scriptPaths().has(root)).map((root: string): string => files.nameOf(root)).sort(),
         warnings: [...files.warnings, ...collector.unshippedAddons(inputs, files.files.values())]
     }
