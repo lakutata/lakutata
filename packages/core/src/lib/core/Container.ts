@@ -25,6 +25,7 @@ import {MODULE_INITIALIZATION} from '../base/internal/ModuleInitialization.js'
 import {waitForObjectStartup} from '../base/internal/ObjectStartup.js'
 import {LifetimeType} from '../ioc/Lifetime.js'
 import {reportDestroyError} from '../foundation/LifecycleErrorReporter.js'
+import {isPackaged, packedGlobModules} from '../foundation/Packaging.js'
 import {throwWarning} from '../foundation/ThrowWarning.js'
 import {isSubclassOf} from '@lakutata/utils/IsSubclassOf'
 import {ObjectDestroyedException} from '../../exceptions/ObjectDestroyedException.js'
@@ -300,15 +301,35 @@ export class Container {
     }
 
     /**
+     * The registrations of the classes of modules: each of their exports which is a {@link BaseObject} subclass,
+     * under the symbol of its class
+     * @param modules
+     */
+    #registrationsOf<T extends typeof BaseObject>(modules: Record<string, unknown>[]): NameAndRegistrationPair<T> {
+        const pair: NameAndRegistrationPair<T> = {}
+        for (const exported of modules) {
+            for (const exportObj of Object.values(exported)) {
+                if (isClass(As<any>(exportObj)) && isSubclassOf(As<any>(exportObj), BaseObject)) pair[constructorSymbol(As<any>(exportObj))] = this.#createResolver(As<T>(exportObj))
+            }
+        }
+        return pair
+    }
+
+    /**
      * Build the registrations of the classes found by a glob pattern: each file matched is imported, and each of its
-     * exports which is a {@link BaseObject} subclass is registered under the symbol of its class.
+     * exports which is a {@link BaseObject} subclass is registered under the symbol of its class. In a packed
+     * application, the modules the glob matched when it was packed (the builder bundles them with it).
      * @param glob The glob pattern of the files to import, relative to the working directory (the aliases are not
      * replaced in it).
      * @returns The registrations, keyed by their class symbols.
-     * @throws {Error} When a file matched fails to import (its error as the cause).
+     * @throws {Error} When a file matched fails to import (its error as the cause); in a packed application, when the
+     * glob was not packed with it (its files would not be the ones of the application).
      * @protected
      */
     protected async buildNameAndRegistrationPairFromGlob<T extends typeof BaseObject>(glob: string): Promise<NameAndRegistrationPair<T>> {
+        const packed: Record<string, unknown>[] | undefined = packedGlobModules(glob)
+        if (packed) return this.#registrationsOf<T>(packed)
+        if (isPackaged()) throw new Error(`The glob "${glob}" was not packed with the application: the builder packs the globs written as texts in its code, from the directory of the application ('build/plugins/*.js', '@runtime/build/plugins/*.js', path.join(__dirname, 'plugins/*.js')), and the modules they match — write it so, or list the classes`)
         const pairs: NameAndRegistrationPair<T>[] = await Promise.all(listModules(glob).map(async (moduleDescriptor: ModuleDescriptor): Promise<NameAndRegistrationPair<T>> => {
             let importResult: Record<string, any>
             try {
@@ -316,11 +337,7 @@ export class Container {
             } catch (error: unknown) {
                 throw new Error(`The file ${moduleDescriptor.path} matched by "${glob}" cannot be imported: ${(error as Error)?.message ?? error}`, {cause: error})
             }
-            const pair: NameAndRegistrationPair<T> = {}
-            for (const exportObj of Object.values(importResult)) {
-                if (isClass(exportObj) && isSubclassOf(exportObj, BaseObject)) pair[constructorSymbol(exportObj)] = this.#createResolver(As<T>(exportObj))
-            }
-            return pair
+            return this.#registrationsOf<T>([importResult])
         }))
         return Object.assign({}, ...pairs)
     }

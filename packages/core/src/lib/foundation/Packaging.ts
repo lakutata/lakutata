@@ -48,3 +48,23 @@ export function isPackaged(): boolean {
 export function resourcesPath(): string | undefined {
     return ((globalThis as Record<symbol, unknown>)[PACKAGED] as Packaged | undefined)?.resources()
 }
+
+/**
+ * The global symbol of the packed applications giving the modules of their globs (written by the builder of lakutata):
+ * by the key of each glob, the functions loading the modules it matched when the application was packed
+ */
+const GLOBS: symbol = Symbol.for('lakutata.globs')
+
+/**
+ * The modules a glob matched when the application was packed (its objects, the entities, the migrations and the
+ * subscribers of the ORM): the builder bundles them with it. Its key is the glob from the directory of the application,
+ * `./x` and `@runtime/x` being `x` (the builder computes it alike). Internal: the ORM computes it alike.
+ * @param glob The glob as the application gives it.
+ * @returns The modules (an ES module as `import()` gives it, a CommonJS module as its default), undefined when the glob
+ * was not packed with the application.
+ */
+export function packedGlobModules(glob: string): Record<string, unknown>[] | undefined {
+    const table: Record<string, (() => Record<string, unknown>)[]> | undefined = (globalThis as Record<symbol, any>)[GLOBS]
+    const key: string = glob.replace(/\\/g, '/').replace(/^@runtime\//, '').replace(/^(\.\/)+/, '')
+    return table && Object.hasOwn(table, key) ? table[key].map((load: () => Record<string, unknown>): Record<string, unknown> => load()) : undefined
+}

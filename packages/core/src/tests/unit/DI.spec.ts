@@ -87,6 +87,29 @@ describe('DI Test', (): void => {
         assert.equal((await container.get(SecondObject)).name(), 'second')
         await assert.rejects(container.load([`${resources}/glob-broken/**.js`]), /Broken\.js matched by .* cannot be imported: The module is broken/)
     })
+    it('loads a glob packed with the application from its modules, refuses the globs not packed with it', async (): Promise<void> => {
+        const globals: Record<symbol, unknown> = globalThis as Record<symbol, unknown>
+        class PackedObject extends BaseObject {
+            public name(): string {
+                return 'packed'
+            }
+        }
+        //The table of a packed application (written by the builder): an ES module, a CommonJS module as its default
+        globals[Symbol.for('lakutata.globs')] = {'build/objects/*.js': [(): Record<string, unknown> => ({PackedObject}), (): Record<string, unknown> => ({default: class NotAnObject {}})]}
+        try {
+            await container.load(['./build/objects/*.js'])
+            assert.equal((await container.get(PackedObject)).name(), 'packed')
+            //The same key: from the working directory of the application
+            await container.load(['@runtime/build/objects/*.js', 'build/objects/*.js'])
+            //Not packed: scanned when the application is not packed, refused when it is
+            await container.load(['./build/none/*.js'])
+            globals[Symbol.for('lakutata.packaged')] = {resources: (): string => '/'}
+            await assert.rejects(container.load(['./build/none/*.js']), /The glob "\.\/build\/none\/\*\.js" was not packed with the application/)
+        } finally {
+            delete globals[Symbol.for('lakutata.globs')]
+            delete globals[Symbol.for('lakutata.packaged')]
+        }
+    })
     it('builds an instance of a base object class by injecting dependencies, but without registering it in the container', async (): Promise<void> => {
         class TmpObject extends BaseObject {
             public foo(): string {
