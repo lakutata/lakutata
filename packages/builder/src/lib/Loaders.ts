@@ -15,6 +15,27 @@ const BINDINGS: Set<string> = new Set(['bindings'])
 const DIRECTORY_LOADERS: Set<string> = new Set(['node-gyp-build', 'node-gyp-build-optional-packages'])
 
 /**
+ * The packages giving the path of the addon of a package from its package.json (binary.find(package.json)): node-pre-gyp
+ */
+const PRE_GYP: Set<string> = new Set(['@mapbox/node-pre-gyp', 'node-pre-gyp'])
+
+/**
+ * The path an expression gives when its module is bundled: the directory of the module, a text, path.join() and
+ * path.resolve() of them (path.resolve(path.join(__dirname, './package.json'))); undefined for the others
+ * @param node
+ * @param file the module
+ */
+function staticPath(node: any, file: string): string | undefined {
+    if (isDirname(node)) return path.dirname(file)
+    if (node?.type === 'Literal') return typeof node.value === 'string' ? node.value : undefined
+    const name: string | undefined = node?.type === 'CallExpression' ? calleeName(node.callee) : undefined
+    if (name !== 'join' && name !== 'resolve') return undefined
+    const parts: (string | undefined)[] = node.arguments.map((argument: any): string | undefined => staticPath(argument, file))
+    if (!parts.length || parts.some((part: string | undefined): boolean => part === undefined) || !path.isAbsolute(parts[0]!)) return undefined
+    return name === 'join' ? path.join(...parts as string[]) : path.resolve(...parts as string[])
+}
+
+/**
  * The syntax tree of a module, as an ES module or a script
  * @param source
  */
@@ -37,7 +58,8 @@ function parseModule(source: string): any {
  * @param file the module
  */
 function directoryOf(node: any, source: string, file: string): string | undefined {
-    if (isDirname(node)) return path.dirname(file)
+    const given: string | undefined = staticPath(node, file)
+    if (given !== undefined) return given
     const found = scriptPathOf(node, source, file)
     if (found?.kind !== 'path') return undefined
     const text: string | undefined = textOf(found.parts)
@@ -156,7 +178,7 @@ function matchesNothing(node: any, source: string, file: string): boolean {
  * @param declared the addon declared for the package of the module
  */
 export function rewriteLoaders(source: string, file: string, declared?: string): string | undefined {
-    if (!declared && !/\b(bindings|node-gyp-build)\b|\brequire\s*\(\s*`/.test(source) && !/\brequire\s*\(\s*['"]\.\.?\/[^'"]*['"]\s*\+/.test(source)) return undefined
+    if (!declared && !/\b(bindings|node-gyp-build|node-pre-gyp)\b|\brequire\s*\(\s*`/.test(source) && !/\brequire\s*\(\s*['"]\.\.?\/[^'"]*['"]\s*\+/.test(source)) return undefined
     const program: any = parseModule(source)
     if (!program) return undefined
     const edits: { start: number, end: number, text: string }[] = []
@@ -171,6 +193,62 @@ export function rewriteLoaders(source: string, file: string, declared?: string):
             return false
         })
     }
+    //node-pre-gyp: binary.find(<package.json>) the path of the addon, the package no longer loaded when it is only found
+    //by it; the requires of the constant holding the path load it
+    const preGyp: Map<string, string> = namesOf(program, PRE_GYP)
+    //The names of node-pre-gyp, by the number of their calls found
+    const found: Map<string, number> = new Map()
+    const finds: Map<any, string> = new Map()
+    walk(program, (node: any): void => {
+        if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || node.callee.computed || node.callee.property.name !== 'find') return
+        const object: any = node.callee.object
+        const loader: string | undefined = object.type === 'Identifier' ? preGyp.get(object.name) : isRequireOf(object, PRE_GYP) ? object.arguments[0].value : undefined
+        const manifest: string | undefined = loader && node.arguments.length >= 1 && node.arguments.length <= 2 ? staticPath(node.arguments[0], file) : undefined
+        const options: unknown = node.arguments.length === 2 ? literalOf(node.arguments[1]) : {}
+        if (!manifest || !options || typeof options !== 'object') return
+        let addon: string | undefined
+        try {
+            addon = createRequire(file)(loader!).find(manifest, options)
+        } catch {
+            //Its package.json is not the one of node-pre-gyp: left as it is
+            return
+        }
+        if (!addon || !existsSync(addon)) return
+        edits.push({start: node.start, end: node.end, text: JSON.stringify(addon)})
+        finds.set(node, addon)
+        if (object.type === 'Identifier') found.set(object.name, (found.get(object.name) ?? 0) + 1)
+    })
+    if (finds.size) {
+        //The constants given the path: their requires load it
+        const constants: Map<string, string> = new Map()
+        walk(program, (node: any): void => {
+            if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && finds.has(node.init)) constants.set(node.id.name, finds.get(node.init)!)
+        })
+        walk(program, (node: any): void => {
+            if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || node.arguments.length !== 1) return
+            const argument: any = node.arguments[0]
+            if (argument.type === 'Identifier' && constants.has(argument.name)) edits.push({start: argument.start, end: argument.end, text: JSON.stringify(constants.get(argument.name))})
+        })
+        //A name of node-pre-gyp used only to find the addon: the package is not loaded (nor bundled). Its uses: the
+        //identifiers of the name, but the names of the properties
+        const keys: Set<any> = new Set()
+        walk(program, (node: any): void => {
+            if (node.type === 'MemberExpression' && !node.computed) keys.add(node.property)
+            if (node.type === 'Property' && !node.computed && !node.shorthand) keys.add(node.key)
+        })
+        for (const [name, calls] of found) {
+            let uses: number = 0
+            walk(program, (node: any): void => {
+                if (node.type === 'Identifier' && node.name === name && !keys.has(node)) uses++
+            })
+            //Its declaration, and the calls found
+            if (uses !== calls + 1) continue
+            walk(program, (node: any): void => {
+                if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.id.name === name && node.init) edits.push({start: node.init.start, end: node.init.end, text: '{}'})
+                if (node.type === 'ImportDeclaration' && PRE_GYP.has(node.source.value) && node.specifiers.length === 1 && node.specifiers[0].local.name === name) edits.push({start: node.start, end: node.end, text: `const ${name} = {}`})
+            })
+        }
+    }
     //The requires matching no file: the error of node when they are called
     walk(program, (node: any): void => {
         if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || node.arguments.length !== 1) return
@@ -179,10 +257,13 @@ export function rewriteLoaders(source: string, file: string, declared?: string):
         edits.push({start: node.start, end: node.end, text: `(() => { throw Object.assign(new Error("Cannot find module '" + (${request}) + "'"), {code: 'MODULE_NOT_FOUND'}) })()`})
     })
     if (declared) {
+        //The requires esbuild cannot follow: neither a text, nor a pattern from the directory of the module
         walk(program, (node: any): void => {
             if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || node.arguments.length !== 1) return
             const argument: any = node.arguments[0]
             if (argument.type === 'Literal' && typeof argument.value === 'string') return
+            const parts: Part[] | undefined = argument.type === 'TemplateLiteral' || (argument.type === 'BinaryExpression' && argument.operator === '+') ? partsOf(argument, source) : undefined
+            if (parts?.length && 'text' in parts[0] && /^\.\.?\//.test(parts[0].text)) return
             if (edits.some((edit): boolean => (node.start >= edit.start && node.end <= edit.end) || (edit.start >= node.start && edit.end <= node.end))) return
             edits.push({start: node.start, end: node.end, text: `require(${JSON.stringify(declared)})`})
         })

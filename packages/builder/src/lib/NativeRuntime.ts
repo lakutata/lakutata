@@ -189,6 +189,15 @@ export function lakutataNativeRequire(nodeRequire: NodeJS.Require, config: Nativ
         return modules.has(id.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0])
     }
     const tree = (): NodeJS.Require => treeRequire ??= createRequire(path.join(locate(), 'index.js'))
+    //A package of the tree loaded by a name known at run time only: compiled by Bun, the tree holds no script
+    const fromTreeLoad = (id: string): unknown => {
+        try {
+            return tree()(id)
+        } catch (error) {
+            if (config.compiled && (error as NodeJS.ErrnoException)?.code === 'MODULE_NOT_FOUND') (error as Error).message += `\n${id} is loaded by a name known at run time only, and the executable compiled by Bun holds no script of the packages next to it: declare the native addon it loads in lakutata.addons of the package.json`
+            throw error
+        }
+    }
     //The modules left out of the bundle (--external), next to an executable of Node.js: the require of its single
     //executable application loads the modules of node only (the one of a bundle run by node loads them); the one of an
     //executable compiled by Bun looks them up from the files of the executable
@@ -197,7 +206,7 @@ export function lakutataNativeRequire(nodeRequire: NodeJS.Require, config: Nativ
 
     //The files loaded by their paths (the scripts of the tree): the require of an executable of Node.js loads the modules of
     //node only
-    const require = ((id: string): unknown => fromTree(id) ? tree()(id) : path.isAbsolute(id) ? createRequire(id)(id) : outside(id)(id)) as NodeJS.Require & {
+    const require = ((id: string): unknown => fromTree(id) ? fromTreeLoad(id) : path.isAbsolute(id) ? createRequire(id)(id) : outside(id)(id)) as NodeJS.Require & {
         lakutataNative(key: string): unknown
         lakutataFiles(key: string): string
         lakutataFilesURL(key: string): string

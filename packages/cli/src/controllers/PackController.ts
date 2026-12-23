@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import path from 'node:path'
 import {Controller} from 'lakutata/com/entrypoint'
 import {CLIAction} from 'lakutata/decorator/ctrl'
@@ -46,6 +47,8 @@ export class PackController extends Controller {
     public async executable(input: ExecutableDTO): Promise<undefined> {
         const {buildExecutable} = await loadBuilder(process.cwd())
         const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, external: input.external, compile: input.compile, layout: input.layout, nodeProgram: input.nodeProgram})
+        //A builder older than the tool makes the executable of Node.js
+        if (input.compile && !result.compiled) throw new Error('The builder of the project (@lakutata/builder) does not compile the executables with Bun: install the one of this version of the tool')
         step(result.compiled ? `Compiled into machine code by ${result.runtime}` : `${result.runtime} embedded`)
         if (result.native.length) step(result.directory ? `Native addons next to the executable: ${result.native.join(', ')}` : `Native addons embedded, extracted at the first run: ${result.native.join(', ')}`)
         if (result.resources.length) step(result.directory ? `Resources next to the executable: ${result.resources.join(', ')}` : `Resources embedded, extracted at the first run: ${result.resources.join(', ')}`)
@@ -67,6 +70,9 @@ export class PackController extends Controller {
             if (result.nwjs.stage.addons.renamed.length) step(`Native addons loading the Node.js of NW.js (node.dll): ${result.nwjs.stage.addons.renamed.join(', ')}`)
         }
         if (result.executable) {
+            //A builder older than the tool makes the executable of Node.js
+            const manifest: Record<string, any> = JSON.parse(await readFile(path.join(process.cwd(), 'package.json'), 'utf8'))
+            if (manifest.lakutata?.installer?.compile === true && !result.executable.compiled) throw new Error('The builder of the project (@lakutata/builder) does not compile the executables with Bun (lakutata.installer.compile): install the one of this version of the tool')
             step(result.executable.compiled ? `Compiled into machine code by ${result.executable.runtime}` : `${result.executable.runtime} embedded`)
             if (result.executable.native.length) step(`Native addons: ${result.executable.native.join(', ')}`)
             if (result.executable.resources.length) step(`Resources: ${result.executable.resources.join(', ')}`)

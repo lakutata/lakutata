@@ -271,6 +271,8 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
     const project: string = path.resolve(options.project)
     const outdir: string = path.resolve(project, options.outdir ?? 'dist')
     const compile: boolean = !!options.compile
+    //The option of the builders before --compile
+    if ((options as { runtime?: unknown }).runtime === 'bun') throw new Error('The executables of Bun are compiled by Bun into machine code: give compile (--compile, "compile": true of lakutata.installer) instead of the runtime bun')
     if (compile && options.layout === 'file') throw new Error('The executables compiled by Bun (--compile) are laid out in a directory only: the executable, its native addons (native) and its resources (resources) next to it. Leave the layout out (--layout)')
     if (compile && options.nodeProgram) throw new Error('The node program (--node-program) is embedded in the executables of Node.js: the executables compiled by Bun (--compile) embed none')
     //Bun is found before the application is bundled

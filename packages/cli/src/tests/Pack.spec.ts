@@ -701,7 +701,7 @@ void (async () => {
         assert.match((await runNative(path.join(installed, `natapp${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), EXPECTED_BUN)
     })
 
-    it('compiles the packages finding their addons by bindings and node-gyp-build, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
+    it('compiles the packages finding their addons by bindings, node-gyp-build, node-pre-gyp and names known at run time, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
         const project: string = path.join(path.dirname(native), 'loaders')
         const file = (name: string, content: string | Buffer): void => {
             mkdirSync(path.dirname(path.join(project, name)), {recursive: true})
@@ -710,8 +710,14 @@ void (async () => {
         const addon: Buffer = readFileSync(ADDON!)
         const manifest: Record<string, unknown> = {name: 'loaders', version: '1.0.0', main: 'index.js'}
         file('package.json', JSON.stringify(manifest))
-        file('index.js', `const loaded = {gyp: require('gyp-pkg'), bound: require('bound-pkg'), computed: require('computed-pkg')}
+        file('index.js', `const loaded = {gyp: require('gyp-pkg'), bound: require('bound-pkg'), computed: require('computed-pkg'), pregyp: require('pregyp-pkg'), named: require('named-pkg')}
 console.log(Object.entries(loaded).map(([name, addon]) => name + ' ' + typeof addon.getCPUInfo().arch).join(' | '))
+try {
+    require('shim-pkg')
+    console.log('shim loaded')
+} catch (error) {
+    console.log('shim ' + (error.message.includes('lakutata.addons') ? 'refused' : error.message))
+}
 `)
         //node-gyp-build: the prebuild of the platform; bindings: the build found from the package of its caller
         file('node_modules/gyp-pkg/package.json', JSON.stringify({name: 'gyp-pkg', version: '1.0.0', main: 'index.js', dependencies: {'node-gyp-build': '*'}}))
@@ -724,7 +730,24 @@ console.log(Object.entries(loaded).map(([name, addon]) => name + ' ' + typeof ad
         file('node_modules/computed-pkg/package.json', JSON.stringify({name: 'computed-pkg', version: '1.0.0', main: 'index.js'}))
         file('node_modules/computed-pkg/index.js', 'const base = \'./native/\'\nmodule.exports = require(base + process.platform + \'.node\')\n')
         file(`node_modules/computed-pkg/native/${process.platform}.node`, addon)
-        for (const name of ['node-gyp-build', 'bindings', 'file-uri-to-path']) symlinkSync(path.join(ROOT, 'node_modules', name), path.join(project, 'node_modules', name), 'dir')
+        //node-pre-gyp: the path of the addon from the package.json
+        file('node_modules/pregyp-pkg/package.json', JSON.stringify({name: 'pregyp-pkg', version: '1.0.0', main: 'index.js', dependencies: {'@mapbox/node-pre-gyp': '*'}, binary: {module_name: 'pregyp', module_path: './lib/binding/', host: 'https://example.invalid'}}))
+        file('node_modules/pregyp-pkg/index.js', 'const binary = require(\'@mapbox/node-pre-gyp\')\nconst path = require(\'path\')\nconst binding_path = binary.find(path.resolve(path.join(__dirname, \'./package.json\')))\nmodule.exports = require(binding_path)\n')
+        file('node_modules/pregyp-pkg/lib/binding/pregyp.node', addon)
+        //The addon of a platform package by a name known at run time only; the script of another one, which the tree does not hold
+        file('node_modules/named-pkg/package.json', JSON.stringify({name: 'named-pkg', version: '1.0.0', main: 'index.js', dependencies: {'named-platform': '*'}}))
+        file('node_modules/named-pkg/index.js', 'module.exports = require([\'named-platform\', \'addon.node\'].join(\'/\'))\n')
+        file('node_modules/named-platform/package.json', JSON.stringify({name: 'named-platform', version: '1.0.0', exports: {'./addon.node': './addon.node'}}))
+        file('node_modules/named-platform/addon.node', addon)
+        file('node_modules/shim-pkg/package.json', JSON.stringify({name: 'shim-pkg', version: '1.0.0', main: 'index.js', dependencies: {'shim-platform': '*'}}))
+        file('node_modules/shim-pkg/index.js', 'module.exports = require([\'shim-platform\', \'addon\'].join(\'/\'))\n')
+        file('node_modules/shim-platform/package.json', JSON.stringify({name: 'shim-platform', version: '1.0.0', exports: {'./addon': './index.cjs'}}))
+        file('node_modules/shim-platform/index.cjs', 'module.exports = require(\'./addon.node\')\n')
+        file('node_modules/shim-platform/addon.node', addon)
+        for (const name of ['node-gyp-build', 'bindings', 'file-uri-to-path', '@mapbox/node-pre-gyp']) {
+            mkdirSync(path.dirname(path.join(project, 'node_modules', name)), {recursive: true})
+            symlinkSync(path.join(ROOT, 'node_modules', name), path.join(project, 'node_modules', name), 'dir')
+        }
         const refused = await runNative(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'], {}, project)
         assert.notStrictEqual(refused.code, 0)
         assert.match(refused.output, /computed-pkg: index\.js:2 loads a module by a path known at run time only \(require\(base \+ process\.platform \+ '\.node'\)\)/)
@@ -736,7 +759,7 @@ console.log(Object.entries(loaded).map(([name, addon]) => name + ' ' + typeof ad
         cpSync(path.join(project, 'compiled', 'loaders'), installed, {recursive: true})
         rmSync(project, {recursive: true, force: true})
         assert.deepStrictEqual(listFiles(installed).filter((name: string): boolean => /\.[cm]?js$/.test(name)), [])
-        assert.strictEqual((await runNative(path.join(installed, `loaders${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), 'gyp string | bound string | computed string')
+        assert.strictEqual((await runNative(path.join(installed, `loaders${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), 'gyp string | bound string | computed string | pregyp string | named string\nshim refused')
     })
 
     it('tells to await in a function instead of at the top level', async (): Promise<void> => {

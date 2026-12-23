@@ -127,6 +127,10 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.doesNotMatch(postinstall, /launchctl enable/)
     })
 
+    it('tells to compile the executables of Bun when the runtime bun of the builders before is given', async (): Promise<void> => {
+        await assert.rejects(buildExecutable({project: project, runtime: 'bun'} as Parameters<typeof buildExecutable>[0]), /The executables of Bun are compiled by Bun into machine code: give compile \(--compile, "compile": true of lakutata\.installer\) instead of the runtime bun/)
+    })
+
     it('checks the runtime of the installers: node, electron or nwjs, compiled by Bun with node only', async (): Promise<void> => {
         const installer = (config: Record<string, unknown>): void => write('package.json', JSON.stringify({name: 'reader', version: '1.0.0', main: 'build/index.js', lakutata: {installer: config}}))
         installer({runtime: 'bun'})
