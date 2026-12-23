@@ -108,6 +108,48 @@ console.log((process.versions.bun ? 'bun ' : 'node ') + loaded)
         assert.strictEqual(execFileSync(compiled.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), 'bun function')
     })
 
+    it('bundles the modules of the globs of the application, registered by the modules giving them, run from anywhere', async (): Promise<void> => {
+        const project: string = path.join(work, 'globs')
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'globs', version: '1.0.0', main: 'build/index.js'}),
+            //The forms of the globs: from the working directory (plain, @runtime), from the directory of the module, one
+            //matching nothing; a text which is not a glob, a glob of an alias of the application
+            'build/index.js': `const path = require('node:path')
+const table = () => globalThis[Symbol.for('lakutata.globs')] || {}
+const names = (key) => (table()[key] || []).map((load) => Object.values(load()).filter((value) => typeof value === 'function').map((value) => value.name).join(',')).sort().join(' ')
+const plain = './build/plugins/*.js'
+const runtime = '@runtime/build/esm/*.mjs'
+const fromModule = path.join(__dirname, 'more', '*.js')
+const empty = './build/empty/*.js'
+const cron = '*/5 * * * *'
+const aliased = '@app/build/plugins/*.js'
+console.log([names('build/plugins/*.js'), names('build/esm/*.mjs'), names(fromModule), fromModule, JSON.stringify(table()['build/empty/*.js']), Object.keys(table()).length].join(' | '))
+`,
+            'build/plugins/a.js': 'exports.A = class A {}\n',
+            'build/plugins/b.js': 'module.exports = class B {}\n',
+            'build/esm/c.mjs': 'export class C {}\n',
+            'build/more/d.js': 'exports.D = class D {}\n'
+        })
+        const expected: string = 'A B | C | D | build/more/*.js | [] | 4'
+        const result = await bundleProject({project: project})
+        assert.ok(result.warnings.some((warning: string): boolean => /build\/index\.js:9: the glob "@app\/build\/plugins\/\*\.js" is given with an alias of the application/.test(warning)), result.warnings.join('\n'))
+        //The modules matched are in the bundle: the sources of the application moved away
+        renameSync(path.join(project, 'build'), path.join(project, 'build.off'))
+        try {
+            assert.strictEqual(execFileSync(process.execPath, [result.outfile], {cwd: tmpdir(), timeout: 60000}).toString().trim(), expected)
+        } finally {
+            renameSync(path.join(project, 'build.off'), path.join(project, 'build'))
+        }
+        if (!hasBun()) return
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        renameSync(path.join(project, 'build'), path.join(project, 'build.off'))
+        try {
+            assert.strictEqual(execFileSync(compiled.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), expected)
+        } finally {
+            renameSync(path.join(project, 'build.off'), path.join(project, 'build'))
+        }
+    })
+
     it('bundles what the requires of the ES modules load (createRequire(import.meta.url)), whatever their names', async (): Promise<void> => {
         const project: string = path.join(work, 'module-require')
         writeProject(project, {

@@ -5,6 +5,7 @@ import type {Message} from 'esbuild'
 import {hashNativeTree, NativeCollector, type NativeFile, type NativeTree, writeNativeTree} from './Native.js'
 import {EMBEDDED_RESOURCES, nativeBanner, packagedBanner} from './NativeRuntime.js'
 import {FILES_DIRECTORY, FileCollector} from './Files.js'
+import {GlobCollector} from './Globs.js'
 
 /**
  * The application bundled into one file
@@ -225,6 +226,12 @@ export async function bundleApplication(options: BundleOptions, provided: string
     }, {compiled: compile})
     //The warnings of the bundles: the requires esbuild does not follow (compile)
     const warnings: Message[] = []
+    const base: string = path.basename(outfile, path.extname(outfile))
+    const nativeDirectory: string = path.resolve(path.dirname(outfile), options.directories?.native ?? `${base}.native`)
+    const resourcesDirectory: string = path.resolve(path.dirname(outfile), options.directories?.resources ?? `${base}.resources`)
+    //The globs of the application, expanded: not into what the builder writes
+    const written: string[] = [nativeDirectory, resourcesDirectory, ...path.dirname(outfile) !== project ? [path.dirname(outfile)] : []]
+    const globs: GlobCollector = new GlobCollector(project, written.map((directory: string): string => existsSync(directory) ? realpathSync(directory) : directory))
     //esbuild is loaded by the commands which need it
     const {build} = await import('esbuild')
     //The application, and each script of its workers (the bundler does not follow new Worker()): their native packages
@@ -254,10 +261,16 @@ export async function bundleApplication(options: BundleOptions, provided: string
             //Compiled by Bun: the requires esbuild does not follow are reported in the packages too (the ones of the packages
             //holding addons are checked)
             ...compile ? {logOverride: {'unsupported-require-call': 'warning'}} : {},
-            plugins: [collector.plugin([(source: string, file: string): string | undefined => files.transform(source, file)])],
+            plugins: [collector.plugin([(source: string, file: string): string | undefined => globs.transform(source, file), (source: string, file: string): string | undefined => files.transform(source, file)])],
             logLevel: 'silent'
         }).catch((error: Error & { errors?: { text: string, location?: { file: string, line: number } }[] }): never => {
-            const messages: string[] = (error.errors ?? []).map(({text, location}): string => location ? `${location.file}:${location.line}: ${text}` : text)
+            //A file a glob of the application matched
+            const matched = (file: string): string => {
+                const absolute: string = path.resolve(file)
+                const glob: string | undefined = globs.globOf(existsSync(absolute) ? realpathSync(absolute) : absolute)
+                return glob ? ` (the file is matched by the glob ${JSON.stringify(glob)} of the application, whose scripts are bundled with it)` : ''
+            }
+            const messages: string[] = (error.errors ?? []).map(({text, location}): string => location ? `${location.file}:${location.line}: ${text}${matched(location.file)}` : text)
             //The bundles are CommonJS, which the executables of Node.js run
             const hint: string = messages.some((message: string): boolean => message.includes('Top-level await')) ? '\nThe bundles are CommonJS modules, without top-level await: await in an async function' : ''
             throw new Error(`The bundle failed:\n  ${messages.length ? messages.join('\n  ') : error.message}${hint}`)
@@ -272,9 +285,6 @@ export async function bundleApplication(options: BundleOptions, provided: string
     }
     const application = await bundle(entry, outfile)
     let code: string = application.code
-    const base: string = path.basename(outfile, path.extname(outfile))
-    const nativeDirectory: string = path.resolve(path.dirname(outfile), options.directories?.native ?? `${base}.native`)
-    const resourcesDirectory: string = path.resolve(path.dirname(outfile), options.directories?.resources ?? `${base}.resources`)
     //The scripts of the workers, until the ones they start are bundled too
     const scripts: Map<string, string> = new Map()
     //The files of every bundle, the application's and its workers'
@@ -371,6 +381,6 @@ export async function bundleApplication(options: BundleOptions, provided: string
         workers: [...new Set([...scripts.keys()].map((at: string): string => files.nameOf(files.scripts.get(at)!)))].sort(),
         scripts: compile ? compiled : undefined,
         files: [...files.roots].filter((root: string): boolean => !files.scriptPaths().has(root)).map((root: string): string => files.nameOf(root)).sort(),
-        warnings: [...files.warnings, ...collector.unshippedAddons(inputs, files.files.values())]
+        warnings: [...new Set([...files.warnings, ...globs.warnings]), ...collector.unshippedAddons(inputs, files.files.values())]
     }
 }
