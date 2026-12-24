@@ -23,7 +23,7 @@ export class DriverUtils {
             "expo",
             "nativescript",
             "react-native",
-            "sqlite", // lakutata: the SQLite built in the runtime
+            "sqlite", // lakutata: the SQLite built into the runtime
             "sqljs",
         ].includes(driver.options.type)
     }

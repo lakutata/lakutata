@@ -123,7 +123,7 @@ const RESULT_CODES: { [code: number]: string } = {
 }
 
 /**
- * lakutata: the options of a database of the SQLite of the runtime, the ones of better-sqlite3 the driver gives
+ * lakutata: the options of a database of the SQLite built into the runtime, the ones of better-sqlite3 the driver gives
  */
 export interface BuiltinSqliteOptions {
     readonly?: boolean
@@ -133,7 +133,7 @@ export interface BuiltinSqliteOptions {
 }
 
 /**
- * lakutata: a statement of the SQLite of the runtime, with the API of better-sqlite3 the driver uses. Its rows are the
+ * lakutata: a statement of the SQLite built into the runtime, with the API of better-sqlite3 the driver uses. Its rows are the
  * ones of better-sqlite3: objects, with Buffers for the BLOBs and numbers for the integers
  */
 export interface BuiltinSqliteStatement {
@@ -159,7 +159,7 @@ export interface BuiltinSqliteStatement {
 }
 
 /**
- * lakutata: a database of the SQLite of the runtime, with the API of better-sqlite3 the driver uses: the one
+ * lakutata: a database of the SQLite built into the runtime, with the API of better-sqlite3 the driver uses: the one
  * `prepareDatabase` is given
  */
 export interface BuiltinSqliteDatabase {
@@ -190,7 +190,7 @@ export interface BuiltinSqliteDatabase {
 }
 
 /**
- * lakutata: the class of the databases of the SQLite of the runtime, as the module of better-sqlite3 is
+ * lakutata: the class of the databases of the SQLite built into the runtime, as the module of better-sqlite3 is
  */
 export type BuiltinSqlite = new (
     file: string,
@@ -281,7 +281,7 @@ function pragmaOf(statement: any, options?: { simple?: boolean }): unknown {
 }
 
 /**
- * The statements of the SQLite of the runtime, as better-sqlite3 gives them
+ * The statements of the SQLite built into the runtime, as better-sqlite3 gives them
  */
 class Statement implements BuiltinSqliteStatement {
     constructor(
@@ -338,7 +338,7 @@ function withoutSqliteWarning<Result>(load: () => Result): Result {
 }
 
 /**
- * The SQLite of the runtime with the API of better-sqlite3 the driver of better-sqlite3 uses: `bun:sqlite` on Bun,
+ * The SQLite built into the runtime with the API of better-sqlite3 the driver of better-sqlite3 uses: `bun:sqlite` on Bun,
  * `node:sqlite` on Node.js (22.13 and later). A Node.js without it throws
  */
 export function builtinSqlite(): BuiltinSqlite {
@@ -402,7 +402,7 @@ export function builtinSqlite(): BuiltinSqlite {
         sqlite = withoutSqliteWarning(() => requireDriverPackage("node:sqlite"))
     } catch (cause) {
         const error = new TypeORMError(
-            `The database type "sqlite" is the SQLite built in the runtime: node:sqlite of Node.js 22.13 and later, bun:sqlite of Bun. Node.js ${process.version} has none: use the type "sqljs", or "better-sqlite3" with its package installed.`,
+            `The database type "sqlite" is the SQLite built into the runtime: node:sqlite of Node.js 22.13 and later, bun:sqlite of Bun. Node.js ${process.version} has none: use the type "sqljs", or "better-sqlite3" with its package installed.`,
         )
         ;(error as any).cause = cause
         throw error

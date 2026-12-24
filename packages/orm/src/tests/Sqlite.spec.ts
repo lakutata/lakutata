@@ -210,10 +210,10 @@ const EXPECTED: Record<string, unknown> = {
     pragma: [{foreign_keys: 1}]
 }
 
-describe('The database type sqlite (the SQLite of the runtime)', (): void => {
+describe('The database type sqlite (the SQLite built into the runtime)', (): void => {
 
     it('refuses to connect on a Node.js without node:sqlite, naming the types to use instead', {skip: BUILTIN && 'the runtime has node:sqlite or bun:sqlite'}, (): void => {
-        assert.throws((): unknown => new DataSource({type: 'sqlite', database: ':memory:'}), /The database type "sqlite" is the SQLite built in the runtime[\s\S]*use the type "sqljs", or "better-sqlite3"/)
+        assert.throws((): unknown => new DataSource({type: 'sqlite', database: ':memory:'}), /The database type "sqlite" is the SQLite built into the runtime[\s\S]*use the type "sqljs", or "better-sqlite3"/)
     })
 
     it('loads node:sqlite without the ExperimentalWarning of Node.js, the other warnings emitted', {skip: (!BUILTIN || !!process.versions.bun) && 'no node:sqlite'}, async (): Promise<void> => inDirectory(async (directory: string): Promise<void> => {

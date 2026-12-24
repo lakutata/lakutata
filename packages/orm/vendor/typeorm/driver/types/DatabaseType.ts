@@ -20,5 +20,5 @@ export type DatabaseType =
     | "react-native"
     | "sap"
     | "spanner"
-    | "sqlite" // lakutata: the SQLite built in the runtime
+    | "sqlite" // lakutata: the SQLite built into the runtime
     | "sqljs"

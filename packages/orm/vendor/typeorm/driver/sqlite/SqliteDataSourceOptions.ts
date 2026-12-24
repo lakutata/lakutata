@@ -2,7 +2,7 @@ import type { BaseDataSourceOptions } from "../../data-source/BaseDataSourceOpti
 import type { BuiltinSqliteDatabase } from "./BuiltinSqlite"
 
 /**
- * lakutata: the connection options of the SQLite built in the runtime: `node:sqlite` on Node.js 22.13 and later (and
+ * lakutata: the connection options of the SQLite built into the runtime: `node:sqlite` on Node.js 22.13 and later (and
  * on the runtimes whose Node.js has it), `bun:sqlite` on Bun and in the executables compiled by Bun. No package is
  * installed for it. The database is the one of better-sqlite3: the same file, the same SQL, the same results.
  *
@@ -61,17 +61,18 @@ export interface SqliteDataSourceOptions extends BaseDataSourceOptions {
     readonly verbose?: Function
 
     /**
-     * Not supported: the driver of the SQLite of the runtime is the one of its module.
+     * Not supported: the driver of the SQLite built into the runtime is the one of its module.
      */
     readonly driver?: never
 
     /**
-     * Not supported: the SQLite of the runtime is not SQLCipher.
+     * Not supported: the SQLite built into the runtime is not SQLCipher (a key given from JavaScript is ignored, and the
+     * file is not encrypted).
      */
     readonly key?: never
 
     /**
-     * Not supported: the SQLite of the runtime has no native addon.
+     * Not supported: the SQLite built into the runtime has no native addon.
      */
     readonly nativeBinding?: never
 

@@ -10,7 +10,7 @@ import type { Driver } from "./Driver"
 import { ExpoDriver } from "./expo/ExpoDriver"
 import { MongoDriver } from "./mongodb/MongoDriver"
 import { MongoEmbeddedDriver } from "./mongo-embedded/MongoEmbeddedDriver" // lakutata: an embedded MongoDB
-import { SqliteDriver } from "./sqlite/SqliteDriver" // lakutata: the SQLite built in the runtime
+import { SqliteDriver } from "./sqlite/SqliteDriver" // lakutata: the SQLite built into the runtime
 import { MysqlDriver } from "./mysql/MysqlDriver"
 import { NativescriptDriver } from "./nativescript/NativescriptDriver"
 import { OracleDriver } from "./oracle/OracleDriver"
@@ -70,7 +70,7 @@ export class DriverFactory {
                 return new SapDriver(dataSource)
             case "spanner":
                 return new SpannerDriver(dataSource)
-            case "sqlite": // lakutata: the SQLite built in the runtime
+            case "sqlite": // lakutata: the SQLite built into the runtime
                 return new SqliteDriver(dataSource)
             case "sqljs":
                 return new SqljsDriver(dataSource)
@@ -94,7 +94,7 @@ export class DriverFactory {
                     "react-native",
                     "sap",
                     "spanner",
-                    "sqlite", // lakutata: the SQLite built in the runtime
+                    "sqlite", // lakutata: the SQLite built into the runtime
                     "sqljs",
                 ])
         }
