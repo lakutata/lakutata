@@ -49,7 +49,8 @@ and the built renderer (its `lakutata.resources`) are placed next to it, in the 
 Windows are made on Windows, those for macOS on macOS and those for Linux on Linux. `npm run package:linux` makes the
 installers for Linux in Docker on any platform (`Dockerfile.installer`, which installs the system libraries that the
 native addons need: add yours), and `npm run package:linux -- --platform linux/amd64` makes them for another
-architecture.
+architecture. `npm run package:host -- --arch arm64` makes the installers for another architecture of the same platform
+(for example, on an Intel Mac for Apple silicon Macs).
 
 ```json
 "installer": {

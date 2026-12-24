@@ -176,7 +176,7 @@ lakutata native link libc --crate                   # 一个 crate（Rust：carg
 
 - **单文件包和可执行文件**：`lakutata package bundle` 将插件包排除在单文件包之外，并将插件包连同其文件（JavaScript、插件本身及插件的动态库，但不包括源码和构建时产生的文件）写入 `dist/<name>.native/`。该目录随单文件包一起发布；可执行文件则将这些插件包嵌入自身，或者在目录布局中将其放在可执行文件旁边（见[打包](Packaging.md)）。插件按执行打包的机器的平台构建，因此每个平台的应用需要在该平台上打包（使用 CI 的矩阵，Linux 也可以使用对应架构的容器）。
 - **基于框架的插件包**（依赖 `lakutata` 或 `@lakutata/core` 的插件包，例如为了提供一个组件）则与应用一起打进单文件包，从而保证框架只有一份，只有插件及其旁边的文件放入该目录。只有以下列方式之一加载的插件才会被放入该目录：像 `lakutata add` 生成的插件包那样，将包的目录交给 `node-gyp-build`；直接 `require` 插件文件；或者使用从模块位置构造的路径（`path.join(__dirname, 'prebuilds', ...)`）。对于以其他方式加载的插件，`lakutata package` 会发出警告。
-- **Electron**：插件按安装时的原样复制。`lakutata add` 创建的插件无需重新构建即可在 Electron 中运行，所有基于 Node-API 的插件都是如此；对于基于 Node.js V8 API 的插件，打包前需要安装其为 Electron 构建的版本（`electron-rebuild`）。
+- **Electron**：插件按安装时的原样复制。`lakutata add` 创建的插件无需重新构建即可在 Electron 中运行，所有基于 Node-API 的插件都是如此；对于基于 Node.js V8 API 的插件，打包前需要安装其为 Electron 构建的版本（`electron-rebuild`）。为其他架构制作安装包时（`--arch`），插件也必须是为该架构构建的版本。
 - **NW.js**：应用在 NW.js 中运行时（`lakutata nwjs run`，以及打包之后），插件会经过处理，以便在 NW.js 中加载。为运行时以外的架构构建的插件会从源码重新构建，并使用 NW.js 内置 Node.js 的头文件；基于 Node.js V8 API 的插件也会重新构建，并使用 NW.js 的头文件（需要 NW.js 0.111.3 及以后的版本；更早的版本，例如用于 Windows 7 的 0.72，只能运行基于 Node-API 的插件）。在 Windows 上，插件加载的是 NW.js 的 Node.js（`node.dll`）。项目中的插件保持原样，项目的测试仍然使用 Node.js 运行。
 - **手机应用**（React Native）：`lakutata mobile stage` 会基于应用内嵌的 libnode，从源码为 Android、iOS 和鸿蒙编译插件（见 `@lakutata/cli` README 中的 `lakutata mobile` 命令）。
 - **Bun**：Bun 可以加载 Node-API 的插件；制作由 Bun 编译的可执行文件（`--compile`）时，工具会对基于 Node.js V8 API 的插件发出警告，Bun 不一定能够加载这类插件。

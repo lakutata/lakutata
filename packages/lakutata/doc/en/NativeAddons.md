@@ -216,7 +216,8 @@ The application depends on the addon package, and imports it like any other pack
   addon loaded any other way.
 - **Electron**: addons are copied in their installed form. The addons that `lakutata add` creates run in Electron
   without being rebuilt, as do all Node-API addons; an addon built on the Node.js V8 API must be installed in its
-  Electron build before packing (`electron-rebuild`).
+  Electron build before packing (`electron-rebuild`). Installers built for another architecture (`--arch`) need the
+  addons built for that architecture.
 - **NW.js**: addons are made to load in NW.js when the application runs in it (`lakutata nwjs run`, and once packaged).
   Those built for an architecture other than the runtime's are rebuilt from their sources with the headers of the
   Node.js that NW.js includes; so are those built on the Node.js V8 API, with the NW.js headers (NW.js 0.111.3 or later:
