@@ -17,6 +17,6 @@ export class InstallerDTO extends DTO {
     @Expect(DTO.String().optional().description('The node program embedded in the executable (Node.js 20.12, 21.7 or later): another Node.js than the one running the command, to make the executable from an older Node.js (the bundle is written in the syntax of the node program)'))
     public nodeProgram?: string
 
-    @Expect(DTO.String().valid('x64', 'ia32', 'arm64').optional().description('The architecture of an application of NW.js (the one of this machine by default): ia32 for the 32-bit systems of Windows (Windows 7)'))
+    @Expect(DTO.String().valid('x64', 'ia32', 'arm64').optional().description('The architecture of an Electron or NW.js application (the one of this machine by default): arm64 for the Macs of Apple silicon from a Mac of Intel, ia32 for the 32-bit systems of Windows (Windows 7)'))
     public arch?: 'x64' | 'ia32' | 'arm64'
 }

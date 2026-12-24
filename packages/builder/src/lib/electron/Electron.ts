@@ -8,12 +8,39 @@ import type {ExecutableResult} from '../Executable.js'
 import {applicationIcon, icnsFile, icoFile, writeLinuxIcons} from '../Icons.js'
 import type {InstallerConfig, InstallerOptions, InstallerResult} from '../Installer.js'
 import {scriptAction} from '../linux/Linux.js'
+import type {NativeFile} from '../Native.js'
+import {binaryArchitectures} from '../nwjs/Addons.js'
 import {embeddedShell, encodedShell, INSTALLER_HOOKS, resolveScripts, type InstallerHook, type PlatformScripts, type ScriptFile, type TargetScripts} from '../Scripts.js'
 
 /**
  * The installers of the Electron applications by default, the ones of electron-builder (its targets) otherwise
  */
 const ELECTRON_TARGETS: Record<'linux' | 'mac' | 'win', string[]> = {linux: ['deb'], mac: ['dmg'], win: ['nsis']}
+
+/**
+ * The architectures of the Electron applications of each platform (as node names them, as electron-builder does)
+ */
+const ELECTRON_ARCHITECTURES: Record<'linux' | 'mac' | 'win', string[]> = {linux: ['x64', 'arm64'], mac: ['x64', 'arm64'], win: ['x64', 'ia32', 'arm64']}
+
+/**
+ * The native addons of a native tree built for none of an architecture: the packages none of whose addons are for it (a
+ * package may hold the builds of several architectures, prebuilds/<platform>-<arch>), and the addons of the application
+ * itself which are not for it
+ * @param files the files of the tree
+ * @param arch
+ */
+function foreignAddons(files: NativeFile[], arch: string): string[] {
+    const owners: Map<string, boolean> = new Map()
+    for (const file of files) {
+        if (!file.path.endsWith('.node')) continue
+        //The package holding it (node_modules/<name>, node_modules/@scope/<name>, the last one), else the addon itself
+        const matched: RegExpMatchArray | null = file.path.match(/^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\//)
+        const owner: string = matched ? matched[1] : file.path
+        const built: boolean = binaryArchitectures(file.content ?? readFileSync(file.source)).includes(arch)
+        owners.set(owner, (owners.get(owner) ?? false) || built)
+    }
+    return [...owners].filter(([, built]): boolean => !built).map(([owner]): string => owner).sort()
+}
 
 /**
  * The moments the installers of electron-builder run the scripts of the application at: the packages of fpm (deb, rpm)
@@ -184,7 +211,10 @@ async function nsisInclude(scripts: TargetScripts, directory: string): Promise<s
  * by electron-builder: its main process bundled with its dependencies (lakutata package bundle), Electron left out; its native
  * addons and its resources (lakutata.resources: its renderer, its preload script) next to its archive (app.asar), in the
  * resources of Electron. The configuration of electron-builder is made from lakutata.installer, lakutata.installer.electron
- * merged over it; the scripts of the application are run by its installers
+ * merged over it; the scripts of the application are run by its installers. The installers are the ones of the
+ * architecture of the machine, or of another one (options.arch: the Electron of the project is the one of the machine,
+ * electron-builder downloads the one of the architecture); the native addons are copied as they are installed, which
+ * must be built for it
  * @param project
  * @param manifest
  * @param config
@@ -193,6 +223,8 @@ async function nsisInclude(scripts: TargetScripts, directory: string): Promise<s
 export async function buildElectronInstaller(project: string, manifest: Record<string, any>, config: InstallerConfig, options: InstallerOptions): Promise<InstallerResult> {
     if (config.service) throw new Error('An Electron application is not a service (lakutata.installer.service): it runs in the session of its user')
     const platform: 'linux' | 'mac' | 'win' = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux'
+    const arch: string = options.arch ?? process.arch
+    if (!ELECTRON_ARCHITECTURES[platform].includes(arch)) throw new Error(`The architecture of the Electron application "${arch}" (--arch) must be one of ${platform === 'mac' ? 'macOS' : platform === 'win' ? 'Windows' : 'Linux'}: ${ELECTRON_ARCHITECTURES[platform].join(', ')}`)
     const warnings: string[] = []
     const targets: string[] = options.targets?.length ? options.targets : config[platform]?.targets ?? ELECTRON_TARGETS[platform]
     const nodeRequire: NodeJS.Require = createRequire(path.join(project, 'package.json'))
@@ -237,6 +269,9 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
             directories: {native: path.join(extra, 'main.native'), resources: path.join(extra, 'main.resources')}
         }, ['electron'])
         warnings.push(...bundle.warnings)
+        //The native addons of another architecture: copied as they are installed (for the machine)
+        const foreign: string[] = arch === process.arch ? [] : foreignAddons(bundle.native?.files ?? [], arch)
+        if (foreign.length) throw new Error(`The native addons of ${foreign.join(', ')} are not built for ${arch}: the installers copy them as they are installed. Install their builds of ${arch} (electron-rebuild --arch ${arch} for the ones built from their sources), or make the installers on a machine of ${arch}`)
         const maintainer: string = platform === 'linux' ? packageMaintainer(author, name, warnings) : author ?? name
         //The packages of fpm need a homepage
         let homepage: string | undefined = config.homepage ?? (typeof manifest.homepage === 'string' ? manifest.homepage : undefined)
@@ -292,8 +327,9 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
             appId: appId,
             productName: productName,
             electronVersion: JSON.parse(readFileSync(path.join(electron, 'package.json'), 'utf8')).version,
-            //The Electron of the project (the one of the platform): not downloaded again
-            ...existsSync(electronDist) ? {electronDist: electronDist} : {},
+            //The Electron of the project (the one of the machine): not downloaded again; electron-builder downloads the one of
+            //another architecture
+            ...arch === process.arch && existsSync(electronDist) ? {electronDist: electronDist} : {},
             directories: {app: 'app', output: outdir},
             files: ['main.cjs', 'package.json'],
             extraResources: bundle.nativeDirectory || bundle.resourcesDirectory ? [{from: extra}] : [],
@@ -312,15 +348,15 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
             }
         }
         const merged: Record<string, any> = merge(generated, electronConfig as Record<string, any>)
-        //The 7-Zip of electron-builder filters the executables of ARM64 by its ARM64 filter, which the installers of NSIS
-        //do not extract (they leave them out): the BCJ filter is the one they extract
-        const filter: boolean = platform === 'win' && process.arch === 'arm64' && process.env.ELECTRON_BUILDER_7Z_FILTER === undefined
+        //The 7-Zip of electron-builder filters the executables of ARM64 (the ones packed) by its ARM64 filter, which the
+        //installers of NSIS do not extract (they leave them out): the BCJ filter is the one they extract
+        const filter: boolean = platform === 'win' && arch === 'arm64' && process.env.ELECTRON_BUILDER_7Z_FILTER === undefined
         if (filter) process.env.ELECTRON_BUILDER_7Z_FILTER = 'BCJ'
         let artifacts: string[]
         try {
             artifacts = await electronBuilder.build({
                 projectDir: work,
-                targets: electronBuilder.Platform.current().createTarget(targets, electronBuilder.Arch[process.arch]),
+                targets: electronBuilder.Platform.current().createTarget(targets, electronBuilder.Arch[arch]),
                 config: merged,
                 publish: 'never'
             })
@@ -336,7 +372,7 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
         const executable: ExecutableResult = {
             name: productName,
             file: application,
-            platform: `${process.platform}-${process.arch}`,
+            platform: `${process.platform}-${arch}`,
             size: bundle.size,
             native: bundle.native?.modules ?? [],
             workers: bundle.workers,

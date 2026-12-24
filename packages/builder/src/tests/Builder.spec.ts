@@ -1,13 +1,30 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync} from 'node:child_process'
-import {lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {deflateSync} from 'node:zlib'
 import {buildExecutable, buildInstaller, bundleProject, programName} from '../index.js'
 import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, resize, type Image} from '../lib/Icons.js'
+import {binaryArchitectures} from '../lib/nwjs/Addons.js'
 import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
+
+const require: NodeJS.Require = createRequire(import.meta.url)
+
+/**
+ * Whether electron-builder (and Electron) are installed: the installers of the Electron applications are made by it
+ */
+const ELECTRON_BUILDER: boolean = ((): boolean => {
+    try {
+        require.resolve('electron-builder/package.json')
+        require.resolve('electron/package.json')
+        return true
+    } catch {
+        return false
+    }
+})()
 
 describe('The builder of the applications', (): void => {
 
@@ -141,6 +158,55 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         }
         installer({compile: 'yes'})
         await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile\) must be true or false/)
+        //The executables are the ones of the machine
+        installer({})
+        await assert.rejects(buildInstaller({project: project, arch: process.arch === 'arm64' ? 'x64' : 'arm64'}), /The installers of the executables are made for the architecture of the machine/)
+    })
+
+    it('makes the installers of an Electron application for another architecture, its native addons built for it', {skip: !ELECTRON_BUILDER && 'electron-builder is not installed'}, async (): Promise<void> => {
+        const other: string = process.arch === 'arm64' ? 'x64' : 'arm64'
+        const desk: string = mkdtempSync(path.join(tmpdir(), 'lakutata-electron-arch-'))
+        try {
+            const file = (name: string, content: string | Buffer): void => {
+                mkdirSync(path.dirname(path.join(desk, name)), {recursive: true})
+                writeFileSync(path.join(desk, name), content)
+            }
+            //Its Electron and electron-builder the ones of the repository (the Electron of the machine)
+            for (const name of ['electron', 'electron-builder']) {
+                mkdirSync(path.join(desk, 'node_modules'), {recursive: true})
+                symlinkSync(path.dirname(require.resolve(`${name}/package.json`)), path.join(desk, 'node_modules', name), 'junction')
+            }
+            //A native package of the machine, loaded once asked for
+            file('node_modules/machine-addon/package.json', JSON.stringify({name: 'machine-addon', version: '1.0.0', main: 'index.js'}))
+            file('node_modules/machine-addon/index.js', 'module.exports = require(\'./build/Release/addon.node\')\n')
+            file('node_modules/machine-addon/build/Release/addon.node', readFileSync(process.execPath).subarray(0, 4096))
+            const manifest = (main: string): void => file('package.json', JSON.stringify({
+                name: 'arch-desk', productName: 'Arch Desk', version: '1.0.0', description: 'Tells its architecture', author: 'Acme <ops@acme.test>', main: main,
+                homepage: 'https://acme.test', license: 'MIT', lakutata: {installer: {runtime: 'electron', appId: 'test.acme.archdesk'}}
+            }))
+            file('build/native.js', `const {app} = require('electron')\nexports.load = () => require('machine-addon')\napp.whenReady().then(() => app.quit())\n`)
+            file('build/index.js', `const {app} = require('electron')\napp.whenReady().then(() => {\n    console.log('arch ' + process.arch)\n    app.quit()\n})\n`)
+            //Its addon is the one of the machine
+            if (!binaryArchitectures(readFileSync(process.execPath).subarray(0, 4096)).includes(other)) {
+                manifest('build/native.js')
+                await assert.rejects(buildInstaller({project: desk, arch: other, targets: ['zip'], outdir: path.join(desk, 'out')}), new RegExp(`The native addons of machine-addon are not built for ${other}`))
+            }
+            await assert.rejects(buildInstaller({project: desk, arch: 'mips', targets: ['zip'], outdir: path.join(desk, 'out')}), /The architecture of the Electron application "mips" \(--arch\) must be one of/)
+            manifest('build/index.js')
+            const result = await buildInstaller({project: desk, arch: other, targets: ['zip'], outdir: path.join(desk, 'out')})
+            assert.strictEqual(result.executable!.platform, `${process.platform}-${other}`)
+            const zip: string = result.files.find((made): boolean => made.file.endsWith('.zip'))!.file
+            const unpacked: string = path.join(desk, 'unpacked')
+            mkdirSync(unpacked)
+            if (process.platform === 'darwin') execFileSync('ditto', ['-x', '-k', zip, unpacked])
+            else execFileSync(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', zip, '-C', unpacked] : ['-q', zip, '-d', unpacked])
+            const program: string = process.platform === 'darwin' ? path.join(unpacked, 'Arch Desk.app', 'Contents', 'MacOS', 'Arch Desk') : path.join(unpacked, process.platform === 'win32' ? 'Arch Desk.exe' : 'arch-desk')
+            assert.deepStrictEqual(binaryArchitectures(readFileSync(program)), [other])
+            //An Electron of Intel runs on Apple silicon (Rosetta)
+            if (process.platform === 'darwin' && other === 'x64') assert.match(execFileSync(program, [], {timeout: 120000}).toString(), /arch x64/)
+        } finally {
+            rmSync(desk, {recursive: true, force: true})
+        }
     })
 
     it('checks the scripts of the installers: their moments, their files, the installers running them', async (): Promise<void> => {
