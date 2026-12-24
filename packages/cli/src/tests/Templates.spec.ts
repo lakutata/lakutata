@@ -225,15 +225,19 @@ type PageAsset = { path: string, file: string }
  * @param project
  * @param assets the files a page loads
  * @param options of lakutata package exe
+ * @param resources whether the application has resources (otherwise, compiled by Bun, no JavaScript is next to it)
  */
-async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory']): Promise<string> {
+async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory'], resources: boolean = true): Promise<string> {
     const outdir: string = `dist-${options.join('').replace(/\W+/g, '-')}`
     //Compiled by Bun: no node program, in a directory
     const compile: boolean = options.includes('--compile')
     const made = await runIn(process.execPath, [CLI, 'package', 'exe', ...options, ...compile ? [] : NODE_PROGRAM, '--outdir', outdir], path.join(project, 'packages', 'app'))
     assert.strictEqual(made.code, 0, made.output)
     const directory: boolean = compile || options.includes('directory')
-    assert.match(made.output, directory ? /Resources next to the executable: ui/ : /Resources embedded, extracted at the first run: ui/)
+    if (resources) assert.match(made.output, directory ? /Resources next to the executable: ui/ : /Resources embedded, extracted at the first run: ui/)
+    else assert.doesNotMatch(made.output, /Resources/)
+    //Compiled by Bun: the code of the application in the executable, no script next to it
+    if (compile && !resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, 'app')).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
     const executable: string = path.join(project, 'packages', 'app', outdir, ...directory ? ['app'] : [], process.platform === 'win32' ? 'app.exe' : 'app')
     const port: number = 20000 + Math.floor(Math.random() * 5000)
     const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production', LAKUTATA_NATIVE_DIR: path.join(project, `${outdir}-cache`)}, stdio: 'ignore'})
@@ -374,7 +378,9 @@ describe('The templates of the repository', (): void => {
             //The icon of the application, in its resources package
             assert.strictEqual(app.lakutata.icon, '../resources/logo.png')
             assert.ok(readFileSync(path.join(project, 'packages', 'resources', 'logo.png')).subarray(1, 4).equals(Buffer.from('PNG')))
-            if (template !== 'service') assert.deepStrictEqual(app.lakutata.resources, [{from: {'web-nuxt': '../ui/.output', 'web-next': '../ui/.next/standalone'}[template as string] ?? '../ui/dist', to: 'ui'}])
+            //The build of Nitro is bundled with the application: no resources
+            if (template === 'web-nuxt') assert.strictEqual(app.lakutata.resources, undefined)
+            else if (template !== 'service') assert.deepStrictEqual(app.lakutata.resources, [{from: {'web-next': '../ui/.next/standalone'}[template as string] ?? '../ui/dist', to: 'ui'}])
             assert.match(readFileSync(path.join(project, 'Dockerfile.installer'), 'utf8'), /npm run package -w app -- --outdir \/installer/)
             assert.match(readFileSync(path.join(project, 'README.md'), 'utf8'), new RegExp(`/etc/${id}/${id}\\.env`))
         }
@@ -608,10 +614,10 @@ describe('The templates of the repository', (): void => {
         assert.strictEqual(tested.code, 0, tested.output)
         assert.match(tested.output, /pass 4/)
         //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the build of
-        //Nitro of its resources, and serves their files
+        //Nitro bundled with it, and serves their files inlined in it
         const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_nuxt\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_nuxt/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.output', 'public', '_nuxt', ...matched[1].split('/'))}))
         for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
-            const page: string = await serveFromExecutable(project, scripts, options)
+            const page: string = await serveFromExecutable(project, scripts, options, false)
             assert.match(page, /<h1>Board<\/h1>/, options.join(' '))
             assert.match(page, /data-ssr="true"/)
             assert.ok(scripts(page).length, page)

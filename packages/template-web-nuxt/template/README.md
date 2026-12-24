@@ -18,6 +18,11 @@ npm run docker:build   # build the image {$APP_ID}:<version>
 DOCKER_REPOSITORY=registry.example.com/team/{$APP_ID} npm run docker:push   # build the image for linux/amd64 and push it
 ```
 
+When the service is packed (`lakutata package exe`, the installers), the build of Nitro is bundled with it, with the
+files of the pages inlined (`serveStatic` in `packages/ui/nuxt.config.ts`), and compiled into machine code with
+`lakutata package exe --compile`. Like the service's own modules, the server code of the Nuxt application then cannot
+use top-level `await`.
+
 Results and errors alike are answered as `{errno, errMsg, data}`, errors with status 200. When the environment sets
 `API_TOKEN`, every request except those to `/health` must carry `Authorization: Bearer <API_TOKEN>`
 (`packages/app/src/middlewares/Authenticate.ts`). `/health` reports whether the process is responding.

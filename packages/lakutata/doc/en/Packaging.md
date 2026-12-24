@@ -170,7 +170,7 @@ container of each architecture (`docker run --platform linux/arm64`); the `cli` 
 - **Compiled by Bun**: the JavaScript of the application, of its dependencies and of the scripts it runs separately
   (workers, child processes) is compiled into the executable, and `native/` holds none. Code the application loads from
   disk or generates at run time still runs, but is not compiled ahead of time: a JavaScript file among its resources
-  (the server builds of Next.js and Nitro in the `web-next` and `web-nuxt` templates), `new Function`, `eval`. Some
+  (the standalone build of Next.js in the `web-next` template), `new Function`, `eval`. Some
   methods of the built-in objects are read-only: replacing one of them (`Array.prototype.includes`,
   `Promise.prototype.then`, `Object.keys`) throws a `TypeError`. Adding a property works, and so does replacing a global
   such as `globalThis.fetch` ([Bun's compatibility notes](https://bun.com/docs/compiler/compatibility)).
