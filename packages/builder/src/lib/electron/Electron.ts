@@ -342,6 +342,7 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
             workers: bundle.workers,
             files: bundle.files,
             resources: bundle.resources,
+            code: [],
             runtime: `Electron v${electronVersion}`,
             compiled: false,
             warnings: []

@@ -2,6 +2,8 @@ import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from 'nod
 import {chmod, cp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import type {Message} from 'esbuild'
+import {CodeDirectories, type CodeDirectory} from './Code.js'
+import {codeBanner} from './CodeRuntime.js'
 import {hashNativeTree, NativeCollector, type NativeFile, type NativeTree, writeNativeTree} from './Native.js'
 import {EMBEDDED_RESOURCES, nativeBanner, packagedBanner} from './NativeRuntime.js'
 import {FILES_DIRECTORY, FileCollector} from './Files.js'
@@ -61,6 +63,13 @@ export type BundleOptions = {
 export type ResourceDeclaration = {
     from: string
     to: string
+    /**
+     * Whether the directory holds the code of the application run from it (the server of a framework built into a
+     * directory, which it loads by paths known at run time only: the standalone build of Next.js). Compiled by Bun
+     * (compile), its scripts are compiled into the executable with the application, and loaded from it; the directory is
+     * next to the executable as the other resources, the data its modules read by their paths
+     */
+    code?: boolean
 }
 
 export type BundleResult = {
@@ -97,6 +106,10 @@ export type BundleResult = {
      * The scripts run on their own compiled with the bundle (compile): their paths in the tree, their bundles
      */
     scripts?: NativeFile[]
+    /**
+     * The resources declared as code whose scripts are compiled with the bundle (compile): their paths in the resources
+     */
+    code?: string[]
     /**
      * What the bundle cannot follow: the scripts of the workers given by paths known at run time only, the directories
      * which cannot be shipped (holding the modules, holding code), the scripts bundled twice
@@ -135,17 +148,24 @@ const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.g
  * @param project
  * @param manifest
  */
-export function resourceFiles(project: string, manifest: Record<string, any>): { declared: string[], files: NativeFile[] } {
+export function resourceFiles(project: string, manifest: Record<string, any>): { declared: string[], files: NativeFile[], code: CodeDirectory[] } {
     const declarations: unknown = manifest.lakutata?.resources
-    if (declarations === undefined) return {declared: [], files: []}
+    if (declarations === undefined) return {declared: [], files: [], code: []}
     const valid = (declaration: any): declaration is ResourceDeclaration => typeof declaration?.from === 'string' && typeof declaration?.to === 'string' &&
-        !!declaration.to && !path.isAbsolute(declaration.to) && !declaration.to.split(/[\\/]/).includes('..')
-    if (!Array.isArray(declarations) || !declarations.every(valid)) throw new Error('The resources of the application (lakutata.resources of its package.json) must be [{"from": "<file or directory of the project>", "to": "<its path in the resources>"}]')
+        !!declaration.to && !path.isAbsolute(declaration.to) && !declaration.to.split(/[\\/]/).includes('..') && (declaration.code === undefined || typeof declaration.code === 'boolean')
+    if (!Array.isArray(declarations) || !declarations.every(valid)) throw new Error('The resources of the application (lakutata.resources of its package.json) must be [{"from": "<file or directory of the project>", "to": "<its path in the resources>"}], "code": true for a directory holding code')
     const files: NativeFile[] = []
-    for (const {from, to} of declarations) {
+    const code: CodeDirectory[] = []
+    for (const {from, to, code: isCode} of declarations) {
         const source: string = path.resolve(project, from)
         if (!existsSync(source)) throw new Error(`The resource ${from} does not exist: build it first`)
         const target: string = to.split(/[\\/]/).filter(Boolean).join('/')
+        if (isCode) {
+            if (!statSync(source).isDirectory()) throw new Error(`The resource ${from} is declared as code ("code": true): it must be a directory`)
+            const overlapping: CodeDirectory | undefined = code.find(({to: other}): boolean => other === target || other.startsWith(`${target}/`) || target.startsWith(`${other}/`))
+            if (overlapping) throw new Error(`The resources declared as code ${overlapping.to} and ${target} are in one another: declare their common directory only`)
+            code.push({source: source, to: target})
+        }
         const walk = (file: string, at: string): void => {
             const stats = statSync(file)
             if (stats.isDirectory()) for (const entry of readdirSync(file)) walk(path.join(file, entry), `${at}/${entry}`)
@@ -153,7 +173,7 @@ export function resourceFiles(project: string, manifest: Record<string, any>): {
         }
         walk(source, target)
     }
-    return {declared: declarations.map(({to}): string => to), files: files}
+    return {declared: declarations.map(({to}): string => to), files: files, code: code}
 }
 
 /**
@@ -232,11 +252,16 @@ export async function bundleApplication(options: BundleOptions, provided: string
     //The globs of the application, expanded: not into what the builder writes
     const written: string[] = [nativeDirectory, resourcesDirectory, ...path.dirname(outfile) !== project ? [path.dirname(outfile)] : []]
     const globs: GlobCollector = new GlobCollector(project, written.map((directory: string): string => existsSync(directory) ? realpathSync(directory) : directory))
+    const resources = resourceFiles(project, manifest)
+    //The directories of the resources holding code, compiled with the application (compile)
+    const codeDirectories: CodeDirectories | undefined = compile && resources.code.length ? new CodeDirectories(resources.code, resources.files, entry) : undefined
     //esbuild is loaded by the commands which need it
     const {build} = await import('esbuild')
+    const transforms: ((source: string, file: string) => string | undefined)[] = [(source: string, file: string): string | undefined => globs.transform(source, file), (source: string, file: string): string | undefined => files.transform(source, file)]
     //The application, and each script of its workers (the bundler does not follow new Worker()): their native packages
-    //gathered into one tree, the workers they start found too
-    const bundle = async (input: string, output: string): Promise<{ code: string, inputs: Set<string> }> => {
+    //gathered into one tree, the workers they start found too. The directories declared as code are compiled with the
+    //application only
+    const bundle = async (input: string, output: string, application: boolean): Promise<{ code: string, inputs: Set<string> }> => {
         const result = await build({
             entryPoints: [input],
             outfile: output,
@@ -261,7 +286,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
             //Compiled by Bun: the requires esbuild does not follow are reported in the packages too (the ones of the packages
             //holding addons are checked)
             ...compile ? {logOverride: {'unsupported-require-call': 'warning'}} : {},
-            plugins: [collector.plugin([(source: string, file: string): string | undefined => globs.transform(source, file), (source: string, file: string): string | undefined => files.transform(source, file)])],
+            plugins: codeDirectories && application ? [codeDirectories.plugin(), collector.plugin([...transforms, (source: string, file: string): string | undefined => codeDirectories.transform(source, file)])] : [collector.plugin(transforms)],
             logLevel: 'silent'
         }).catch((error: Error & { errors?: { text: string, location?: { file: string, line: number } }[] }): never => {
             //A file a glob of the application matched
@@ -275,15 +300,16 @@ export async function bundleApplication(options: BundleOptions, provided: string
             const hint: string = messages.some((message: string): boolean => message.includes('Top-level await')) ? '\nThe bundles are CommonJS modules, without top-level await: await in an async function' : ''
             throw new Error(`The bundle failed:\n  ${messages.length ? messages.join('\n  ') : error.message}${hint}`)
         })
-        //The files bundled (their real paths; the modules of the plugins are in their namespaces)
+        //The files bundled (their real paths; the modules of the plugins are in their namespaces), without the ones of the
+        //directories declared as code (their packages and their addons are in the resources)
         const inputs: Set<string> = new Set(Object.keys(result.metafile.inputs).filter((input: string): boolean => !/^[a-z-]+:/.test(input)).map((input: string): string => {
             const absolute: string = path.resolve(input)
             return existsSync(absolute) ? realpathSync(absolute) : absolute
-        }))
+        }).filter((input: string): boolean => !codeDirectories?.isDeclared(input)))
         warnings.push(...result.warnings)
         return {code: result.outputFiles[0].text, inputs: inputs}
     }
-    const application = await bundle(entry, outfile)
+    const application = await bundle(entry, outfile, true)
     let code: string = application.code
     //The scripts of the workers, until the ones they start are bundled too
     const scripts: Map<string, string> = new Map()
@@ -291,7 +317,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
     const inputs: Set<string> = new Set(application.inputs)
     for (let pending: [string, string][] = [...files.scripts]; pending.length; pending = [...files.scripts].filter(([at]): boolean => !scripts.has(at))) {
         for (const [at, script] of pending) {
-            const bundled = await bundle(script, path.join(nativeDirectory, ...at.split('/')))
+            const bundled = await bundle(script, path.join(nativeDirectory, ...at.split('/')), false)
             scripts.set(at, bundled.code)
             for (const input of bundled.inputs) inputs.add(input)
         }
@@ -300,11 +326,11 @@ export async function bundleApplication(options: BundleOptions, provided: string
     const embedded: boolean = options.native === 'embedded'
     let native: NativeTree | undefined = await collector.collect(inputs)
     if (compile) {
-        //The packages loading their native files by paths the builder does not follow
-        const unfollowed: string[] = collector.unfollowedLoads(warnings)
+        //The packages loading their native files by paths the builder does not follow; in the directories declared as code,
+        //the requires the builder does not rewrite
+        const unfollowed: string[] = [...collector.unfollowedLoads(warnings.filter((warning: Message): boolean => !warning.location || !codeDirectories?.isDeclared(warning.location.file))), ...codeDirectories?.unfollowedLoads(warnings) ?? []]
         if (unfollowed.length) throw new Error(`The application cannot be compiled:\n  ${unfollowed.join('\n  ')}`)
     }
-    const resources = resourceFiles(project, manifest)
     //The scripts compiled into the executable (compile), by their paths in the tree
     const compiled: NativeFile[] = []
     if (scripts.size || files.files.size) {
@@ -347,6 +373,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
         const hashbang: string = /^#![^\n]*\n/.exec(code)?.[0] ?? ''
         code = `${hashbang}if (!require.lakutataScript()) {\n${code.slice(hashbang.length)}\n}\n`
     }
+    //After the require loading the native packages, which it wraps
+    if (codeDirectories) code = prepend(code, codeBanner())
     if (native) {
         //The require loading the native packages is the first code, after the hashbang
         code = prepend(code, nativeBanner({name: name, hash: native.hash, directory: path.basename(nativeDirectory), modules: native.modules, embedded: embedded, executable: executable, ...compile ? {compiled: compiled.map((script: NativeFile): string => script.path), packages: native.packages} : {}}))
@@ -380,6 +408,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
         resourcesDirectory: resources.files.length && !embedded ? resourcesDirectory : undefined,
         workers: [...new Set([...scripts.keys()].map((at: string): string => files.nameOf(files.scripts.get(at)!)))].sort(),
         scripts: compile ? compiled : undefined,
+        code: codeDirectories ? resources.code.map(({to}): string => to) : undefined,
         files: [...files.roots].filter((root: string): boolean => !files.scriptPaths().has(root)).map((root: string): string => files.nameOf(root)).sort(),
         warnings: [...new Set([...files.warnings, ...globs.warnings]), ...collector.unshippedAddons(inputs, files.files.values())]
     }

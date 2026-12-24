@@ -201,13 +201,13 @@ tsc 生成的代码（`(0, node_path_1.join)(__dirname, 'worker.js')`）也会�
 "lakutata": {"resources": [{"from": "../ui/dist", "to": "ui"}]}
 ```
 
-`from` 是项目中的文件或目录，`to` 是其在资源中的路径；资源放在 `dist/<name>.resources/` 中，随单文件包一起发布。应用通过 `lakutata` 的 `resourcesPath()` 定位资源（应用未以打包形式运行时返回 `undefined`，可以通过 `isPackaged()` 判断）。
+`from` 是项目中的文件或目录，`to` 是其在资源中的路径；资源放在 `dist/<name>.resources/` 中，随单文件包一起发布。应用通过 `lakutata` 的 `resourcesPath()` 定位资源（应用未以打包形式运行时返回 `undefined`，可以通过 `isPackaged()` 判断）。如果应用要运行某个目录中的代码（例如 Next.js 的 standalone 构建），请用 `"code": true` 声明该目录：由 Bun 编译的可执行文件中包含其中的脚本（见下文），其他打包形式则从副本加载该目录。
 
 ### `lakutata package exe`
 
 为当前平台制作应用的可执行文件，即 `dist/<name>`（Windows 上为 `dist/<name>.exe`），该文件无需安装 Node.js 即可运行。单文件包连同其 V8 代码缓存，嵌入运行工具的 Node.js 程序的副本中（Node.js 的单可执行文件应用），因此嵌入的 Node.js 即为运行工具的版本。在可执行文件中，`import.meta.url` 为可执行文件本身的 URL。
 
-使用 `--compile` 时，改由 Bun 将应用编译为机器码（`bun build --compile --aot`），包括应用、它依赖的包以及应用单独运行的脚本（worker、子进程）。优先使用项目中的 Bun（npm 上的 `bun` 包，`npm install --save-dev bun`），否则使用系统中的 Bun，要求 Bun 1.5.0 或更高版本。此时的运行时为 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API），可执行文件采用目录布局：`dist/<name>/` 中包含可执行文件、其原生插件（`native/`，其中不含 JavaScript）和资源。原生插件仍是 Node.js 的插件，不会为 Bun 重新构建。Bun 能够加载 Node-API 插件，但不一定能加载基于 Node.js V8 API 的插件，工具会对这些插件发出警告（以 better-sqlite3 为例，可执行文件能够构建，但加载该包时会失败；ORM 的数据库类型 `sqlite` 则使用运行时自带的 SQLite）。工具会找出包的加载器所加载的文件（`bindings`、`node-gyp-build`、`node-pre-gyp`，或者以常量写出的 `.node` 路径，单独写出或写在查找表中）；如果某个包以其他方式计算路径，构建会失败，此时请在 `package.json` 的 `lakutata.addons` 中声明它的插件（`{"<包名>": "<.node 文件相对于包目录的路径>"}`，也可以列出依次尝试的路径）。应用在运行时从磁盘加载或生成的代码（资源中的 JavaScript 文件、`new Function`、`eval`）照常运行，但不会预先编译。与 Node.js 的可执行文件一样，编译出的可执行文件不会加载所在目录的 `.env` 或 `bunfig.toml`（需要这些文件的应用请自行加载，或者使用 `LAKUTATA_ENV_FILE`），运行模式取决于每次运行的环境。Bun 原本会将 `process.env.NODE_ENV` 替换为构建时的模式，但单文件包在运行时才读取该变量。
+使用 `--compile` 时，改由 Bun 将应用编译为机器码（`bun build --compile --aot`），包括应用、它依赖的包以及应用单独运行的脚本（worker、子进程）。优先使用项目中的 Bun（npm 上的 `bun` 包，`npm install --save-dev bun`），否则使用系统中的 Bun，要求 Bun 1.5.0 或更高版本。此时的运行时为 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API），可执行文件采用目录布局：`dist/<name>/` 中包含可执行文件、其原生插件（`native/`，其中不含 JavaScript）和资源。原生插件仍是 Node.js 的插件，不会为 Bun 重新构建。Bun 能够加载 Node-API 插件，但不一定能加载基于 Node.js V8 API 的插件，工具会对这些插件发出警告（以 better-sqlite3 为例，可执行文件能够构建，但加载该包时会失败；ORM 的数据库类型 `sqlite` 则使用运行时自带的 SQLite）。工具会找出包的加载器所加载的文件（`bindings`、`node-gyp-build`、`node-pre-gyp`，或者以常量写出的 `.node` 路径，单独写出或写在查找表中）；如果某个包以其他方式计算路径，构建会失败，此时请在 `package.json` 的 `lakutata.addons` 中声明它的插件（`{"<包名>": "<.node 文件相对于包目录的路径>"}`，也可以列出依次尝试的路径）。用 `"code": true` 声明的资源目录中的脚本也一并编译：该目录中的模块按 Node.js 的规则，在资源中的副本上解析请求，再从可执行文件中加载脚本。应用在运行时从磁盘加载或生成的其他代码（资源中的 JavaScript 文件、`new Function`、`eval`）照常运行，但不会预先编译。与 Node.js 的可执行文件一样，编译出的可执行文件不会加载所在目录的 `.env` 或 `bunfig.toml`（需要这些文件的应用请自行加载，或者使用 `LAKUTATA_ENV_FILE`），运行模式取决于每次运行的环境。Bun 原本会将 `process.env.NODE_ENV` 替换为构建时的模式，但单文件包在运行时才读取该变量。
 
 其他平台的可执行文件需要在相应平台上制作，因为应用的原生插件需要在该平台上构建，可执行文件也能在该平台上测试。CI 可以提供这些机器（由 Linux、macOS 和 Windows runner 组成的矩阵）；Linux 的各种架构也可以在对应架构的容器中构建（`docker run --platform linux/arm64`，模板的交叉构建即采用这种方式）。
 

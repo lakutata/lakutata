@@ -52,6 +52,8 @@ export class PackController extends Controller {
         step(result.compiled ? `Compiled into machine code by ${result.runtime}` : `${result.runtime} embedded`)
         if (result.native.length) step(result.directory ? `Native addons next to the executable: ${result.native.join(', ')}` : `Native addons embedded, extracted at the first run: ${result.native.join(', ')}`)
         if (result.resources.length) step(result.directory ? `Resources next to the executable: ${result.resources.join(', ')}` : `Resources embedded, extracted at the first run: ${result.resources.join(', ')}`)
+        //A builder older than the tool gives none
+        if (result.code?.length) step(`Scripts of the resources compiled into the executable: ${result.code.join(', ')}`)
         if (result.workers.length) step(result.compiled ? `Scripts run on their own compiled into the executable: ${result.workers.join(', ')}` : result.directory ? `Scripts run on their own next to the executable: ${result.workers.join(', ')}` : `Scripts run on their own embedded, extracted at the first run: ${result.workers.join(', ')}`)
         if (result.files.length) step(result.directory ? `Files read by their paths next to the executable: ${result.files.join(', ')}` : `Files read by their paths embedded, extracted at the first run: ${result.files.join(', ')}`)
         for (const warning of result.warnings) warn(warning)

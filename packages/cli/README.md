@@ -341,7 +341,9 @@ declared in `lakutata.resources` in its `package.json`, as a list of `{from, to}
 
 `from` is a file or directory in the project, and `to` its path among the resources, in `dist/<name>.resources/`, which
 is distributed with the bundle. The application finds them through `resourcesPath()` from `lakutata` (`undefined` when
-it does not run packed, which `isPackaged()` indicates).
+it does not run packed, which `isPackaged()` indicates). A directory whose code the application runs (the standalone
+build of Next.js) is declared with `"code": true`: an executable compiled by Bun holds its scripts (below), and the other
+forms load it from its copy.
 
 ### `lakutata package exe`
 
@@ -361,7 +363,9 @@ package; the ORM's database type `sqlite` uses the SQLite built into the runtime
 package's loader loads (`bindings`, `node-gyp-build`, `node-pre-gyp`, or a `.node` path written as a constant, alone or
 in a lookup table); a package that computes the path in another way fails the build, and its addon is declared in
 `lakutata.addons` of the `package.json` (`{"<package>": "<the path of its .node file from the package's directory>"}`,
-or the paths to try). Code the application loads from disk or generates at run time (a JavaScript file among its
+or the paths to try). The scripts of a resource directory declared with `"code": true` are compiled too: the modules of
+the directory resolve their requests against its copy among the resources, as Node.js does, and load the scripts from
+the executable. Other code the application loads from disk or generates at run time (a JavaScript file among its
 resources, `new Function`, `eval`) still runs, but is not compiled ahead of time. Like Node.js executables, compiled executables do not load the `.env` or
 `bunfig.toml` of the directory they run in (an application that needs one loads it itself, or uses
 `LAKUTATA_ENV_FILE`), and the mode is that of the run: Bun would replace `process.env.NODE_ENV` with its build's mode,

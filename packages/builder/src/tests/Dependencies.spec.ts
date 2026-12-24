@@ -1,7 +1,7 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync, execSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {buildExecutable, bundleProject} from '../index.js'
@@ -213,6 +213,130 @@ console.log([require('dep-a'), new Thing().tagged].join(' '))
         const byPath: string = path.join(work, 'computed-path')
         writeProject(byPath, tree('require(path.join(__dirname, \'lib\', name))'))
         await assert.rejects(bundleProject(options(byPath)), /wrapper: index\.js:2 loads a module by a path known at run time only \(require\(path\.join\(__dirname, 'lib', name\)\)\)/)
+        //The same, with a directory of the resources declared as code: its modules are its own
+        const declared = (loader: string): Record<string, string> => {
+            const files: Record<string, string> = tree(loader)
+            return {...files, 'package.json': JSON.stringify({...JSON.parse(files['package.json']), lakutata: {resources: [{from: 'server', to: 'server', code: true}]}}), 'server/index.js': 'exports.load = (name) => require(name)\n'}
+        }
+        const byNameDeclared: string = path.join(work, 'computed-name-declared')
+        writeProject(byNameDeclared, declared('[require(name), __dirname][0]'))
+        await bundleProject(options(byNameDeclared))
+        const byPathDeclared: string = path.join(work, 'computed-path-declared')
+        writeProject(byPathDeclared, declared('require(path.join(__dirname, \'lib\', name))'))
+        await assert.rejects(bundleProject(options(byPathDeclared)), /wrapper: index\.js:2 loads a module by a path known at run time only \(require\(path\.join\(__dirname, 'lib', name\)\)\)/)
+    })
+
+    it('compiles the scripts of a directory of the resources declared as code into the executable, resolved on its copy as node resolves them', async (): Promise<void> => {
+        const project: string = path.join(work, 'declared')
+        //The server of a framework built into a directory, entered by the application with createRequire and by an absolute
+        //path (in a module imported by the entry), which loads its modules by paths known at run time only
+        const index: string = `const fs = require('fs')
+const path = require('path')
+const vm = require('vm')
+const {pathToFileURL} = require('url')
+//Data: read and evaluated, not required
+const manifest = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'manifest.js'), 'utf8'))
+const load = (name) => require(path.join(__dirname, 'chunks', name + '.js'))
+const byName = (name) => require('framework/chunks/' + name)
+const code = (run) => {
+    try {
+        run()
+    } catch (error) {
+        return error.code
+    }
+}
+exports.addon = () => require('fake-addon')
+exports.run = async () => {
+    const runtimeRequire = typeof require === 'function' ? require : null
+    return {
+        manifest: manifest.page,
+        chunk: load('a').value,
+        pattern: byName('b').value,
+        internal: require('#inter' + 'nal').value,
+        resolved: path.relative(__dirname, require.resolve('./chunks/a')).split(path.sep).join('/'),
+        paths: path.relative(__dirname, require.resolve('./chunks/b', {paths: [__dirname]})).split(path.sep).join('/'),
+        dirname: __dirname.split(path.sep).slice(-4).join('/'),
+        json: require(path.join(__dirname, '..', 'data')).answer,
+        esm: (await import(pathToFileURL(path.join(__dirname, 'esm.mjs')).href)).where,
+        commonjs: typeof (await import(pathToFileURL(path.join(__dirname, 'chunks', 'a.js')).href)).default,
+        optional: code(() => require('optional-' + 'thing')),
+        outside: code(() => require('outside')),
+        absent: code(() => require(path.join(__dirname, 'absent.js'))),
+        self: require('framework/package.json').name,
+        value: runtimeRequire(path.join(__dirname, 'chunks', 'a.js')).value
+    }
+}
+`
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'declared', version: '1.0.0', type: 'module', main: 'build/index.js', lakutata: {resources: [{from: 'server', to: 'srv', code: true}]}}),
+            'build/early.js': `import {createRequire} from 'node:module'
+import path from 'node:path'
+const require = createRequire(import.meta.url)
+const resources = globalThis[Symbol.for('lakutata.packaged')]?.resources()
+export const early = resources ? require(path.join(resources, 'srv', 'early.js')).name : 'not packed'
+`,
+            'build/index.js': `import {early} from './early.js'
+import {createRequire} from 'node:module'
+import path from 'node:path'
+const framework = createRequire(path.join(globalThis[Symbol.for('lakutata.packaged')].resources(), 'srv', 'package.json'))('framework')
+framework.run().then((results) => console.log(JSON.stringify({early: early, ...results})))
+`,
+            //A package of the project the directory is in, not in the directory
+            'node_modules/outside/package.json': JSON.stringify({name: 'outside', version: '1.0.0', main: 'index.js'}),
+            'node_modules/outside/index.js': 'module.exports = \'outside\'\n',
+            'server/package.json': JSON.stringify({name: 'srv', private: true}),
+            'server/early.js': 'exports.name = \'early\'\n',
+            'server/node_modules/framework/package.json': JSON.stringify({
+                name: 'framework',
+                version: '1.0.0',
+                exports: {'.': {import: './lib/index.mjs', require: './lib/index.js'}, './chunks/*': './lib/chunks/*.js', './package.json': './package.json'},
+                imports: {'#internal': {node: './lib/internal.js', default: './lib/browser.js'}}
+            }),
+            'server/node_modules/framework/manifest.js': '({page: \'manifest page\'})\n',
+            'server/node_modules/framework/data.json': JSON.stringify({answer: 42}),
+            'server/node_modules/framework/lib/index.js': index,
+            'server/node_modules/framework/lib/index.mjs': 'export const run = () => \'the import condition\'\n',
+            'server/node_modules/framework/lib/internal.js': 'exports.value = \'internal node\'\n',
+            'server/node_modules/framework/lib/browser.js': 'exports.value = \'internal browser\'\n',
+            'server/node_modules/framework/lib/chunks/a.js': 'exports.value = \'a\'\n',
+            'server/node_modules/framework/lib/chunks/b.js': 'exports.value = \'b\'\n',
+            'server/node_modules/framework/lib/esm.mjs': 'export const where = import.meta.url.split(\'/\').slice(-5, -1).join(\'/\')\n',
+            //A package of addons of the directory: its addon is loaded from the copy, not put into the native tree
+            'server/node_modules/fake-addon/package.json': JSON.stringify({name: 'fake-addon', version: '1.0.0', main: 'index.js'}),
+            'server/node_modules/fake-addon/index.js': 'module.exports = require(\'./build/Release/fake.node\')\n',
+            'server/node_modules/fake-addon/build/Release/fake.node': 'not loaded'
+        })
+        const expected: string = JSON.stringify({
+            early: 'early', manifest: 'manifest page', chunk: 'a', pattern: 'b', internal: 'internal node', resolved: 'chunks/a.js', paths: 'chunks/b.js', dirname: 'srv/node_modules/framework/lib',
+            json: 42, esm: 'srv/node_modules/framework/lib', commonjs: 'object', optional: 'MODULE_NOT_FOUND', outside: 'MODULE_NOT_FOUND', absent: 'MODULE_NOT_FOUND', self: 'framework', value: 'a'
+        })
+        //Bundled for node, out of the project: the directory is loaded from its copy by node itself
+        const bundled = await bundleProject({project: project, outfile: path.join(work, 'declared-node', 'main.cjs')})
+        assert.strictEqual(bundled.code, undefined)
+        assert.strictEqual(execFileSync(process.execPath, [bundled.outfile], {cwd: tmpdir(), timeout: 60000}).toString().trim(), expected)
+        if (!hasBun()) return
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        assert.deepStrictEqual(compiled.code, ['srv'])
+        assert.deepStrictEqual(compiled.native, [])
+        //Moved elsewhere, the scripts of the copy replaced (its data kept): they are not loaded from the disk
+        const moved: string = path.join(work, 'declared-moved')
+        renameSync(compiled.directory!, moved)
+        const copy: string = path.join(moved, 'resources', 'srv')
+        const scripts: string[] = readdirSync(copy, {recursive: true}).map(String).filter((file: string): boolean => /\.(c|m)?js$/.test(file) && path.basename(file) !== 'manifest.js')
+        assert.strictEqual(scripts.length, 9, scripts.join(', '))
+        for (const script of scripts) writeFileSync(path.join(copy, script), `throw new Error('loaded from the disk: ${script.split(path.sep).join('/')}')\n`)
+        assert.ok(!existsSync(path.join(moved, 'native', 'node_modules', 'fake-addon')))
+        assert.strictEqual(execFileSync(path.join(moved, path.basename(compiled.file)), [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), expected)
+    })
+
+    it('refuses to compile the requires of a module of a directory declared as code declaring a require of its own', async (): Promise<void> => {
+        const project: string = path.join(work, 'declared-require')
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'declared-require', version: '1.0.0', main: 'build/index.js', lakutata: {resources: [{from: 'server', to: 'server', code: true}]}}),
+            'build/index.js': 'console.log(\'started\')\n',
+            'server/index.js': 'const wrap = (require) => require\nexports.load = (name) => [wrap(null), require(name)]\n'
+        })
+        await assert.rejects(bundleProject({project: project, compile: true, executable: true}), /server[\\/]index\.js:2: loads a module by a path known at run time only in a module declaring a require of its own/)
     })
 
     it('fails on the packages not installed which are not optional', async (): Promise<void> => {

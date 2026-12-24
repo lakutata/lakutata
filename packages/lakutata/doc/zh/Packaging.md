@@ -124,7 +124,7 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
 | `--entry`、`--no-minify` | 与单文件包相同 |
 
 - **解压**：单文件布局的可执行文件在首次运行时，将嵌入的内容解压到缓存目录中一个以内容命名的子目录，因此每个版本只解压一次。缓存目录在 macOS 上为 `~/Library/Caches/<name>`，在 Windows 上为 `%LOCALAPPDATA%\<name>\Cache`，在 Linux 上为 `$XDG_CACHE_HOME/<name>` 或 `~/.cache/<name>`，也可以通过 `LAKUTATA_NATIVE_DIR` 指定。缓存目录不可写时，可执行文件改用临时目录中的 `<name>`（指定了 `LAKUTATA_NATIVE_DIR` 时则不会改用）。
-- **由 Bun 编译**：应用、它依赖的包以及应用单独运行的脚本（worker、子进程）的 JavaScript 都编译进可执行文件，`native/` 中不含 JavaScript。应用在运行时从磁盘加载或生成的代码照常运行，但不会预先编译，包括资源中的 JavaScript 文件（例如 `web-next` 模板中 Next.js 的 standalone 构建）、`new Function` 和 `eval`。内置对象的部分方法是只读的：替换这些方法（`Array.prototype.includes`、`Promise.prototype.then`、`Object.keys`）会抛出 `TypeError`；添加属性，以及替换 `globalThis.fetch` 这样的全局对象，则不受影响（见 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)）。
+- **由 Bun 编译**：应用、它依赖的包以及应用单独运行的脚本（worker、子进程）的 JavaScript 都编译进可执行文件，`native/` 中不含 JavaScript。声明为代码的资源目录（见第 6 节）中的脚本也一并编译。应用在运行时生成的代码（`new Function`、`eval`）以及从磁盘加载的其他 JavaScript 照常运行，但不会预先编译。内置对象的部分方法是只读的：替换这些方法（`Array.prototype.includes`、`Promise.prototype.then`、`Object.keys`）会抛出 `TypeError`；添加属性，以及替换 `globalThis.fetch` 这样的全局对象，则不受影响（见 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)）。
 - **原生插件**：Bun 可以加载基于 Node-API 的插件，但不一定能够加载基于 Node.js V8 API 的插件。工具会对这类插件发出警告，可执行文件在加载这类包（例如 better-sqlite3）时会失败。使用 SQLite 时，请改用数据库类型 `sqlite`（见[数据库驱动](DatabaseDrivers.md)）。在 Alpine（musl）上，Node.js 的可执行文件无法加载原生插件，因此请由 Bun 编译可执行文件（`--compile`）；这样的可执行文件需要系统中的 `libstdc++`（`apk add libstdc++`）。
 - **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数，两种布局均是如此；`require.main` 即为该脚本，与 Node.js 中的行为一致。
 - **不读取 `.env`**：可执行文件不会加载运行时所在目录中的 `.env`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。由 Bun 编译的可执行文件也不会加载该目录中的 `bunfig.toml`。
@@ -141,6 +141,18 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
   }
 }
 ```
+
+如果应用要运行某个目录中的代码，例如构建到一个目录中的框架服务端（`web-next` 模板中 Next.js 的 standalone 构建），请用 `"code": true` 声明该目录：
+
+```json
+{
+  "lakutata": {
+    "resources": [{"from": "../ui/.next/standalone", "to": "ui", "code": true}]
+  }
+}
+```
+
+在由 Bun 编译的可执行文件中（`--compile`），该目录中的脚本（`.js`、`.cjs` 和 `.mjs` 文件）与应用一起编译进可执行文件。该目录仍会复制到资源中，因为其中的模块要按路径读取自己的文件（manifest、JSON 文件、原生插件）。每个模块的 `__dirname`、`__filename` 和 `import.meta.url` 指向它在这份副本中的文件，模块发出的请求按 Node.js 的规则在副本上解析，解析到的脚本则从可执行文件中加载。应用可以用 `createRequire()` 传入副本中的路径进入该目录，也可以对指向副本的绝对路径使用 `require()` 或 `import()`。目录中没有的包不会从项目中获取：加载这样的包会抛出 `MODULE_NOT_FOUND`，与从副本加载时相同。其他打包形式与未声明时一样，从副本加载该目录。
 
 `isPackaged()` 和 `resourcesPath()`（来自 `lakutata`）反映应用的运行方式：
 

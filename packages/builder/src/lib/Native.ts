@@ -101,7 +101,10 @@ function sharesFramework(manifest: Record<string, any>): boolean {
 const ADDON: RegExp = /\.node$/
 const LIBRARY: RegExp = /\.(node|dylib|dll|so)$|\.so\.\d+(\.\d+)*$/
 
-const RESOLVING: string = 'lakutataNativeResolving'
+/**
+ * The flag of the resolutions made by the plugins themselves (build.resolve), which the plugin of the native packages leaves
+ */
+export const NATIVE_RESOLVING: string = 'lakutataNativeResolving'
 
 /**
  * The modules of Bun (bun:sqlite, bun:ffi): provided by its runtime
@@ -508,7 +511,7 @@ export class NativeCollector {
      * @param args
      */
     protected async resolve(build: PluginBuild, args: { path: string, kind: any, resolveDir: string, importer: string }): Promise<string | undefined> {
-        const result = await build.resolve(args.path, {kind: args.kind, resolveDir: args.resolveDir, importer: args.importer, pluginData: {[RESOLVING]: true}})
+        const result = await build.resolve(args.path, {kind: args.kind, resolveDir: args.resolveDir, importer: args.importer, pluginData: {[NATIVE_RESOLVING]: true}})
         return result.errors.length || result.external || !result.path ? undefined : realpathSync(result.path)
     }
 
@@ -535,7 +538,7 @@ export class NativeCollector {
             name: 'lakutata-native',
             setup: (build: PluginBuild): void => {
                 build.onResolve({filter: /.*/}, async (args) => {
-                    if (args.pluginData?.[RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
+                    if (args.pluginData?.[NATIVE_RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
                     //The modules of Bun (bun:sqlite): it provides them, node throws when they are loaded
                     if (BUN_MODULE.test(args.path)) return {path: args.path, external: true}
                     const file: string | undefined = await this.resolve(build, args)
@@ -655,7 +658,7 @@ export class NativeCollector {
                     name: 'lakutata-native-trace',
                     setup: (trace: PluginBuild): void => {
                         trace.onResolve({filter: /.*/}, async (args) => {
-                            if (args.pluginData?.[RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
+                            if (args.pluginData?.[NATIVE_RESOLVING] || isBuiltin(args.path) || args.kind === 'entry-point') return undefined
                             if (BUN_MODULE.test(args.path)) return {path: args.path, external: true}
                             const file: string | undefined = await this.resolve(trace, args)
                             //The requires which cannot be followed (computed paths) are left to the run time

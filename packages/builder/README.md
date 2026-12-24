@@ -31,7 +31,8 @@ paths built from a module's location and rewrites them; whatever it cannot ship 
 The globs the application passes to the framework as strings (the container's `objects`, a database's `entities`,
 `migrations` and `subscribers`) are expanded, and the modules they match are bundled with it. At
 run time, `resourcesPath()` from `lakutata` locates the application's resources, declared by `lakutata.resources` in its
-`package.json`. Installers are configured by `lakutata.installer` in the same file. See `lakutata package bundle`,
+`package.json`; Bun compiles the scripts of a resource directory declared with `"code": true` together with the
+application. Installers are configured by `lakutata.installer` in the same file. See `lakutata package bundle`,
 `lakutata package exe` and `lakutata package installer` in the `@lakutata/cli` documentation.
 
 NW.js applications run in the NW.js version specified by their `lakutata.nwjs`. `nwjsReleases()` lists NW.js releases,

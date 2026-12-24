@@ -168,10 +168,10 @@ container of each architecture (`docker run --platform linux/arm64`); the `cli` 
   directory specified by `LAKUTATA_NATIVE_DIR`. When the cache directory is not writable, it uses `<name>` in the
   temporary directory (unless `LAKUTATA_NATIVE_DIR` is set).
 - **Compiled by Bun**: the JavaScript of the application, of its dependencies and of the scripts it runs separately
-  (workers, child processes) is compiled into the executable, and `native/` holds none. Code the application loads from
-  disk or generates at run time still runs, but is not compiled ahead of time: a JavaScript file among its resources
-  (the standalone build of Next.js in the `web-next` template), `new Function`, `eval`. Some
-  methods of the built-in objects are read-only: replacing one of them (`Array.prototype.includes`,
+  (workers, child processes) is compiled into the executable, and `native/` holds none. The scripts of a resource
+  directory declared as code (section 6) are compiled too. Code the application generates at run time (`new Function`,
+  `eval`), and other JavaScript it loads from disk, still runs, but is not compiled ahead of time. Some methods of the
+  built-in objects are read-only: replacing one of them (`Array.prototype.includes`,
   `Promise.prototype.then`, `Object.keys`) throws a `TypeError`. Adding a property works, and so does replacing a global
   such as `globalThis.fetch` ([Bun's compatibility notes](https://bun.com/docs/compiler/compatibility)).
 - **Native addons**: Bun loads Node-API addons, but may not load those built on the Node.js V8 API: the tool warns
@@ -200,6 +200,26 @@ project (it may be outside the package, such as `../ui/dist`), and `to` is its p
   }
 }
 ```
+
+A directory whose code the application runs, such as the server of a framework built into a directory (the standalone
+build of Next.js in the `web-next` template), is declared with `"code": true`:
+
+```json
+{
+  "lakutata": {
+    "resources": [{"from": "../ui/.next/standalone", "to": "ui", "code": true}]
+  }
+}
+```
+
+In an executable compiled by Bun (`--compile`), the scripts of the directory (its `.js`, `.cjs` and `.mjs` files) are
+compiled into the executable together with the application. The directory is still copied to the resources, because its
+modules read their own files by path (manifests, JSON files, native addons). In each module, `__dirname`, `__filename`
+and `import.meta.url` refer to its file in that copy, and requests are resolved against the copy as Node.js resolves
+them; a script they resolve to is loaded from the executable. The application enters the directory through
+`createRequire()` with a path in the copy, or through `require()` or `import()` with an absolute path into it. A package
+that is not in the directory is not taken from the project: loading it throws `MODULE_NOT_FOUND`, as it would from the
+copy. The other forms of packaging load the directory from the copy, as without the declaration.
 
 `isPackaged()` and `resourcesPath()` (from `lakutata`) tell the application how it runs:
 

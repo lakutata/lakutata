@@ -56,6 +56,11 @@ export type ExecutableResult = {
      */
     resources: string[]
     /**
+     * The resources declared as code whose scripts are compiled into the executable (compile; "code": true of
+     * lakutata.resources)
+     */
+    code: string[]
+    /**
      * The directory of the executable, its native tree and its resources (the layout directory)
      */
     directory?: string
@@ -325,6 +330,7 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
             workers: bundle.workers,
             files: bundle.files,
             resources: bundle.resources,
+            code: bundle.code ?? [],
             directory: directory ? target : undefined,
             runtime: runtime,
             compiled: compile,
