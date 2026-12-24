@@ -164,7 +164,6 @@ lakutata create --name my-service --template service --with i18n --yes
 | `--entry <file>` | 编译后的入口，默认为 `package.json` 的 `main`，没有时为 `build/App.js` |
 | `--outfile <file>` | 单文件包的路径，默认 `dist/<name>.cjs` |
 | `--no-minify` | 不压缩单文件包 |
-| `--external <modules...>` | 不打包进单文件包的模块，运行时从单文件包旁边的 `node_modules` 加载 |
 
 单文件包是 CommonJS 模块，因为 Node.js 的可执行文件要运行这些模块。应用的 ES 模块会被转换，因此无法使用顶层 `await`，请在异步函数中使用 await。
 
@@ -194,6 +193,8 @@ lakutata create --name my-service --template service --with i18n --yes
 
 tsc 生成的代码（`(0, node_path_1.join)(__dirname, 'worker.js')`）也会被跟踪。如果应用还直接导入了此类脚本，工具会发出警告，因为该脚本会被打包两次，每次都带有一份独立的模块副本（各自的状态和类）。Node.js worker（`worker_threads`）的脚本无法跟踪时，工具只对应用的模块发出警告（包中的 worker 按使用者给出的路径启动）。无法跟踪的情况有两种：路径只在运行时才能确定（`new Worker(file)`；保存上述某种路径的变量或类属性可以跟踪），或者路径相对于进程的当前目录（`new Worker('./worker.js')`，node 从当前目录而非模块所在位置解析该路径）。请从模块所在的目录构造这些脚本的路径，或者将脚本作为资源发布。运行源码的 worker（`eval: true`）无需处理。警告只指出应用中的模块，并给出文件和行号。
 
+应用以字符串形式传给框架的 glob（容器的 `objects`，数据库的 `entities`、`migrations` 和 `subscribers`）会被展开：匹配到的模块与应用一起打包，框架从打包结果而不是磁盘中读取它们。工具处理写在应用模块中的 glob，路径可以相对于应用目录（`'./build/entities/*.js'`、`'@runtime/build/migrations/*.js'`），也可以相对于模块所在的目录（`path.join(__dirname, 'entities/*.js')`）。匹配不到文件的 glob 打包为空列表；用应用的别名写的 glob（`'@app/entities/*.js'`）在运行时才能确定其值，工具会对此发出警告。打包后的应用读取未随应用打包的 glob 时会抛出错误。
+
 应用的资源，即应用在运行时读取的文件（Web 应用构建好的页面、模板、数据），在应用 `package.json` 的 `lakutata.resources` 中声明，形式为 `{from, to}` 对象的列表（类似 electron-builder 的 `extraResources`，但不支持其字符串、glob 和过滤器写法）：
 
 ```json
@@ -206,20 +207,20 @@ tsc 生成的代码（`(0, node_path_1.join)(__dirname, 'worker.js')`）也会�
 
 为当前平台制作应用的可执行文件，即 `dist/<name>`（Windows 上为 `dist/<name>.exe`），该文件无需安装 Node.js 即可运行。单文件包连同其 V8 代码缓存，嵌入运行工具的 Node.js 程序的副本中（Node.js 的单可执行文件应用），因此嵌入的 Node.js 即为运行工具的版本。在可执行文件中，`import.meta.url` 为可执行文件本身的 URL。
 
-使用 `--runtime bun` 时，改由 Bun 编译单文件包（`bun build --compile --bytecode`，代码编译为字节码，启动时无需解析），优先使用项目中的 Bun（npm 上的 `bun` 包，`npm install --save-dev bun`），否则使用系统中的 Bun。这样的可执行文件更小，启动更快，占用的内存也更少；运行时也随之变为 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API）。原生插件仍是 Node.js 的插件，不会为 Bun 重新构建。Bun 能够加载 Node-API 插件，但不一定能加载基于 Node.js V8 API 的插件，工具会对这些插件发出警告（以 better-sqlite3 为例，可执行文件能够构建，但加载该包时会失败）。与 Node.js 的可执行文件一样，Bun 的可执行文件不会加载所在目录的 `.env` 或 `bunfig.toml`（需要这些文件的应用请自行加载，或者使用 `LAKUTATA_ENV_FILE`），运行模式取决于每次运行的环境。Bun 原本会将 `process.env.NODE_ENV` 替换为构建时的模式，但单文件包在运行时才读取该变量。
+使用 `--compile` 时，改由 Bun 将应用编译为机器码（`bun build --compile --aot`），包括应用、它依赖的包以及应用单独运行的脚本（worker、子进程）。优先使用项目中的 Bun（npm 上的 `bun` 包，`npm install --save-dev bun`），否则使用系统中的 Bun，要求 Bun 1.5.0 或更高版本。此时的运行时为 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API），可执行文件采用目录布局：`dist/<name>/` 中包含可执行文件、其原生插件（`native/`，其中不含 JavaScript）和资源。原生插件仍是 Node.js 的插件，不会为 Bun 重新构建。Bun 能够加载 Node-API 插件，但不一定能加载基于 Node.js V8 API 的插件，工具会对这些插件发出警告（以 better-sqlite3 为例，可执行文件能够构建，但加载该包时会失败；ORM 的数据库类型 `sqlite` 则使用运行时自带的 SQLite）。工具会找出包的加载器所加载的文件（`bindings`、`node-gyp-build`、`node-pre-gyp`，或者以常量写出的 `.node` 路径，单独写出或写在查找表中）；如果某个包以其他方式计算路径，构建会失败，此时请在 `package.json` 的 `lakutata.addons` 中声明它的插件（`{"<包名>": "<.node 文件相对于包目录的路径>"}`，也可以列出依次尝试的路径）。应用在运行时从磁盘加载或生成的代码（资源中的 JavaScript 文件、`new Function`、`eval`）照常运行，但不会预先编译。与 Node.js 的可执行文件一样，编译出的可执行文件不会加载所在目录的 `.env` 或 `bunfig.toml`（需要这些文件的应用请自行加载，或者使用 `LAKUTATA_ENV_FILE`），运行模式取决于每次运行的环境。Bun 原本会将 `process.env.NODE_ENV` 替换为构建时的模式，但单文件包在运行时才读取该变量。
 
 其他平台的可执行文件需要在相应平台上制作，因为应用的原生插件需要在该平台上构建，可执行文件也能在该平台上测试。CI 可以提供这些机器（由 Linux、macOS 和 Windows runner 组成的矩阵）；Linux 的各种架构也可以在对应架构的容器中构建（`docker run --platform linux/arm64`，模板的交叉构建即采用这种方式）。
 
 | 选项 | |
 |---|---|
 | `--outdir <directory>` | 可执行文件的输出目录，默认 `dist` |
-| `--runtime <node\|bun>` | 嵌入的运行时：`node`（默认）或 `bun` |
-| `--layout <file\|directory>` | 单个文件（默认），或者一个目录，即 `dist/<name>/` 中包含可执行文件、其原生插件（`native/`）和资源（`resources/`），直接从该目录加载，无需解压（用于安装包和镜像） |
-| `--entry`、`--no-minify`、`--external` | 与 `lakutata package bundle` 相同，外部模块从可执行文件旁边的 `node_modules` 加载 |
+| `--compile` | 由 Bun 将应用编译为机器码，而不是嵌入 Node.js |
+| `--layout <file\|directory>` | 单个文件（默认），或者一个目录，即 `dist/<name>/` 中包含可执行文件、其原生插件（`native/`）和资源（`resources/`），直接从该目录加载，无需解压（用于安装包和镜像）；使用 `--compile` 时总是目录 |
+| `--entry`、`--no-minify` | 与 `lakutata package bundle` 相同 |
 
 使用 `--layout file` 时，原生插件、按路径读取的文件和资源都嵌入可执行文件中。首次运行时，可执行文件将这些内容解压到缓存目录下的 `native/<hash>` 中，该目录以内容命名。缓存目录在 macOS 上为 `~/Library/Caches/<name>`，在 Windows 上为 `%LOCALAPPDATA%\<name>\Cache`，在 Linux 上为 `$XDG_CACHE_HOME/<name>`，否则为 `~/.cache/<name>`，也可以通过 `LAKUTATA_NATIVE_DIR` 指定目录。缓存目录不可写时，可执行文件改用临时目录中的 `<name>`（指定了 `LAKUTATA_NATIVE_DIR` 时则不会改用）。之后的运行都从该目录加载，不同版本的程序不会共用该目录。插件需要其构建时所针对的系统库（Linux 预编译插件所需的 glibc 版本）。
 
-可执行文件的子进程运行的是可执行文件本身（`process.execPath`）。在两种布局下，如果启动可执行文件是为了运行其中的某个脚本（`fork(path.join(__dirname, 'child.js'))`、`spawn(process.execPath, [script])`），可执行文件会带着参数运行该脚本，而不是运行应用。以 Node.js 制作时，`require.main` 即为该脚本，与 node 相同；以 Bun 制作时则不然。
+可执行文件的子进程运行的是可执行文件本身（`process.execPath`）。在两种布局下，如果启动可执行文件是为了运行其中的某个脚本（`fork(path.join(__dirname, 'child.js'))`、`spawn(process.execPath, [script])`），可执行文件会带着参数运行该脚本，而不是运行应用；`require.main` 即为该脚本，与 node 相同。
 
 macOS 的可执行文件使用临时签名（ad hoc）。用 Node.js 制作的 Windows 可执行文件没有有效的签名（`node.exe` 的签名已不再匹配，设置图标时该签名还会被移除），因此发布前请对其签名。
 
@@ -243,7 +244,8 @@ macOS 的可执行文件使用临时签名（ad hoc）。用 Node.js 制作的 W
 | `productName` | 显示给用户的名称（在安装程序中，以及 Windows 的程序列表中），默认取 `package.json` 的 `productName`，没有时取名称 |
 | `description`、`maintainer`、`homepage`、`license` | 默认取自 `package.json`（维护者为其作者） |
 | `vendor` | 供应商，默认无（在 Windows 上，发布者为供应商，未设置时为维护者） |
-| `runtime` | 可执行文件的运行时：`node`（默认）或 `bun`；Electron 应用使用 `electron`，NW.js 应用使用 `nwjs`（见下文） |
+| `runtime` | 可执行文件的运行时：`node`（默认）；Electron 应用使用 `electron`，NW.js 应用使用 `nwjs`（见下文） |
+| `compile` | 为 `true` 时由 Bun 将可执行文件编译为机器码（`lakutata package exe --compile`），默认 `false`；不能与 `electron`、`nwjs` 同时使用 |
 | `addToPath` | 将程序加入 PATH（`/usr/bin/<program>`，macOS 上为 `/usr/local/bin/<program>`；Windows 上为机器的 PATH），默认 `true`（NW.js 应用默认 `false`） |
 | `service` | `true` 或服务的选项（见下文），默认无 |
 | `linux.targets` | glibc 系统上可以是 `deb`、`rpm`、`archlinux`、`tar.gz`（默认 `deb`、`rpm`、`tar.gz`）；Alpine（musl）上为 `apk`、`tar.gz` |
@@ -254,11 +256,11 @@ macOS 的可执行文件使用临时签名（ad hoc）。用 Node.js 制作的 W
 
 开始构建之前会先检查配置，本次不制作的安装包的选项也会检查。
 
-Linux 软件包由 nFPM 制作，输出到 `dist/installer`（`--outdir`）。nFPM 只下载一次，保存在 Lakutata 的缓存中，提供 x64 和 arm64 两种架构；`LAKUTATA_NFPM` 可以指定另一份副本，其他架构也需通过该变量指定。软件包将应用安装在 `/opt/<name>`，并将 C++ 运行库作为依赖。可执行文件链接的是制作该文件的系统的 C 库，因此面向 glibc 系统的软件包需要在 glibc 系统上制作，`apk` 软件包需要在 Alpine 上制作；应用有原生插件时需要使用 Bun 制作（`"runtime": "bun"`），因为 Node.js 的可执行文件在 musl 上无法加载原生插件。
+Linux 软件包由 nFPM 制作，输出到 `dist/installer`（`--outdir`）。nFPM 只下载一次，保存在 Lakutata 的缓存中，提供 x64 和 arm64 两种架构；`LAKUTATA_NFPM` 可以指定另一份副本，其他架构也需通过该变量指定。软件包将应用安装在 `/opt/<name>`，并将 C++ 运行库作为依赖。可执行文件链接的是制作该文件的系统的 C 库，因此面向 glibc 系统的软件包需要在 glibc 系统上制作，`apk` 软件包需要在 Alpine 上制作；应用有原生插件时需要由 Bun 编译（`"compile": true`），因为 Node.js 的可执行文件在 musl 上无法加载原生插件。
 
 macOS 的安装包使用 macOS 自带的工具（`pkgbuild`、`productbuild`）制作。`pkg` 软件包将应用安装在 `/usr/local/lib/<name>`，将程序放在 `/usr/local/bin`，只能安装在与程序架构相同的 Mac 上。macOS 没有卸载软件包的功能，因此由 `sudo /usr/local/lib/<name>/uninstall` 删除应用（保留应用的数据、环境变量文件、用户和日志）。`pkg` 软件包没有签名，其安装的可执行文件也只有临时签名（在组织以外的机器上分发需要 Developer ID 签名和公证，目前尚不支持）。
 
-Windows 的安装包在 Windows 上制作。NSIS 安装程序（`<name>-<version>-<arch>-setup.exe`）和 Windows Installer 安装包（`.msi`，由 WiX 制作，用于在组织中部署）将应用安装在 `C:\Program Files\<name>`，将数据放在 `C:\ProgramData\<name>`；卸载方式与其他 Windows 程序相同。制作工具只下载一次，保存在 Lakutata 的缓存中（NSIS 3、WiX 3、WinSW；`LAKUTATA_NSIS`、`LAKUTATA_WIX` 和 `LAKUTATA_WINSW` 可以指定其他副本）。用 Node.js 制作的可执行文件（`"runtime": "node"`）没有有效的签名（Node.js 的签名已不再匹配，设置图标时该签名还会被移除），因此发布前请用 signtool 签名。
+Windows 的安装包在 Windows 上制作。NSIS 安装程序（`<name>-<version>-<arch>-setup.exe`）和 Windows Installer 安装包（`.msi`，由 WiX 制作，用于在组织中部署）将应用安装在 `C:\Program Files\<name>`，将数据放在 `C:\ProgramData\<name>`；卸载方式与其他 Windows 程序相同。制作工具只下载一次，保存在 Lakutata 的缓存中（NSIS 3、WiX 3、WinSW；`LAKUTATA_NSIS`、`LAKUTATA_WIX` 和 `LAKUTATA_WINSW` 可以指定其他副本）。用 Node.js 制作的可执行文件（未设置 `"compile": true`）没有有效的签名（Node.js 的签名已不再匹配，设置图标时该签名还会被移除），因此发布前请用 signtool 签名。
 
 服务使应用随系统启动。服务由 systemd（`/usr/lib/systemd/system/<service>.service`）、Alpine 上的 OpenRC（`/etc/init.d/<service>`）或 macOS 上的 launchd（`/Library/LaunchDaemons/<appId>.plist`）运行，在 Windows 上则由 WinSW 运行（应用旁边的 `<name>-service.exe`，注册为 Windows 服务：`Restart-Service <service>`）。安装时启动服务，升级时重启服务，卸载前先停止并禁用服务。
 
@@ -320,7 +322,7 @@ NW.js 应用（`"runtime": "nwjs"`）的安装包中是应用所用 NW.js（`lak
 |---|---|
 | `--target <targets...>` | 要制作的安装包，默认为配置中指定的安装包 |
 | `--outdir <directory>` | 安装包的输出目录，默认 `dist/installer` |
-| `--entry`、`--no-minify`、`--external` | 与 `lakutata package exe` 相同 |
+| `--entry`、`--no-minify` | 与 `lakutata package exe` 相同 |
 | `--arch <arch>` | NW.js 应用的架构（`x64`、`ia32`、`arm64`），默认为本机的架构 |
 
 ## NW.js

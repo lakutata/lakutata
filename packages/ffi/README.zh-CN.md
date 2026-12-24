@@ -99,7 +99,7 @@ lakutata ffi generate /usr/include/sqlite3.h --class-name SQLite3 --out src/nati
 
 ### 打包
 
-`lakutata package` 生成的 bundle、可执行文件和 Electron 安装包都会包含 koffi 和本平台的预编译文件。随应用一同发布的库放在资源中的 `native` 目录下（在 package.json 中写入 `"lakutata": {"resources": [{"from": "vendor/lib", "to": "native"}]}`）。在 Alpine 上，请使用 Bun 构建可执行文件（`--runtime bun`）。
+`lakutata package` 生成的 bundle、可执行文件和 Electron 安装包都会包含 koffi 和本平台的预编译文件。随应用一同发布的库放在资源中的 `native` 目录下（在 package.json 中写入 `"lakutata": {"resources": [{"from": "vendor/lib", "to": "native"}]}`）。在 Alpine 上，请由 Bun 编译可执行文件（`--compile`）。
 
 ## API
 

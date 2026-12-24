@@ -262,7 +262,6 @@ URL.
 | `--entry <file>` | the compiled entry, by default the `main` field of the `package.json`, otherwise `build/App.js` |
 | `--outfile <file>` | the bundle, `dist/<name>.cjs` by default |
 | `--no-minify` | do not minify the bundle |
-| `--external <modules...>` | the modules left out of the bundle, loaded at run time from a `node_modules` next to it |
 
 Bundles are CommonJS modules, because Node.js executables run them. The application's ES modules are converted, so they
 cannot use top-level `await`: await inside an async function instead.
@@ -324,6 +323,14 @@ directory (`new Worker('./worker.js')`, which node resolves from there, not from
 scripts from the directory of their module, or ship the scripts as resources. Workers that run source code
 (`eval: true`) need nothing. The warnings name only the application's modules, with their file and line.
 
+The globs that the application passes to the framework as strings (the `objects` of the container; the `entities`,
+`migrations` and `subscribers` of a database) are expanded: the modules they match are bundled with the application, and
+the framework reads them from the bundle instead of the disk. They are followed in the application's modules, from its
+directory (`'./build/entities/*.js'`, `'@runtime/build/migrations/*.js'`) or from their module's directory
+(`path.join(__dirname, 'entities/*.js')`). A glob that matches nothing is packed as an empty list; one written with an
+alias of the application (`'@app/entities/*.js'`), whose value is known only at run time, produces a warning. A packed
+application throws when it reads a glob that was not packed with it.
+
 The application's resources, the files it reads at run time (a web application's built pages, templates, data), are
 declared in `lakutata.resources` in its `package.json`, as a list of `{from, to}` objects (like electron-builder's
 `extraResources`, but without its strings, globs or filters):
@@ -343,15 +350,22 @@ Build an executable of the application for the platform it runs on, which runs w
 the tool (a Node.js single executable application), so the embedded Node.js is the version running the tool. In an
 executable, `import.meta.url` is the executable's own URL.
 
-With `--runtime bun`, Bun compiles the bundle instead (`bun build --compile --bytecode`: the code is compiled to
-bytecode, so it is not parsed at startup), using the project's Bun (the npm `bun` package,
-`npm install --save-dev bun`), otherwise the system's. Its executables are smaller, start faster and use less memory;
-the runtime is then Bun (JavaScriptCore, with its implementation of the Node.js APIs). The native addons are the Node.js
-builds, not rebuilt for Bun. Bun loads Node-API addons, but may not load those built on the Node.js V8 API: the tool
-warns about them (with better-sqlite3, the executable builds, and fails when it loads the package). Like Node.js
-executables, Bun executables do not load the `.env` or `bunfig.toml` of the directory they run in (an application that
-needs one loads it itself, or uses `LAKUTATA_ENV_FILE`), and the mode is that of the run: Bun would replace
-`process.env.NODE_ENV` with its build's mode, but the bundle reads it at run time.
+With `--compile`, Bun compiles the application into machine code instead (`bun build --compile --aot`): the application,
+its dependencies and the scripts it runs separately (workers, child processes), using the project's Bun
+(the npm `bun` package, `npm install --save-dev bun`), otherwise the system's; it needs Bun 1.5.0 or later. The
+runtime is then Bun (JavaScriptCore, with its implementation of the Node.js APIs), and the executable is laid out in a
+directory: `dist/<name>/` holds it, its native addons (`native/`, with no JavaScript) and its resources. The native
+addons are the Node.js builds, not rebuilt for Bun. Bun loads Node-API addons, but may not load those built on the
+Node.js V8 API: the tool warns about them (with better-sqlite3, the executable builds, and fails when it loads the
+package; the ORM's database type `sqlite` uses the SQLite built into the runtime instead). The tool finds the file a
+package's loader loads (`bindings`, `node-gyp-build`, `node-pre-gyp`, or a `.node` path written as a constant, alone or
+in a lookup table); a package that computes the path in another way fails the build, and its addon is declared in
+`lakutata.addons` of the `package.json` (`{"<package>": "<the path of its .node file from the package's directory>"}`,
+or the paths to try). Code the application loads from disk or generates at run time (a JavaScript file among its
+resources, `new Function`, `eval`) still runs, but is not compiled ahead of time. Like Node.js executables, compiled executables do not load the `.env` or
+`bunfig.toml` of the directory they run in (an application that needs one loads it itself, or uses
+`LAKUTATA_ENV_FILE`), and the mode is that of the run: Bun would replace `process.env.NODE_ENV` with its build's mode,
+but the bundle reads it at run time.
 
 Build executables for other platforms on those platforms: the application's native addons are built there for them, and
 the executables can be tested there. A CI provides the machines (a matrix of Linux, macOS and Windows runners); Linux
@@ -361,9 +375,9 @@ cross builds of the templates do).
 | Option | |
 |---|---|
 | `--outdir <directory>` | the executable's directory, `dist` by default |
-| `--runtime <node\|bun>` | the embedded runtime: `node` (the default) or `bun` |
-| `--layout <file\|directory>` | a single file (the default), or a directory: `dist/<name>/` holds the executable, its native addons (`native/`) and its resources (`resources/`), loaded from there without extraction (for installers and images) |
-| `--entry`, `--no-minify`, `--external` | as for `lakutata package bundle`: the external modules are loaded from a `node_modules` next to the executable |
+| `--compile` | compile the application into machine code with Bun, instead of embedding it in Node.js |
+| `--layout <file\|directory>` | a single file (the default), or a directory: `dist/<name>/` holds the executable, its native addons (`native/`) and its resources (`resources/`), loaded from there without extraction (for installers and images); always a directory with `--compile` |
+| `--entry`, `--no-minify` | as for `lakutata package bundle` |
 
 With `--layout file`, the native addons, the files read by path and the resources are embedded in the executable. On its
 first run, the executable extracts them into `native/<hash>`, a directory named after their content, in its cache
@@ -375,7 +389,7 @@ built for (the glibc version of the Linux prebuilt addons).
 
 An executable's child processes run the executable itself (`process.execPath`). In both layouts, an executable started
 for one of its scripts (`fork(path.join(__dirname, 'child.js'))`, `spawn(process.execPath, [script])`) runs that script
-with its arguments, not the application: with Node.js, `require.main` is that script, as with node; with Bun, it is not.
+with its arguments, not the application; `require.main` is that script, as with node.
 
 macOS executables are signed ad hoc. Windows executables built with Node.js have no valid signature (the signature of
 `node.exe` no longer matches, and setting an icon removes it): sign them before distributing them.
@@ -403,7 +417,8 @@ can be built in a container). They are configured by `lakutata.installer` in the
 | `productName` | the name shown to users (in the installers, and in the Windows program list), by default the `productName` in the `package.json`, otherwise the name |
 | `description`, `maintainer`, `homepage`, `license` | by default those of the `package.json` (the maintainer is its author) |
 | `vendor` | its vendor, none by default (on Windows, the publisher is the vendor, otherwise the maintainer) |
-| `runtime` | the executable's runtime: `node` (the default) or `bun`; `electron` for an Electron application, `nwjs` for an NW.js application (below) |
+| `runtime` | the executable's runtime: `node` (the default); `electron` for an Electron application, `nwjs` for an NW.js application (below) |
+| `compile` | `true`: the executable is compiled into machine code by Bun (`lakutata package exe --compile`), `false` by default; not with `electron` or `nwjs` |
 | `addToPath` | put the program in the PATH (`/usr/bin/<program>`, `/usr/local/bin/<program>` on macOS; on Windows, the machine's PATH), `true` by default (`false` for an NW.js application) |
 | `service` | `true` or the service's options (below), none by default |
 | `linux.targets` | `deb`, `rpm`, `archlinux`, `tar.gz` on glibc systems (`deb`, `rpm`, `tar.gz` by default); `apk`, `tar.gz` on Alpine (musl) |
@@ -417,8 +432,8 @@ The configuration is checked before anything is built, including the options of 
 Linux packages are built by nFPM (downloaded once into Lakutata's cache, for x64 and arm64; `LAKUTATA_NFPM` names
 another copy, and one for other architectures) in `dist/installer` (`--outdir`). They install the application in
 `/opt/<name>`, with the C++ runtime library as a dependency. The executables link the C library of the system they are
-built on, so build packages for glibc systems on a glibc system, and `apk` packages on Alpine, with Bun
-(`"runtime": "bun"`) when the application has native addons, because Node.js executables do not load them on musl.
+built on, so build packages for glibc systems on a glibc system, and `apk` packages on Alpine, compiled by Bun
+(`"compile": true`) when the application has native addons, because Node.js executables do not load them on musl.
 
 macOS installers are built with macOS tools (`pkgbuild`, `productbuild`). The `pkg` package installs the application in
 `/usr/local/lib/<name>` and its program in `/usr/local/bin`, only on Macs with the program's architecture. macOS does
@@ -430,7 +445,7 @@ Windows installers are built on Windows: the NSIS installer (`<name>-<version>-<
 Installer package (`.msi`, built by WiX, for deployment in organizations) install the application in
 `C:\Program Files\<name>` and its data in `C:\ProgramData\<name>`; they are removed like other Windows programs. Their
 tools are downloaded once into Lakutata's cache (NSIS 3, WiX 3, WinSW; `LAKUTATA_NSIS`, `LAKUTATA_WIX` and
-`LAKUTATA_WINSW` name other copies). Executables built with Node.js (`"runtime": "node"`) have no valid signature (the
+`LAKUTATA_WINSW` name other copies). Executables built with Node.js (without `"compile": true`) have no valid signature (the
 Node.js signature no longer matches, and setting an icon removes it): sign them (signtool) before distributing them.
 
 The service runs the application when the system starts: systemd (`/usr/lib/systemd/system/<service>.service`), OpenRC
@@ -536,7 +551,7 @@ service; its scripts run as for other applications (on macOS, it is removed by d
 |---|---|
 | `--target <targets...>` | the installers to build, by default those in the configuration |
 | `--outdir <directory>` | the installers' directory, `dist/installer` by default |
-| `--entry`, `--no-minify`, `--external` | as for `lakutata package exe` |
+| `--entry`, `--no-minify` | as for `lakutata package exe` |
 | `--arch <arch>` | an NW.js application's architecture (`x64`, `ia32`, `arm64`), the machine's by default |
 
 ## NW.js

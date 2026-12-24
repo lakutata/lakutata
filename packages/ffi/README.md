@@ -123,8 +123,8 @@ guide shows.
 
 The bundles, executables and Electron installers built by `lakutata package` include koffi and its binary for the
 platform. A library shipped with the application goes into the resources, in `native`
-(`"lakutata": {"resources": [{"from": "vendor/lib", "to": "native"}]}` in the package.json). On Alpine, build the
-executables with Bun (`--runtime bun`).
+(`"lakutata": {"resources": [{"from": "vendor/lib", "to": "native"}]}` in the package.json). On Alpine, compile the
+executables with Bun (`--compile`).
 
 ## API
 

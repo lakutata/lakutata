@@ -54,7 +54,6 @@ bundle runs from any directory.
 | `--entry <file>` | The compiled entry |
 | `--outfile <file>` | The bundle, `dist/<name>.cjs` by default |
 | `--no-minify` | Do not minify the bundle (class names are kept either way) |
-| `--external <modules...>` | Modules left out of the bundle, loaded at run time from a `node_modules` next to it |
 | `--node <version>` | The Node.js version that runs the bundle (`18.10` for NW.js 0.70): the bundle is written in the syntax that this version reads; by default, the version running the tool |
 
 ## 3. Native addons
@@ -72,6 +71,21 @@ bundled. They are left out and laid out as in `node_modules` in `dist/<name>.nat
 The packages' type declarations, source maps, TypeScript sources and documentation are left out. An addon is built for
 the machine's platform and architecture, and needs the system libraries it was built for, so pack the application for
 each platform on that platform.
+
+In an executable compiled by Bun (`--compile`, section 5), the JavaScript of these packages is compiled with the
+application: `native/` holds only their addons, the libraries the addons link and their data files. The tool finds the
+file that a package's loader loads (`bindings`, `node-gyp-build`, `node-pre-gyp`, or a `.node` path written as a
+constant, alone or in a lookup table). A package that computes the path in another way fails the build; the error names
+the package, the file and the line. Declare its addon in `lakutata.addons` of the `package.json`, as its path from the
+package's directory, or as the paths to try (the first one that exists is loaded):
+
+```json
+{
+  "lakutata": {
+    "addons": {"some-sensor": "build/Release/sensor.node"}
+  }
+}
+```
 
 ## 4. Files read by path
 
@@ -111,11 +125,20 @@ known only at run time (`new Worker(file)`) or relative to the current directory
 script that the application also imports (it would be bundled twice, with two copies of its module). Build these paths
 from their module's directory, or ship the files as resources.
 
+The globs that the application passes to the framework as strings (the `objects` of the container; the `entities`,
+`migrations` and `subscribers` of a database) are expanded when it is packed: the modules they match are bundled with
+it, and the framework takes them from the bundle instead of the disk. The tool follows the globs written in the
+application's own modules, from the application's directory (`'./build/entities/*.js'`,
+`'@runtime/build/migrations/*.js'`) or from the module's directory (`path.join(__dirname, 'entities/*.js')`); a glob
+that matches nothing is packed as an empty list. It warns about a glob written with an alias of the application
+(`'@app/entities/*.js'`), whose value is known only at run time: list the classes instead. A packed application throws
+when it reads a glob that was not packed with it.
+
 ## 5. Executables
 
 ```bash
-npx lakutata package exe                   # dist/<name> (dist/<name>.exe on Windows), with Node.js
-npx lakutata package exe --runtime bun     # with Bun
+npx lakutata package exe              # dist/<name> (dist/<name>.exe on Windows), with Node.js
+npx lakutata package exe --compile    # dist/<name>/<name>, compiled into machine code by Bun
 ```
 
 ```
@@ -131,29 +154,35 @@ container of each architecture (`docker run --platform linux/arm64`); the `cli` 
 
 | Option | Meaning |
 |---|---|
-| `--runtime node` (default) | The bundle is embedded in a copy of the Node.js that runs the tool, or of `--node-program` (a Node.js single executable application): about 110 MB on macOS arm64 |
-| `--runtime bun` | The bundle is compiled by Bun (the project's `bun` package, otherwise the system's `bun`): about 70 MB on macOS arm64, and it starts faster; the runtime is then Bun |
-| `--layout file` (default) | One file: the native addons, the files read by path and the resources are embedded, and extracted when it starts |
+| (default) | The bundle is embedded in a copy of the Node.js that runs the tool, or of `--node-program` (a Node.js single executable application) |
+| `--compile` | Bun compiles the application into machine code: the application, its dependencies and the scripts it runs separately. It needs Bun 1.5.0 or later: the project's `bun` package (`npm install --save-dev bun`), otherwise the system's `bun`. The runtime is then Bun, and the executable is laid out in a directory |
+| `--layout file` (default) | One file: the native addons, the files read by path and the resources are embedded, and extracted when it starts. Not with `--compile` |
 | `--layout directory` | `dist/<name>/` holds the executable, `native/` and `resources/`, loaded from there without extraction (the installers use it) |
 | `--outdir <directory>` | Where the executable is written, `dist` by default |
-| `--node-program <path>` | The Node.js program to embed instead of the one running the tool: Node.js 20.12, 21.7 or later (`$(nvm which 22)`), so that an older Node.js can run the tool; the bundle follows its syntax |
-| `--entry`, `--no-minify`, `--external` | As for a bundle |
+| `--node-program <path>` | The Node.js program to embed instead of the one running the tool: Node.js 20.12, 21.7 or later (`$(nvm which 22)`), so that an older Node.js can run the tool; the bundle follows its syntax. Not with `--compile` |
+| `--entry`, `--no-minify` | As for a bundle |
 
 - **Extraction**: a file-layout executable extracts what it embeds on its first run into its cache directory, in a
   directory named after the content, so each version extracts once. The cache directory is `~/Library/Caches/<name>` on
   macOS, `%LOCALAPPDATA%\<name>\Cache` on Windows, `$XDG_CACHE_HOME/<name>` or `~/.cache/<name>` on Linux, or the
   directory specified by `LAKUTATA_NATIVE_DIR`. When the cache directory is not writable, it uses `<name>` in the
   temporary directory (unless `LAKUTATA_NATIVE_DIR` is set).
-- **Native addons**: Bun loads Node-API addons, but may not load those built on the Node.js V8 API; an executable built
-  with Bun warns about them, and fails when it loads such a package (better-sqlite3, for example). On Alpine (musl),
-  executables built with Node.js do not load native addons; build the executables with Bun
-  (`--runtime bun`).
-- **External modules**: the `--external` modules are loaded from a `node_modules` next to the executable.
+- **Compiled by Bun**: the JavaScript of the application, of its dependencies and of the scripts it runs separately
+  (workers, child processes) is compiled into the executable, and `native/` holds none. Code the application loads from
+  disk or generates at run time still runs, but is not compiled ahead of time: a JavaScript file among its resources
+  (the server builds of Next.js and Nitro in the `web-next` and `web-nuxt` templates), `new Function`, `eval`. The
+  prototypes of the built-in objects are read-only: replacing one of their methods (`Array.prototype.includes`,
+  `Promise.prototype.then`) throws a `TypeError`, while adding a property, or replacing a global such as
+  `globalThis.fetch`, works ([Bun's compatibility notes](https://bun.com/docs/compiler/compatibility)).
+- **Native addons**: Bun loads Node-API addons, but may not load those built on the Node.js V8 API: the tool warns
+  about them, and the executable fails when it loads such a package (better-sqlite3, for example). For SQLite, use the
+  database type `sqlite` ([Database drivers](DatabaseDrivers.md)). On Alpine (musl), executables built with Node.js do
+  not load native addons: compile the executables with Bun (`--compile`); they need the system's `libstdc++`
+  (`apk add libstdc++`).
 - **Child processes**: an executable started for one of its scripts (`fork(path.join(import.meta.dirname, 'child.js'))`)
-  runs that script, in both layouts, with its arguments. With Node.js, `require.main` is that script, as in Node.js;
-  with Bun, it is not.
-- **No `.env`**: executables do not load the `.env` file in the directory they run in; use `LAKUTATA_ENV_FILE` (section
-  6).
+  runs that script, in both layouts, with its arguments; `require.main` is that script, as in Node.js.
+- **No `.env`**: executables do not load the `.env` file in the directory they run in; use `LAKUTATA_ENV_FILE`
+  (section 6). Executables compiled by Bun do not load its `bunfig.toml` either.
 - **Icon and signature**: `lakutata.icon` in the `package.json` (a square PNG of 256 px or more) becomes the icon of
   Windows executables. macOS executables are signed ad hoc. Windows executables built with Node.js have no valid
   signature (the signature of `node.exe` no longer matches, and setting `lakutata.icon` removes it): sign them

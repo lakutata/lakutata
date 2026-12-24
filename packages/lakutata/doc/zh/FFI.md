@@ -122,7 +122,7 @@ Application.run(() => ({
 }
 ```
 
-`lakutata package` 生成的 bundle、可执行文件（Node.js 和 Bun）以及 Electron 安装包都会包含该库，以及 koffi 和本平台的预编译文件。在 Alpine 上，请使用 Bun 构建可执行文件（`--runtime bun`），因为 Node.js 的可执行文件在 musl 上无法加载原生插件。在 Node.js 权限模型下运行时，需要添加 `--allow-addons`。
+`lakutata package` 生成的 bundle、可执行文件（Node.js 和 Bun）以及 Electron 安装包都会包含该库，以及 koffi 和本平台的预编译文件。在 Alpine 上，请由 Bun 编译可执行文件（`--compile`），因为 Node.js 的可执行文件在 musl 上无法加载原生插件。在 Node.js 权限模型下运行时，需要添加 `--allow-addons`。
 
 ## 3. 调用函数
 

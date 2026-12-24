@@ -112,8 +112,9 @@ yourself, even when the task names it (a driver named in a task is the `type` of
   newer one), ES modules, TypeScript with `experimentalDecorators`, `emitDecoratorMetadata` and
   `useDefineForClassFields: false`. The `tsconfig.json` extends `lakutata/tsconfig.json` (keeping an `include`; it needs
   a TypeScript that supports `"module": "Node20"`) or sets these options itself, as the `default` and `cli` templates
-  do: keep the project's choice. The relative imports of the sources end in `.js`:
-  `import {config} from './config/Config.js'`.
+  do: keep the project's choice. Bun, running TypeScript directly (`bun src/App.ts`), does not read an `extends` given
+  as a package name: with Bun, run the compiled `build/`, or set the options in the project's `tsconfig.json`. The
+  relative imports of the sources end in `.js`: `import {config} from './config/Config.js'`.
 - `npx @lakutata/cli create --name my-app` creates a project from a template: `default` (an HTTP application), `cli`,
   `service`, `web-react`, `web-vue`, `web-next`, `web-nuxt`, `electron-react`, `electron-vue`, `nwjs-react`, `nwjs-vue`,
   `mobile-react` (Android, iOS and HarmonyOS with React Native; give it `--bundle-id com.acme.app`);

@@ -19,7 +19,7 @@ npm install lakutata
 | Redis 或 Valkey（`clear()` 需要 Redis 6+） | `'redis'` | `redis`（4 或 5） |
 | Memcache | `'memcache'` | `memjs` |
 | MongoDB | `'mongo'` | `mongodb` |
-| SQLite | `'sqlite'` | `better-sqlite3`（12）；Bun 上无需安装（`bun:sqlite`） |
+| SQLite | `'sqlite'` | `better-sqlite3`（12）；在 Node.js 22.13 及以后版本（未安装 better-sqlite3 时使用 `node:sqlite`）和 Bun（`bun:sqlite`）上无需安装 |
 | PostgreSQL | `'postgres'` | `pg` |
 | MySQL / MariaDB | `'mysql'` | `mysql2` |
 
@@ -151,7 +151,7 @@ cache.on('error', (error: Error): void => console.error('Cache store error', err
 
 | 异常 | 抛出时机 |
 |---|---|
-| `CacheDriverNotFoundException`（`E_CACHE_DRIVER_NOT_FOUND`） | 创建缓存时，某个存储的驱动包（`redis`、`memjs`、`mongodb`、`better-sqlite3`、`pg`、`mysql2`）未安装 |
+| `CacheDriverNotFoundException`（`E_CACHE_DRIVER_NOT_FOUND`） | 创建缓存时，某个存储的驱动包（`redis`、`memjs`、`mongodb`、`pg`、`mysql2`；在没有 `node:sqlite` 的 Node.js 上还有 `better-sqlite3`）未安装 |
 | `InvalidObjectOptionsException`（来自 `lakutata`） | 缓存某个选项的值无效；应用启动失败 |
 
 存储出错（连接被拒绝、查询失败）时，报告的是各驱动自身的错误。连接失败会导致缓存创建失败，写入或删除失败会导致调用失败（除非设置了 `nonBlocking`），读取失败则作为 `'error'` 事件发出。

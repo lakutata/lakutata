@@ -23,7 +23,7 @@ export class AddBookAuthor1792161460658 implements MigrationInterface {
 ```
 
 - 迁移名称以毫秒时间戳（13 位数字）结尾，迁移按时间戳顺序执行。两个迁移同名时会报错。
-- 数据库的 `migrations` 选项列出迁移：迁移类，或者编译后文件的 glob（相对于工作目录）。
+- 数据库的 `migrations` 选项列出迁移：迁移类，或者编译后文件的 glob（相对于工作目录）。打包后的应用带有其 glob 匹配到的迁移（见[打包](Packaging.md)第 4 节）。
 
   ```typescript
   import {buildDatabaseOptions} from 'lakutata/com/database'

@@ -7,6 +7,7 @@
 | PostgreSQL | `postgres` | `pg`（8.5 或更高） |
 | CockroachDB | `cockroachdb` | `pg` |
 | MySQL、MariaDB | `mysql`、`mariadb` | `mysql2`（3.15.3 或更高） |
+| 运行时自带的 SQLite | `sqlite` | 无需安装：Node.js 22.13 及以后版本的 `node:sqlite`，Bun 的 `bun:sqlite` |
 | SQLite | `better-sqlite3` | `better-sqlite3`（12） |
 | WebAssembly 版的 SQLite | `sqljs` | `sql.js`（1.4 或更高） |
 | Microsoft SQL Server | `mssql` | `mssql`（12） |
@@ -21,7 +22,7 @@
 npm install lakutata pg
 ```
 
-没有名为 `sqlite` 的类型。SQLite 文件使用 `better-sqlite3`；在无法运行原生插件的环境中使用 `sqljs`。TypeORM 还提供面向移动平台 JavaScript 环境的驱动（`capacitor`、`cordova`、`expo`、`nativescript`、`react-native`），Lakutata 不使用这些驱动。`mobile-react` 模板的手机应用在 Node.js 中运行 Lakutata 应用，使用的是本页介绍的驱动（见[手机应用](#手机应用)）。
+SQLite 文件使用 `sqlite`（Node.js 和 Bun 自带的 SQLite）或 `better-sqlite3`；两者都无法运行的环境中使用 `sqljs`。TypeORM 还提供面向移动平台 JavaScript 环境的驱动（`capacitor`、`cordova`、`expo`、`nativescript`、`react-native`），Lakutata 不使用这些驱动。`mobile-react` 模板的手机应用在 Node.js 中运行 Lakutata 应用，使用的是本页介绍的驱动（见[手机应用](#手机应用)）。
 
 ## 所有驱动通用的规则
 
@@ -98,6 +99,37 @@ export const db = buildDatabaseOptions({
 - 一张表最多只能有一个自增列。在 TypeORM 的表结构同步中，MySQL 不支持 check 约束。
 - 仅支持 `mysql2`，不支持旧的 `mysql` 包。
 
+## SQLite：运行时自带的 SQLite
+
+`sqlite` 类型使用运行时自带的 SQLite：在 Node.js 22.13 及以后版本上是 `node:sqlite`，在 Bun 和由 Bun 编译的可执行文件（`lakutata package exe --compile`）中是 `bun:sqlite`。使用这个类型无需安装任何包。它在自带的 SQLite 上运行 better-sqlite3 驱动：数据库文件、SQL 和结果都与 better-sqlite3 相同（数据行、数字、BLOB 对应的 `Buffer`，以及名为 `SqliteError`、带有 better-sqlite3 错误码的错误，例如 `SQLITE_CONSTRAINT_UNIQUE`），因此用一种类型写入的数据库文件可以用另一种类型读取。
+
+```typescript
+import {buildDatabaseOptions} from 'lakutata/com/database'
+
+export const db = buildDatabaseOptions({
+    type: 'sqlite',
+    //一个文件（会自动创建它所在的目录），或 ':memory:'
+    database: 'data/app.sqlite',
+    enableWAL: true,
+    entities: []
+})
+```
+
+| 选项 | 默认值 | 含义 |
+|---|---|---|
+| `database` | 必填 | 数据库文件，或 `':memory:'` |
+| `enableWAL` | `false` | 预写日志（WAL）：读操作不再等待写操作 |
+| `timeout` | `5000` | 数据库被其他连接锁定时，语句的等待时间，单位毫秒 |
+| `readonly`、`fileMustExist` | `false` | 以只读方式打开文件；文件不存在时报错 |
+| `prepareDatabase` | | `(db) => …`，数据库打开后调用：`db` 提供 `exec()`、`prepare()` 和 `pragma()`，自带模块的数据库对象为 `db.database`（`node:sqlite` 的 `DatabaseSync`，或 `bun:sqlite` 的 `Database`） |
+| `verbose` | | `(sql) => …`，每执行一条语句就以该语句为参数调用一次 |
+
+- 外键约束处于启用状态（`PRAGMA foreign_keys = ON`）。驱动只使用一个连接，因此不支持 `poolSize`。
+- **`bigint` 列以数字返回**，与 better-sqlite3 相同，超过 2^53 的值会丢失精度。这类值请保存在文本列中。
+- 这个类型没有 `key`、`nativeBinding` 和 `driver` 选项：自带的 SQLite 不加密（从 JavaScript 传入的 `key` 不会使文件加密），也没有可以指定的插件或模块。
+- 在没有 `node:sqlite` 的 Node.js（22.13 以前的版本）上，连接数据库时会报错，并提示改用 `sqljs` 或 `better-sqlite3`。
+- 在 Node.js 22.16 以前的版本上，对于既不返回数据也不写入数据的语句（`BEGIN`，以及只做设置的 pragma，如 `PRAGMA foreign_keys = ON`），`query()` 返回空数组，而 better-sqlite3 返回最后插入的 rowid。数据行、受影响的行数和插入的 rowid 都与 better-sqlite3 相同。
+
 ## SQLite：better-sqlite3
 
 ```typescript
@@ -124,7 +156,7 @@ export const db = buildDatabaseOptions({
 
 - 外键约束处于启用状态（`PRAGMA foreign_keys = ON`）。驱动只使用一个连接，因此不支持 `poolSize`。
 - **`bigint` 列以数字返回**，超过 2^53 的值会丢失精度。这类值请保存在文本列中。
-- `better-sqlite3` 是原生插件，针对特定的 Node.js 版本编译。Electron 应用需要针对所用 Electron 版本的构建（`electron-rebuild`，或 better-sqlite3 为 Electron 提供的预编译文件）。NW.js 应用会用 NW.js 的头文件重新构建该插件（需要 0.111.3 及以后的版本，更早的版本请使用 `sqljs`）。Bun 无法加载该插件（在 Bun 上请使用 `sqljs`）。
+- `better-sqlite3` 是原生插件，针对特定的 Node.js 版本编译。Electron 应用需要针对所用 Electron 版本的构建（`electron-rebuild`，或 better-sqlite3 为 Electron 提供的预编译文件）。NW.js 应用会用 NW.js 的头文件重新构建该插件（需要 0.111.3 及以后的版本，更早的版本请使用 `sqljs`）。Bun 无法加载该插件（在 Bun 上请使用 `sqlite` 或 `sqljs`）。
 - 使用 Node.js 24.19 及以后版本的头文件从源码编译时，垃圾回收器释放该插件的对象会导致进程中止（`RemoveEnvironmentCleanupHook` 中的 `Assertion failed: (env) != nullptr`，见 [nodejs/node#65446](https://github.com/nodejs/node/issues/65446)）。所有基于 `node::ObjectWrap` 的插件都存在这一问题。better-sqlite3 的预编译文件使用更早的头文件编译，因此不受影响；`lakutata mobile stage` 为手机系统编译插件时，会去除 `node::ObjectWrap` 中引发该问题的清理钩子。
 
 ## SQLite：sql.js

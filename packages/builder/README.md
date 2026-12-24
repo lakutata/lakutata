@@ -10,9 +10,11 @@ import {buildExecutable, buildInstaller, buildNwjsApp, bundleProject} from '@lak
 
 //dist/<name>.cjs, run by node, with its native addons and its resources next to it
 await bundleProject({project: process.cwd()})
-//An executable that runs without Node.js installed, with Node.js (the default) or Bun embedded. With layout
-//'directory': dist/<name>/<name>, its native addons and resources next to it; with 'file' (the default): dist/<name>
-await buildExecutable({project: process.cwd(), runtime: 'node', layout: 'directory'})
+//An executable that runs without Node.js installed, with Node.js embedded. With layout 'directory':
+//dist/<name>/<name>, its native addons and resources next to it; with 'file' (the default): dist/<name>
+await buildExecutable({project: process.cwd(), layout: 'directory'})
+//The application compiled into machine code by Bun (1.5.0 or later), laid out in a directory: dist/<name>/<name>
+await buildExecutable({project: process.cwd(), compile: true})
 //dist/installer: the installers for the current platform (deb, rpm, apk, archlinux, tar.gz on Linux; pkg, tar.gz on
 //macOS; nsis, msi, zip on Windows), which also register the application's service when it declares one
 await buildInstaller({project: process.cwd()})
@@ -25,7 +27,9 @@ The bundle is a single CommonJS file, produced by esbuild. Native addons cannot 
 what they load at run time, into a native tree. The tree also holds files that the application reads by path, which the
 bundler does not follow: the scripts it runs separately (workers, worker pools, `fork()`,
 `require(path.join(__dirname, 'x.js'))`) are bundled, and its data files and directories are copied. The builder finds
-paths built from a module's location and rewrites them; whatever it cannot ship is listed in the result's `warnings`. At
+paths built from a module's location and rewrites them; whatever it cannot ship is listed in the result's `warnings`.
+The globs the application passes to the framework as strings (the container's `objects`, a database's `entities`,
+`migrations` and `subscribers`) are expanded, and the modules they match are bundled with it. At
 run time, `resourcesPath()` from `lakutata` locates the application's resources, declared by `lakutata.resources` in its
 `package.json`. Installers are configured by `lakutata.installer` in the same file. See `lakutata package bundle`,
 `lakutata package exe` and `lakutata package installer` in the `@lakutata/cli` documentation.

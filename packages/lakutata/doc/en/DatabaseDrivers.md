@@ -8,6 +8,7 @@ your database alongside it.
 | PostgreSQL | `postgres` | `pg` (8.5 or later) |
 | CockroachDB | `cockroachdb` | `pg` |
 | MySQL, MariaDB | `mysql`, `mariadb` | `mysql2` (3.15.3 or later) |
+| SQLite built into the runtime | `sqlite` | Nothing: `node:sqlite` of Node.js 22.13 and later, `bun:sqlite` of Bun |
 | SQLite | `better-sqlite3` | `better-sqlite3` (12) |
 | SQLite in WebAssembly | `sqljs` | `sql.js` (1.4 or later) |
 | Microsoft SQL Server | `mssql` | `mssql` (12) |
@@ -22,7 +23,7 @@ your database alongside it.
 npm install lakutata pg
 ```
 
-There is no `sqlite` type: SQLite files use `better-sqlite3`, or `sqljs` where a native module cannot run. TypeORM also
+SQLite files use `sqlite` (the SQLite built into Node.js and Bun) or `better-sqlite3`, and `sqljs` where neither runs. TypeORM also
 has drivers for JavaScript on mobile platforms (`capacitor`, `cordova`, `expo`, `nativescript`, `react-native`);
 Lakutata does not use them. Instead, a mobile application built from the `mobile-react` template runs the Lakutata
 application in Node.js, with the drivers in this guide (see [The mobile applications](#the-mobile-applications)).
@@ -110,6 +111,46 @@ export const db = buildDatabaseOptions({
 - A table has at most one auto-increment column. MySQL has no check constraint in TypeORM's schema synchronization.
 - Only `mysql2` is supported: the old `mysql` package is not.
 
+## SQLite: the SQLite built into the runtime
+
+The `sqlite` type uses the SQLite built into the runtime: `node:sqlite` on Node.js 22.13 and later, `bun:sqlite` on Bun
+and in the executables compiled by Bun (`lakutata package exe --compile`). Nothing is installed for it. It runs the
+better-sqlite3 driver on the built-in SQLite: the same file, the same SQL and the same results (rows, numbers,
+`Buffer`s for the BLOBs, errors named `SqliteError` with the codes of better-sqlite3, such as `SQLITE_CONSTRAINT_UNIQUE`),
+so a database file written with one type is read with the other.
+
+```typescript
+import {buildDatabaseOptions} from 'lakutata/com/database'
+
+export const db = buildDatabaseOptions({
+    type: 'sqlite',
+    //A file (its directory is created), or ':memory:'
+    database: 'data/app.sqlite',
+    enableWAL: true,
+    entities: []
+})
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `database` | Required | The database file, or `':memory:'` |
+| `enableWAL` | `false` | The write-ahead log: reads no longer wait for writes |
+| `timeout` | `5000` | How long a statement waits for a database locked by another connection, in milliseconds |
+| `readonly`, `fileMustExist` | `false` | Open the file read-only; fail when it does not exist |
+| `prepareDatabase` | | `(db) => …`, called once the database is open: `db` has `exec()`, `prepare()` and `pragma()`, and the database of the built-in module as `db.database` (a `DatabaseSync` of `node:sqlite`, a `Database` of `bun:sqlite`) |
+| `verbose` | | `(sql) => …`, called with each statement run |
+
+- Foreign keys are enforced (`PRAGMA foreign_keys = ON`). There is one connection: `poolSize` is not supported.
+- **`bigint` columns are returned as numbers**, as with better-sqlite3: values beyond 2^53 lose precision. Keep such
+  values in a text column.
+- `key`, `nativeBinding` and `driver` are not options of this type: the built-in SQLite does not encrypt (a `key` given
+  from JavaScript leaves the file unencrypted), and it has no addon or module to name.
+- A Node.js without `node:sqlite` (before 22.13) fails to connect, naming `sqljs` and `better-sqlite3`.
+- Before Node.js 22.16, `query()` returns an empty array for a statement that returns nothing and writes nothing
+  (`BEGIN`, a pragma that only sets a value, such as `PRAGMA foreign_keys = ON`), where better-sqlite3 returns the last
+  rowid inserted. Rows, the counts of rows changed and the
+  rowids inserted are the same as with better-sqlite3.
+
 ## SQLite: better-sqlite3
 
 ```typescript
@@ -139,7 +180,7 @@ export const db = buildDatabaseOptions({
 - `better-sqlite3` is a native module, compiled for one Node.js version. An Electron application needs a build for its
   Electron version (`electron-rebuild`, or better-sqlite3's prebuilt binaries for Electron); an NW.js application has
   it rebuilt with the NW.js headers (0.111.3 or later: use `sqljs` with earlier releases); Bun cannot load it (use
-  `sqljs` there).
+  `sqlite` or `sqljs` there).
 - When it is built from source against the headers of Node.js 24.19 or later, it aborts the process when the garbage
   collector frees one of its objects (`Assertion failed: (env) != nullptr`, in `RemoveEnvironmentCleanupHook`:
   [nodejs/node#65446](https://github.com/nodejs/node/issues/65446)), as every addon built on `node::ObjectWrap` does.

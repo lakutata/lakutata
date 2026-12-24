@@ -105,7 +105,10 @@ or set `invalidWhereValuesBehavior: {undefined: 'throw'}` to throw on them (each
 
 **Paths with aliases.** A path that uses an application alias (`@data/app.sqlite`, `@app/migrations/*.js`) is resolved
 when the database connects: the database file (`database`, and `location` for sql.js) and the entity, migration and
-subscriber globs. Aliases are declared by `.alias()` ([Application](Application.md), section 2).
+subscriber globs. Aliases are declared by `.alias()` ([Application](Application.md), section 2). A packed application
+carries the modules its entity, migration and subscriber globs match ([Packaging](Packaging.md), section 4), except for
+the globs written with an alias other than `@runtime`, whose values are known only at run time: list those classes
+instead.
 
 **Databases created with TypeORM 0.3.** If a table or column name contains non-ASCII characters, TypeORM 1 names its
 indices and constraints differently, and generated migrations would rename them.

@@ -28,7 +28,7 @@ export class AddBookAuthor1792161460658 implements MigrationInterface {
 - A migration's name ends with a timestamp in milliseconds (13 digits): migrations run in timestamp order. Two
   migrations with the same name are an error.
 - The database's `migrations` option lists them: the classes, or globs of their compiled files, relative to the working
-  directory.
+  directory. A packed application carries the migrations its globs match ([Packaging](Packaging.md), section 4).
 
   ```typescript
   import {buildDatabaseOptions} from 'lakutata/com/database'

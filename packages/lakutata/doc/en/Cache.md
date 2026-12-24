@@ -184,7 +184,7 @@ Application.run(() => ({
 | `'redis'` | On Redis or Valkey | `redis` (4 or 5) |
 | `'memcache'` | On memcached | `memjs` |
 | `'mongo'` | In a MongoDB collection | `mongodb` |
-| `'sqlite'` | In a table in a SQLite file | `better-sqlite3` (12); nothing on Bun |
+| `'sqlite'` | In a table in a SQLite file | `better-sqlite3` (12); nothing on Node.js 22.13 and later, and on Bun |
 | `'postgres'` | In a PostgreSQL table | `pg` |
 | `'mysql'` | In a MySQL or MariaDB table | `mysql2` |
 
@@ -289,9 +289,11 @@ The values themselves are kept, not copied (section 7). Each process has its own
 - Characters in `table` other than letters, digits and `_` are removed.
 - Statements run synchronously: a statement that waits for a locked database blocks the event loop, up to
   `busyTimeout`.
+- On Node.js, the store uses `better-sqlite3` when it is installed, otherwise the `node:sqlite` of Node.js 22.13 and
+  later; on Bun, it uses `bun:sqlite`. The database file is the same with each of them.
 - `better-sqlite3` is a native addon built for one runtime: an Electron application needs a build for its Electron
   version; an NW.js application has it rebuilt with the NW.js headers (0.111.3 or later, because earlier releases
-  cannot load it). On Bun, the store uses `bun:sqlite` instead.
+  cannot load it).
 
 ### PostgreSQL
 

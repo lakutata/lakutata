@@ -95,7 +95,7 @@ Application
 
 **条件中的 `null` 和 `undefined`。** 默认情况下，where 条件中值为 `null` 或 `undefined` 的属性会被忽略，这与 TypeORM 0.3 相同；TypeORM 1 的默认行为则是抛出错误。因此 `findOneBy({id: undefined})` 会查到表中的第一行。使用请求中的值查询之前，应先检查这些值；也可以设置 `invalidWhereValuesBehavior: {undefined: 'throw'}`，让这类值抛出错误（所给出的每个键会替换该键的默认值）。
 
-**带别名的路径。** 以应用别名书写的路径（`@data/app.sqlite`、`@app/migrations/*.js`）会在数据库连接时解析：数据库文件（`database`，sql.js 的 `location`），以及实体、迁移和订阅者的 glob。别名由 `.alias()` 声明（见[应用](Application.md)第 2 节）。
+**带别名的路径。** 以应用别名书写的路径（`@data/app.sqlite`、`@app/migrations/*.js`）会在数据库连接时解析：数据库文件（`database`，sql.js 的 `location`），以及实体、迁移和订阅者的 glob。别名由 `.alias()` 声明（见[应用](Application.md)第 2 节）。打包后的应用带有其实体、迁移和订阅者的 glob 所匹配到的模块（见[打包](Packaging.md)第 4 节），但用 `@runtime` 以外的别名写的 glob 除外，这类 glob 的值在运行时才能确定，请改为列出相应的类。
 
 **用 TypeORM 0.3 创建的数据库。** 如果表名或列名中包含非 ASCII 字符，TypeORM 1 为其索引和约束生成的名称会有所不同，因此生成的迁移会重命名这些索引和约束。`namingStrategy: new NamingStrategyV03()`（来自 `lakutata/orm`）可以保持 TypeORM 0.3 的命名。
 

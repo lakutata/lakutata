@@ -25,6 +25,7 @@ copy. The database driver is not a dependency: install the driver for the `type`
 |---|---|---|
 | PostgreSQL, CockroachDB | `postgres`, `cockroachdb` | `pg` |
 | MySQL, MariaDB | `mysql`, `mariadb` | `mysql2` (3.15.3 or later) |
+| SQLite built into the runtime | `sqlite` | nothing: `node:sqlite` of Node.js 22.13 and later, `bun:sqlite` of Bun |
 | SQLite | `better-sqlite3` | `better-sqlite3` (12) |
 | SQLite in WebAssembly | `sqljs` | `sql.js` |
 | Microsoft SQL Server | `mssql` | `mssql` (12) |
@@ -33,6 +34,12 @@ copy. The database driver is not a dependency: install the driver for the `type`
 | MongoDB embedded in the process | `mongo-embedded` | `@lakutata/mongo-embedded` (compiled when installed) |
 | SAP HANA | `sap` | `@sap/hana-client` |
 | Google Cloud Spanner | `spanner` | `@google-cloud/spanner` (8) |
+
+`sqlite`, added by Lakutata, runs the better-sqlite3 driver on the SQLite built into the runtime: the same database file,
+SQL and results, with nothing to install. Its options are those of `better-sqlite3`, without `key` (the built-in SQLite
+does not encrypt), `nativeBinding` and `driver`; `prepareDatabase` is given the database of the built-in module as
+`db.database`. A Node.js without `node:sqlite` fails
+to connect, naming `sqljs` and `better-sqlite3`.
 
 The `sqljs` driver holds the whole database in memory. With the `location` option, it loads the database from that file
 when it connects, and writes it back after each change with `autoSave: true`, or when `saveDatabase()` is called on its

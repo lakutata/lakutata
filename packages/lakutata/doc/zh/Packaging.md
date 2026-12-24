@@ -41,7 +41,6 @@ node dist/greet.cjs
 | `--entry <file>` | 编译后的入口 |
 | `--outfile <file>` | 单文件包的路径，默认 `dist/<name>.cjs` |
 | `--no-minify` | 不压缩（无论是否压缩，类名都会保留） |
-| `--external <modules...>` | 不打包进单文件包的模块，运行时从单文件包旁边的 `node_modules` 加载 |
 | `--node <version>` | 运行单文件包的 Node.js 版本（NW.js 0.70 为 `18.10`）：单文件包采用该版本支持的语法生成；默认为运行本工具的 Node.js 版本 |
 
 ## 3. 原生插件
@@ -53,6 +52,16 @@ node dist/greet.cjs
 - 应用自身的插件（`createRequire(import.meta.url)('./x.node')`）。
 
 这些包的类型声明、source map、TypeScript 源码和文档会被排除。插件针对本机的平台和架构构建，并依赖构建时所针对的系统库，因此每个平台的应用需要在该平台上打包。
+
+在由 Bun 编译的可执行文件中（`--compile`，见第 5 节），这些包的 JavaScript 与应用一起编译，`native/` 中只有它们的插件、插件链接的库和数据文件。工具会找出包的加载器所加载的文件（`bindings`、`node-gyp-build`、`node-pre-gyp`，或者以常量写出的 `.node` 路径，单独写出或写在查找表中）。如果某个包以其他方式计算路径，构建会失败，错误信息会指出该包、所在的文件和行号。这时请在 `package.json` 的 `lakutata.addons` 中声明它的插件：写出插件相对于包目录的路径，或者列出依次尝试的路径（加载第一个存在的文件）：
+
+```json
+{
+  "lakutata": {
+    "addons": {"some-sensor": "build/Release/sensor.node"}
+  }
+}
+```
 
 ## 4. 按路径读取的文件
 
@@ -86,11 +95,13 @@ const defaults: Record<string, unknown> = JSON.parse(readFileSync(new URL('./def
 
 对于应用模块中以下无法跟踪的写法，工具会发出警告，并指出所在的文件和行号：路径仅在运行时才能确定的 worker（`new Worker(file)`）或相对于当前目录的 worker（`new Worker('./worker.js')`），以及应用同时又导入的脚本（该脚本会被打包两次，其模块存在两份副本）。请从模块所在的目录构造这些路径，或者将这些文件作为资源发布。
 
+应用以字符串形式传给框架的 glob（容器的 `objects`，数据库的 `entities`、`migrations` 和 `subscribers`）会在打包时展开：匹配到的模块与应用一起打包，框架从打包结果而不是磁盘中读取它们。工具处理写在应用自身模块中的 glob，路径可以相对于应用目录（`'./build/entities/*.js'`、`'@runtime/build/migrations/*.js'`），也可以相对于模块所在的目录（`path.join(__dirname, 'entities/*.js')`）；匹配不到文件的 glob 打包为空列表。用应用的别名写的 glob（`'@app/entities/*.js'`）在运行时才能确定其值，工具会对此发出警告，请改为列出这些类。打包后的应用读取未随应用打包的 glob 时会抛出错误。
+
 ## 5. 可执行文件
 
 ```bash
-npx lakutata package exe                   # dist/<name>（Windows 上是 dist/<name>.exe），使用 Node.js
-npx lakutata package exe --runtime bun     # 使用 Bun
+npx lakutata package exe              # dist/<name>（Windows 上是 dist/<name>.exe），使用 Node.js
+npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为机器码
 ```
 
 ```
@@ -104,19 +115,19 @@ npx lakutata package exe --runtime bun     # 使用 Bun
 
 | 选项 | 含义 |
 |---|---|
-| `--runtime node`（默认） | 将单文件包嵌入运行本工具的 Node.js（或 `--node-program` 指定的 Node.js）的副本中（Node.js 的单可执行文件应用）：在 macOS arm64 上约为 110 MB |
-| `--runtime bun` | 由 Bun 编译单文件包（优先使用项目中的 `bun` 包，否则使用系统中的 `bun`）：在 macOS arm64 上约为 70 MB，启动更快；此时的运行时为 Bun |
-| `--layout file`（默认） | 单个文件：原生插件、按路径读取的文件和资源都嵌入其中，启动时解压 |
+| （默认） | 将单文件包嵌入运行本工具的 Node.js（或 `--node-program` 指定的 Node.js）的副本中（Node.js 的单可执行文件应用） |
+| `--compile` | 由 Bun 将应用编译为机器码，包括应用、它依赖的包以及应用单独运行的脚本。需要 Bun 1.5.0 或更高版本：优先使用项目中的 `bun` 包（`npm install --save-dev bun`），否则使用系统中的 `bun`。此时的运行时为 Bun，可执行文件采用目录布局 |
+| `--layout file`（默认） | 单个文件：原生插件、按路径读取的文件和资源都嵌入其中，启动时解压。不能与 `--compile` 同时使用 |
 | `--layout directory` | `dist/<name>/` 中包含可执行文件、`native/` 和 `resources/`，直接从该目录加载，不经解压（安装包采用的即是这种布局） |
 | `--outdir <directory>` | 可执行文件的输出目录，默认 `dist` |
-| `--node-program <path>` | 嵌入另一个 Node.js，而非运行本工具的 Node.js：要求 Node.js 20.12、21.7 或更高版本（例如 `$(nvm which 22)`），从而使较旧的 Node.js 也能运行该命令；单文件包采用被嵌入的 Node.js 所支持的语法生成 |
-| `--entry`、`--no-minify`、`--external` | 与单文件包相同 |
+| `--node-program <path>` | 嵌入另一个 Node.js，而非运行本工具的 Node.js：要求 Node.js 20.12、21.7 或更高版本（例如 `$(nvm which 22)`），从而使较旧的 Node.js 也能运行该命令；单文件包采用被嵌入的 Node.js 所支持的语法生成。不能与 `--compile` 同时使用 |
+| `--entry`、`--no-minify` | 与单文件包相同 |
 
 - **解压**：单文件布局的可执行文件在首次运行时，将嵌入的内容解压到缓存目录中一个以内容命名的子目录，因此每个版本只解压一次。缓存目录在 macOS 上为 `~/Library/Caches/<name>`，在 Windows 上为 `%LOCALAPPDATA%\<name>\Cache`，在 Linux 上为 `$XDG_CACHE_HOME/<name>` 或 `~/.cache/<name>`，也可以通过 `LAKUTATA_NATIVE_DIR` 指定。缓存目录不可写时，可执行文件改用临时目录中的 `<name>`（指定了 `LAKUTATA_NATIVE_DIR` 时则不会改用）。
-- **原生插件**：Bun 可以加载基于 Node-API 的插件，但不一定能够加载基于 Node.js V8 API 的插件。Bun 可执行文件会对这类插件发出警告，并在加载这类包（例如 better-sqlite3）时失败。在 Alpine（musl）上，Node.js 的可执行文件无法加载原生插件，因此请使用 Bun 制作可执行文件。
-- **外部模块**：`--external` 指定的模块从可执行文件旁边的 `node_modules` 加载。
-- **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数，两种布局均是如此。用 Node.js 制作时，`require.main` 即为该脚本，与 Node.js 中的行为一致；用 Bun 制作时则不然。
-- **不读取 `.env`**：可执行文件不会加载运行时所在目录中的 `.env`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。
+- **由 Bun 编译**：应用、它依赖的包以及应用单独运行的脚本（worker、子进程）的 JavaScript 都编译进可执行文件，`native/` 中不含 JavaScript。应用在运行时从磁盘加载或生成的代码照常运行，但不会预先编译，包括资源中的 JavaScript 文件（例如 `web-next` 和 `web-nuxt` 模板中 Next.js 和 Nitro 的服务端构建）、`new Function` 和 `eval`。内置对象的原型是只读的：替换原型上的方法（`Array.prototype.includes`、`Promise.prototype.then`）会抛出 `TypeError`，添加属性或者替换 `globalThis.fetch` 这样的全局对象则不受影响（见 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)）。
+- **原生插件**：Bun 可以加载基于 Node-API 的插件，但不一定能够加载基于 Node.js V8 API 的插件。工具会对这类插件发出警告，可执行文件在加载这类包（例如 better-sqlite3）时会失败。使用 SQLite 时，请改用数据库类型 `sqlite`（见[数据库驱动](DatabaseDrivers.md)）。在 Alpine（musl）上，Node.js 的可执行文件无法加载原生插件，因此请由 Bun 编译可执行文件（`--compile`）；这样的可执行文件需要系统中的 `libstdc++`（`apk add libstdc++`）。
+- **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数，两种布局均是如此；`require.main` 即为该脚本，与 Node.js 中的行为一致。
+- **不读取 `.env`**：可执行文件不会加载运行时所在目录中的 `.env`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。由 Bun 编译的可执行文件也不会加载该目录中的 `bunfig.toml`。
 - **图标与签名**：`package.json` 中的 `lakutata.icon`（256 像素或更大的正方形 PNG）会用作 Windows 可执行文件的图标。macOS 的可执行文件使用临时签名（ad hoc）。用 Node.js 制作的 Windows 可执行文件没有有效的签名（`node.exe` 的签名已不再匹配，设置 `lakutata.icon` 时该签名还会被移除），因此发布前请用 signtool 签名。
 
 ## 6. 运行时

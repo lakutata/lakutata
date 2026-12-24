@@ -9,9 +9,11 @@ import {buildExecutable, buildInstaller, buildNwjsApp, bundleProject} from '@lak
 
 //dist/<name>.cjs，由 node 运行，原生插件和资源放在它旁边
 await bundleProject({project: process.cwd()})
-//不需要安装 Node.js 就能运行的可执行文件，内嵌 Node.js（默认）或 Bun。
+//不需要安装 Node.js 就能运行的可执行文件，内嵌 Node.js。
 //layout 为 'directory' 时：dist/<name>/<name>，原生插件和资源放在它旁边；为 'file'（默认）时：dist/<name>
-await buildExecutable({project: process.cwd(), runtime: 'node', layout: 'directory'})
+await buildExecutable({project: process.cwd(), layout: 'directory'})
+//由 Bun（1.5.0 或更高版本）将应用编译为机器码，采用目录布局：dist/<name>/<name>
+await buildExecutable({project: process.cwd(), compile: true})
 //dist/installer：当前平台的安装包（Linux 上是 deb、rpm、apk、archlinux、tar.gz；macOS 上是 pkg、tar.gz；
 //Windows 上是 nsis、msi、zip），应用声明了服务时，安装包还会注册这个服务
 await buildInstaller({project: process.cwd()})
@@ -19,7 +21,7 @@ await buildInstaller({project: process.cwd()})
 await buildNwjsApp({project: process.cwd()})
 ```
 
-打包工具处理的是编译后的应用，请先使用 `tsc` 构建项目，因为装饰器的元数据由 `tsc` 生成。单文件包是一个 CommonJS 文件，由 esbuild 生成。原生插件无法打进单文件包，因此原生插件连同其在运行时加载的内容会一起收集到一个 native 目录树中。打包器无法跟踪应用按路径读取的文件，这些文件也放在该目录树中：单独运行的脚本（worker、worker 池、`fork()`、`require(path.join(__dirname, 'x.js'))`）会各自打包，数据文件和目录则直接复制。打包工具会找出由模块位置构造的路径并将其改写；无法一同发布的内容会列在结果的 `warnings` 中。运行时，`lakutata` 的 `resourcesPath()` 负责定位应用的资源，这些资源在应用 `package.json` 的 `lakutata.resources` 中声明。安装包则由同一文件中的 `lakutata.installer` 配置。详见 `@lakutata/cli` 文档中的 `lakutata package bundle`、`lakutata package exe` 和 `lakutata package installer`。
+打包工具处理的是编译后的应用，请先使用 `tsc` 构建项目，因为装饰器的元数据由 `tsc` 生成。单文件包是一个 CommonJS 文件，由 esbuild 生成。原生插件无法打进单文件包，因此原生插件连同其在运行时加载的内容会一起收集到一个 native 目录树中。打包器无法跟踪应用按路径读取的文件，这些文件也放在该目录树中：单独运行的脚本（worker、worker 池、`fork()`、`require(path.join(__dirname, 'x.js'))`）会各自打包，数据文件和目录则直接复制。打包工具会找出由模块位置构造的路径并将其改写；无法一同发布的内容会列在结果的 `warnings` 中。应用以字符串形式传给框架的 glob（容器的 `objects`，数据库的 `entities`、`migrations` 和 `subscribers`）会被展开，匹配到的模块与应用一起打包。运行时，`lakutata` 的 `resourcesPath()` 负责定位应用的资源，这些资源在应用 `package.json` 的 `lakutata.resources` 中声明。安装包则由同一文件中的 `lakutata.installer` 配置。详见 `@lakutata/cli` 文档中的 `lakutata package bundle`、`lakutata package exe` 和 `lakutata package installer`。
 
 NW.js 应用运行在其 `lakutata.nwjs` 所指定的 NW.js 版本中。`nwjsReleases()` 列出 NW.js 的发布版本，`downloadNwjs()` 将一个运行时下载到缓存目录（按其发布版本的校验和核对）。`stageNwjsApp()` 为 NW.js 准备应用：为该 NW.js 的 Node.js 打包的代码、处理成能在其中加载的原生插件、资源和 NW.js 的清单。处理原生插件时，插件针对 NW.js 的架构重新构建，使用 V8 API 的插件则使用 NW.js 的头文件重新构建；在 Windows 上还让插件加载 NW.js 的 Node.js。`buildNwjsApp()` 将应用放入以应用命名的 NW.js normal 版本中，`buildInstaller()` 在 `"runtime": "nwjs"` 时制作该应用的安装包（桌面应用的安装包，默认在 macOS 上为 dmg，在 Windows 上为 nsis，在 Linux 上为 deb）。
 

@@ -179,5 +179,5 @@ lakutata native link libc --crate                   # 一个 crate（Rust：carg
 - **Electron**：插件按安装时的原样复制。`lakutata add` 创建的插件无需重新构建即可在 Electron 中运行，所有基于 Node-API 的插件都是如此；对于基于 Node.js V8 API 的插件，打包前需要安装其为 Electron 构建的版本（`electron-rebuild`）。
 - **NW.js**：应用在 NW.js 中运行时（`lakutata nwjs run`，以及打包之后），插件会经过处理，以便在 NW.js 中加载。为运行时以外的架构构建的插件会从源码重新构建，并使用 NW.js 内置 Node.js 的头文件；基于 Node.js V8 API 的插件也会重新构建，并使用 NW.js 的头文件（需要 NW.js 0.111.3 及以后的版本；更早的版本，例如用于 Windows 7 的 0.72，只能运行基于 Node-API 的插件）。在 Windows 上，插件加载的是 NW.js 的 Node.js（`node.dll`）。项目中的插件保持原样，项目的测试仍然使用 Node.js 运行。
 - **手机应用**（React Native）：`lakutata mobile stage` 会基于应用内嵌的 libnode，从源码为 Android、iOS 和鸿蒙编译插件（见 `@lakutata/cli` README 中的 `lakutata mobile` 命令）。
-- **Bun**：Bun 可以加载 Node-API 的插件；Bun 可执行文件会对基于 Node.js V8 API 的插件发出警告。
-- **Alpine（musl）**：在 Alpine 上，Node.js 的可执行文件无法加载原生插件，因此请使用 Bun 制作可执行文件。
+- **Bun**：Bun 可以加载 Node-API 的插件；制作由 Bun 编译的可执行文件（`--compile`）时，工具会对基于 Node.js V8 API 的插件发出警告，Bun 不一定能够加载这类插件。
+- **Alpine（musl）**：在 Alpine 上，Node.js 的可执行文件无法加载原生插件，因此请由 Bun 编译可执行文件（`--compile`）。

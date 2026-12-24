@@ -159,7 +159,7 @@ Application.run(() => ({
 | `'redis'` | Redis 或 Valkey | `redis`（4 或 5） |
 | `'memcache'` | memcached | `memjs` |
 | `'mongo'` | MongoDB 的一个集合 | `mongodb` |
-| `'sqlite'` | SQLite 文件中的一张表 | `better-sqlite3`（12）；Bun 上无需安装 |
+| `'sqlite'` | SQLite 文件中的一张表 | `better-sqlite3`（12）；在 Node.js 22.13 及以后版本和 Bun 上无需安装 |
 | `'postgres'` | PostgreSQL 的一张表 | `pg` |
 | `'mysql'` | MySQL 或 MariaDB 的一张表 | `mysql2` |
 
@@ -250,7 +250,8 @@ Application.run(() => ({
 
 - `table` 中字母、数字和 `_` 以外的字符会被去除。
 - 语句同步执行，因此等待被锁定的数据库时，语句会阻塞事件循环，最长可达 `busyTimeout`。
-- `better-sqlite3` 是原生插件，针对特定的运行时构建。Electron 应用需要使用针对其 Electron 版本构建的 `better-sqlite3`；NW.js 应用会用 NW.js 的头文件重新构建该插件（需要 0.111.3 及以后的版本，更早的版本无法加载该插件）。在 Bun 上，存储改用 `bun:sqlite`。
+- 在 Node.js 上，安装了 `better-sqlite3` 时存储使用它，否则使用 Node.js 22.13 及以后版本的 `node:sqlite`；在 Bun 上使用 `bun:sqlite`。无论使用哪一个，数据库文件都相同。
+- `better-sqlite3` 是原生插件，针对特定的运行时构建。Electron 应用需要使用针对其 Electron 版本构建的 `better-sqlite3`；NW.js 应用会用 NW.js 的头文件重新构建该插件（需要 0.111.3 及以后的版本，更早的版本无法加载该插件）。
 
 ### PostgreSQL
 

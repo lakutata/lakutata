@@ -23,7 +23,7 @@ for each store you use. When a store's package is missing, creating the cache fa
 | Redis or Valkey (`clear()` requires Redis 6+) | `'redis'` | `redis` (4 or 5) |
 | Memcache | `'memcache'` | `memjs` |
 | MongoDB | `'mongo'` | `mongodb` |
-| SQLite | `'sqlite'` | `better-sqlite3` (12); none on Bun (`bun:sqlite`) |
+| SQLite | `'sqlite'` | `better-sqlite3` (12); none on Node.js 22.13 and later (`node:sqlite`, when better-sqlite3 is not installed) and on Bun (`bun:sqlite`) |
 | PostgreSQL | `'postgres'` | `pg` |
 | MySQL / MariaDB | `'mysql'` | `mysql2` |
 
@@ -166,7 +166,7 @@ examples.
 
 | Exception | Thrown when |
 |---|---|
-| `CacheDriverNotFoundException` (`E_CACHE_DRIVER_NOT_FOUND`) | The cache is created with a store whose driver package (`redis`, `memjs`, `mongodb`, `better-sqlite3`, `pg`, `mysql2`) is not installed |
+| `CacheDriverNotFoundException` (`E_CACHE_DRIVER_NOT_FOUND`) | The cache is created with a store whose driver package (`redis`, `memjs`, `mongodb`, `pg`, `mysql2`; `better-sqlite3` on a Node.js without `node:sqlite`) is not installed |
 | `InvalidObjectOptionsException` (from `lakutata`) | A cache option has an invalid value; the launch fails |
 
 Store failures (a refused connection, a failed query) are reported with their drivers' errors. When a store fails to

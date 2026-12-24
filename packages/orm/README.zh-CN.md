@@ -19,6 +19,7 @@ TypeORM 1.1.2（MIT）的源码包含在本包中（见 `THIRD_PARTY_NOTICES.md`
 |---|---|---|
 | PostgreSQL、CockroachDB | `postgres`、`cockroachdb` | `pg` |
 | MySQL、MariaDB | `mysql`、`mariadb` | `mysql2`（3.15.3 或更高） |
+| 运行时自带的 SQLite | `sqlite` | 无需安装：Node.js 22.13 及以后版本的 `node:sqlite`，Bun 的 `bun:sqlite` |
 | SQLite | `better-sqlite3` | `better-sqlite3`（12） |
 | WebAssembly 版的 SQLite | `sqljs` | `sql.js` |
 | Microsoft SQL Server | `mssql` | `mssql`（12） |
@@ -27,6 +28,8 @@ TypeORM 1.1.2（MIT）的源码包含在本包中（见 `THIRD_PARTY_NOTICES.md`
 | 嵌入进程内的 MongoDB | `mongo-embedded` | `@lakutata/mongo-embedded`（安装时编译） |
 | SAP HANA | `sap` | `@sap/hana-client` |
 | Google Cloud Spanner | `spanner` | `@google-cloud/spanner`（8） |
+
+`sqlite` 由 Lakutata 添加，在运行时自带的 SQLite 上运行 better-sqlite3 驱动：数据库文件、SQL 和结果都与 better-sqlite3 相同，无需安装任何包。它的选项与 `better-sqlite3` 相同，但没有 `key`（自带的 SQLite 不加密）、`nativeBinding` 和 `driver`；`prepareDatabase` 收到的数据库对象上，`db.database` 是自带模块的数据库对象。在没有 `node:sqlite` 的 Node.js 上，连接数据库时会报错，并提示改用 `sqljs` 或 `better-sqlite3`。
 
 `sqljs` 驱动将整个数据库放在内存中。设置了 `location` 选项时，该驱动在连接时从该文件加载数据库；设置了 `autoSave: true` 时，每次变化后写回文件；调用其实体管理器（`SqljsEntityManager`）的 `saveDatabase()` 时也会写回；`exportDatabase()` 以 `Uint8Array` 返回数据库。
 
