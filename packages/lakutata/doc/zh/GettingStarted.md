@@ -9,7 +9,8 @@
   - `@lakutata/queue` 的 Kafka 驱动：需要 Node.js 22.22、24.6 或更高版本，这是 `@platformatic/kafka` 的要求；
   - Node.js 可执行文件（`lakutata package exe` 和安装包）：需要用 Node.js 20.12、21.7 或更高版本生成，或通过 `--node-program` 指定符合要求的 Node.js；
   - 对框架对象使用 `await using`：需要 Node.js 18.18、20.4 或更高版本；
-  - `@lakutata/mongo-embedded`：需要 Node.js 20.19 或更高版本。
+  - `@lakutata/mongo-embedded`：需要 Node.js 20.19 或更高版本；
+  - 数据库类型 `sqlite`（运行时自带的 SQLite），以及未安装 better-sqlite3 时缓存的 SQLite 存储：需要 Node.js 22.13 或更高版本（`node:sqlite`），或者 Bun。
 
   在 Node.js 18 和 19 上，应用需要使用 commander 13、@inquirer/prompts 7 和 better-sqlite3 11，因为它们的后续主版本需要 Node.js 20 或更高版本。
 

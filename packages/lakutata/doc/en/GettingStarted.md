@@ -12,7 +12,9 @@ existing project and write an application manually.
   - Node.js executables (`lakutata package exe`, the installers): built by Node.js 20.12, 21.7 or later, or with
     `--node-program` pointing to such a Node.js program;
   - `await using` with framework objects: Node.js 18.18, 20.4 or later;
-  - `@lakutata/mongo-embedded`: Node.js 20.19 or later.
+  - `@lakutata/mongo-embedded`: Node.js 20.19 or later;
+  - the database type `sqlite` (the SQLite built into the runtime), and the cache's SQLite store without
+    better-sqlite3: Node.js 22.13 or later (`node:sqlite`), or Bun.
 
   On Node.js 18 and 19, an application uses commander 13, @inquirer/prompts 7 and better-sqlite3 11, because their next
   major versions require Node.js 20 or later.
