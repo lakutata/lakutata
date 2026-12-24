@@ -215,11 +215,18 @@ function filesUnder(directory: string): string[] {
 }
 
 /**
- * Make the executable of the app package of a web application in a directory, and run it from elsewhere: the page it
- * serves (its ui, a resource of the executable)
- * @param project
+ * A file a page loads: its path on the server, and the file of the build it is
  */
-async function serveFromExecutable(project: string, assets: (page: string) => string[] = (): string[] => [], options: string[] = ['--layout', 'directory']): Promise<string> {
+type PageAsset = { path: string, file: string }
+
+/**
+ * Make the executable of the app package of a web application in a directory, and run it from elsewhere: the page it
+ * serves (its ui, a resource of the executable), the files it loads served as they were built
+ * @param project
+ * @param assets the files a page loads
+ * @param options of lakutata package exe
+ */
+async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory']): Promise<string> {
     const outdir: string = `dist-${options.join('').replace(/\W+/g, '-')}`
     //Compiled by Bun: no node program, in a directory
     const compile: boolean = options.includes('--compile')
@@ -231,24 +238,25 @@ async function serveFromExecutable(project: string, assets: (page: string) => st
     const port: number = 20000 + Math.floor(Math.random() * 5000)
     const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production', LAKUTATA_NATIVE_DIR: path.join(project, `${outdir}-cache`)}, stdio: 'ignore'})
     try {
-        for (let attempt = 0; attempt < 200; attempt++) {
+        let page: string | undefined
+        for (let attempt = 0; attempt < 200 && page === undefined; attempt++) {
             try {
                 const response: Response = await fetch(`http://127.0.0.1:${port}/`, {headers: {accept: 'text/html'}})
-                if (!response.ok) continue
-                const page: string = await response.text()
-                //The files the page loads, served too
-                for (const asset of assets(page)) {
-                    const loaded: Response = await fetch(`http://127.0.0.1:${port}${asset}`)
-                    assert.strictEqual(loaded.status, 200, asset)
-                    assert.ok((await loaded.text()).length > 0, asset)
-                }
-                return page
+                if (response.ok) page = await response.text()
             } catch {
                 //Not listening yet
             }
-            await new Promise((resolve: (value: unknown) => void): unknown => setTimeout(resolve, 50))
+            if (page === undefined) await new Promise((resolve: (value: unknown) => void): unknown => setTimeout(resolve, 50))
         }
-        throw new Error('The executable does not serve its page')
+        if (page === undefined) throw new Error('The executable does not serve its page')
+        //The files the page loads, served as they were built (not the page in their place)
+        for (const asset of assets(page)) {
+            const loaded: Response = await fetch(`http://127.0.0.1:${port}${asset.path}`)
+            assert.strictEqual(loaded.status, 200, asset.path)
+            assert.match(loaded.headers.get('content-type') ?? '', /javascript/, asset.path)
+            assert.ok(Buffer.from(await loaded.arrayBuffer()).equals(readFileSync(asset.file)), `${asset.path} is not ${asset.file}`)
+        }
+        return page
     } finally {
         child.kill('SIGTERM')
     }
@@ -559,7 +567,7 @@ describe('The templates of the repository', (): void => {
         assert.match(tested.output, /pass 4/)
         //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the standalone
         //build of its resources, and serves their files
-        const scripts = (html: string): string[] => [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((matched: RegExpMatchArray): string => matched[1])
+        const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_next\/static\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_next/static/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.next', 'static', ...matched[1].split('/'))}))
         for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
             const page: string = await serveFromExecutable(project, scripts, options)
             assert.match(page, /<title>Console<\/title>/, options.join(' '))
@@ -601,7 +609,7 @@ describe('The templates of the repository', (): void => {
         assert.match(tested.output, /pass 4/)
         //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the build of
         //Nitro of its resources, and serves their files
-        const scripts = (html: string): string[] => [...html.matchAll(/src="(\/_nuxt\/[^"]+\.js)"/g)].map((matched: RegExpMatchArray): string => matched[1])
+        const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_nuxt\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_nuxt/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.output', 'public', '_nuxt', ...matched[1].split('/'))}))
         for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
             const page: string = await serveFromExecutable(project, scripts, options)
             assert.match(page, /<h1>Board<\/h1>/, options.join(' '))
