@@ -1,8 +1,7 @@
 import {realpathSync} from 'node:fs'
 import path from 'node:path'
-import {parse} from 'acorn'
 import {globSync} from 'tinyglobby'
-import {scriptPathOf, textOf, walk} from './Files.js'
+import {parseModule, scriptPathOf, textOf, walk} from './Files.js'
 
 /**
  * The global symbol of the packed applications giving the modules of their globs: by the key of each glob, the functions
@@ -33,21 +32,6 @@ export function isScriptGlob(text: string): boolean {
     if (text.length < 4 || text.length > 512 || /\s|:\/\//.test(text) || !text.includes('/')) return false
     if (!/\*|\{[^}]*,[^}]*\}/.test(text)) return false
     return /\.[cm]?js$|\.\*$/.test(text) || /\{[^}]*\b[cm]?js\b[^}]*\}$/.test(text)
-}
-
-/**
- * The syntax tree of a module, as an ES module or a script
- * @param source
- */
-function parseModule(source: string): any {
-    for (const sourceType of ['module', 'script'] as const) {
-        try {
-            return parse(source, {ecmaVersion: 'latest', sourceType: sourceType, locations: true, allowHashBang: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, allowImportExportEverywhere: true})
-        } catch {
-            //Not of this type
-        }
-    }
-    return undefined
 }
 
 /**
@@ -119,9 +103,9 @@ export class GlobCollector {
      * @param file
      */
     public transform(source: string, file: string): string | undefined {
-        if (!this.isApplicationFile(file) || !/\*|\{[^}]*,/.test(source)) return undefined
-        const program: any = parseModule(source)
-        if (!program) return undefined
+        //Only the modules with a text a glob is written with are parsed
+        if (!this.isApplicationFile(file) || !/[*{]/.test(source)) return undefined
+        const program: any = parseModule(source, file)
         const keys: Set<string> = new Set()
         const edits: { start: number, end: number, text: string }[] = []
         walk(program, (node: any): boolean => {

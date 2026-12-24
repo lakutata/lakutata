@@ -1,8 +1,7 @@
 import {existsSync, readdirSync, statSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import path from 'node:path'
-import {parse} from 'acorn'
-import {calleeName, isDirname, isImportMeta, isRequireOf, type Part, partsOf, scriptPathOf, textOf, walk} from './Files.js'
+import {calleeName, isDirname, isImportMeta, isRequireOf, parseModule, type Part, partsOf, scriptPathOf, textOf, walk} from './Files.js'
 
 /**
  * The packages finding the addon of their caller by the stack of the call (its package): bindings
@@ -33,21 +32,6 @@ function staticPath(node: any, file: string): string | undefined {
     const parts: (string | undefined)[] = node.arguments.map((argument: any): string | undefined => staticPath(argument, file))
     if (!parts.length || parts.some((part: string | undefined): boolean => part === undefined) || !path.isAbsolute(parts[0]!)) return undefined
     return name === 'join' ? path.join(...parts as string[]) : path.resolve(...parts as string[])
-}
-
-/**
- * The syntax tree of a module, as an ES module or a script
- * @param source
- */
-function parseModule(source: string): any {
-    for (const sourceType of ['module', 'script'] as const) {
-        try {
-            return parse(source, {ecmaVersion: 'latest', sourceType: sourceType, allowHashBang: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, allowImportExportEverywhere: true})
-        } catch {
-            //Not of this type
-        }
-    }
-    return undefined
 }
 
 /**
@@ -217,9 +201,9 @@ function tableTextsOf(node: any, tables: Map<string, string[]>, loops: { name: s
  * @param declared the addon declared for the package of the module
  */
 export function rewriteLoaders(source: string, file: string, declared?: string): string | undefined {
-    if (!declared && !/\b(bindings|node-gyp-build|node-pre-gyp)\b|\brequire\s*\(\s*`|\brequire\s*\(\s*[A-Za-z_$][\w$]*\s*[[)]/.test(source) && !/\brequire\s*\(\s*['"]\.\.?\/[^'"]*['"]\s*\+/.test(source)) return undefined
-    const program: any = parseModule(source)
-    if (!program) return undefined
+    //Only the modules naming a require or a loader are parsed
+    if (!declared && !/\brequire\b|bindings|node-gyp-build|node-pre-gyp/.test(source)) return undefined
+    const program: any = parseModule(source, file)
     const edits: { start: number, end: number, text: string }[] = []
     for (const modules of [BINDINGS, DIRECTORY_LOADERS]) {
         const names: Map<string, string> = namesOf(program, modules)
@@ -355,12 +339,12 @@ function isModuleRequire(node: any): boolean {
  * The source of an ES module whose requires are made by createRequire(import.meta.url), with the require of the bundle
  * instead, which esbuild follows (the addons, the packages they load): const require = createRequire(import.meta.url)
  * removed (the name is the one of the require of the bundle), the other names given to it loading by require
- * (load('x') is require('x')), the other ones replaced by require
+ * (load('x') is require('x')), the other ones replaced by require. Undefined when it makes none
  * @param source
+ * @param file the module
  */
-export function rewriteModuleRequires(source: string): string {
-    const program: any = parseModule(source)
-    if (!program) return source.replace(/\b(?:[A-Za-z_$][\w$]*\.)?createRequire\s*\(\s*import\.meta\.url\s*\)/g, 'require')
+export function rewriteModuleRequires(source: string, file: string): string | undefined {
+    const program: any = parseModule(source, file)
     const edits: { start: number, end: number, text: string }[] = []
     const names: Set<string> = new Set()
     const declared: Set<any> = new Set()
@@ -386,6 +370,7 @@ export function rewriteModuleRequires(source: string): string {
         else if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && names.has(node.callee.name)) edits.push({start: node.callee.start, end: node.callee.end, text: 'require'})
         else if (node.type === 'MemberExpression' && !node.computed && node.object.type === 'Identifier' && names.has(node.object.name) && node.property.name === 'resolve') edits.push({start: node.object.start, end: node.object.end, text: 'require'})
     })
+    if (!edits.length) return undefined
     let result: string = source
     for (const edit of edits.sort((a, b): number => b.start - a.start)) result = result.slice(0, edit.start) + edit.text + result.slice(edit.end)
     return result

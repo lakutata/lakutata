@@ -170,6 +170,51 @@ console.log([require('dep-a'), load('dep-b'), createRequire(import.meta.url)('de
         assert.strictEqual(runWithoutPackages(project, result.outfile), 'a b c 1')
     })
 
+    it('rewrites by their syntax trees the modules of a syntax its parser does not know (the decorators of JavaScript), lowered by esbuild', async (): Promise<void> => {
+        const project: string = path.join(work, 'decorators')
+        writeProject(project, {
+            'package.json': JSON.stringify({name: 'decorators', version: '1.0.0', type: 'module', main: 'build/index.js'}),
+            'build/index.js': `import {createRequire} from 'node:module'
+const require = createRequire(import.meta.url)
+function tag(value, context) {
+    context.addInitializer(function () {
+        this.tagged = context.name
+    })
+}
+class Thing {
+    @tag method() {}
+}
+console.log([require('dep-a'), new Thing().tagged].join(' '))
+`,
+            'node_modules/dep-a/package.json': JSON.stringify({name: 'dep-a', version: '1.0.0', main: 'index.js'}),
+            'node_modules/dep-a/index.js': 'module.exports = \'a\'\n'
+        })
+        const result = await bundleProject({project: project})
+        assert.strictEqual(runWithoutPackages(project, result.outfile), 'a method')
+    })
+
+    it('refuses to compile the computed requires of the files of a package by their syntax trees: their arguments, not their lines', async (): Promise<void> => {
+        const tree = (loader: string): Record<string, string> => ({
+            'package.json': JSON.stringify({name: 'computed', version: '1.0.0', main: 'build/index.js'}),
+            'build/index.js': 'console.log(typeof require(\'wrapper\').load)\n',
+            //A package without addons whose dependency has some: its computed requires of its own files are refused
+            'node_modules/wrapper/package.json': JSON.stringify({name: 'wrapper', version: '1.0.0', main: 'index.js', dependencies: {'native-dep': '*'}}),
+            'node_modules/wrapper/index.js': `const path = require('path')\nexports.load = (name) => ${loader}\n`,
+            'node_modules/native-dep/package.json': JSON.stringify({name: 'native-dep', version: '1.0.0', main: 'index.js'}),
+            'node_modules/native-dep/index.js': 'module.exports = require(\'./build/Release/native.node\')\n',
+            'node_modules/native-dep/build/Release/native.node': 'not loaded'
+        })
+        const options = (project: string) => ({project: project, compile: true, executable: true, native: 'directory' as const, directories: {native: path.join(project, 'out', 'native'), resources: path.join(project, 'out', 'resources')}})
+        //A package named at run time, the place of the module only named after it on the line: not a file of the package
+        const byName: string = path.join(work, 'computed-name')
+        writeProject(byName, tree('[require(name), __dirname][0]'))
+        await bundleProject(options(byName))
+        //A file of the package by a path from the module
+        const byPath: string = path.join(work, 'computed-path')
+        writeProject(byPath, tree('require(path.join(__dirname, \'lib\', name))'))
+        await assert.rejects(bundleProject(options(byPath)), /wrapper: index\.js:2 loads a module by a path known at run time only \(require\(path\.join\(__dirname, 'lib', name\)\)\)/)
+    })
+
     it('fails on the packages not installed which are not optional', async (): Promise<void> => {
         const project: string = path.join(work, 'required')
         writeProject(project, {

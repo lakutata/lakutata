@@ -319,6 +319,85 @@ export function walk(node: any, visit: (node: any) => boolean | void): void {
 }
 
 /**
+ * A module the parser of the builder does not read
+ */
+export class UnparsedModuleError extends Error {
+    /**
+     * @param file the module
+     * @param reason what the parser gives
+     */
+    constructor(public readonly file: string, reason: string) {
+        super(`The builder cannot parse ${file}: ${reason}`)
+    }
+}
+
+/**
+ * The syntax tree of a module, as an ES module or as a script (with the lines and the columns of its nodes). Its code
+ * is analyzed by its tree only, never by its text: a module the parser does not read throws UnparsedModuleError
+ * @param source
+ * @param file the module
+ */
+export function parseModule(source: string, file: string): any {
+    let failure: any
+    for (const sourceType of ['module', 'script'] as const) {
+        try {
+            return parse(source, {ecmaVersion: 'latest', sourceType: sourceType, locations: true, allowHashBang: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, allowImportExportEverywhere: true})
+        } catch (error) {
+            //The error of the type it is read furthest as
+            if (!failure || (error as any).pos > failure.pos) failure = error
+        }
+    }
+    throw new UnparsedModuleError(file, failure.message)
+}
+
+/**
+ * The string values written in a module: its string literals and its templates without expressions
+ * @param program
+ */
+export function stringsOf(program: any): Set<string> {
+    const strings: Set<string> = new Set()
+    walk(program, (node: any): void => {
+        if (node.type === 'Literal' && typeof node.value === 'string') strings.add(node.value)
+        else if (node.type === 'TemplateLiteral' && !node.expressions.length && typeof node.quasis[0].value.cooked === 'string') strings.add(node.quasis[0].value.cooked)
+    })
+    return strings
+}
+
+/**
+ * Whether an expression is built from the place of its module: __dirname, __filename, import.meta, or a text relative
+ * to it ('./', '../')
+ * @param node
+ */
+export function isFromModule(node: any): boolean {
+    let from: boolean = false
+    walk(node, (child: any): boolean => {
+        if (from) return false
+        if ((child.type === 'Identifier' && (child.name === '__dirname' || child.name === '__filename')) || child.type === 'MetaProperty') from = true
+        const text: unknown = child.type === 'Literal' ? child.value : child.type === 'TemplateLiteral' ? child.quasis[0].value.cooked : undefined
+        if (typeof text === 'string' && (text.startsWith('./') || text.startsWith('../'))) from = true
+        return !from
+    })
+    return from
+}
+
+/**
+ * The calls of require with an argument which is not a constant string, whose require is on a line (the ones esbuild
+ * cannot follow, which it reports by their lines)
+ * @param program
+ * @param line the line (from 1)
+ */
+export function computedRequiresAt(program: any, line: number): any[] {
+    const calls: any[] = []
+    walk(program, (node: any): void => {
+        if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'require' || node.callee.loc.start.line !== line) return
+        const argument: any = node.arguments[0]
+        const constant: boolean = node.arguments.length === 1 && ((argument.type === 'Literal' && typeof argument.value === 'string') || (argument.type === 'TemplateLiteral' && !argument.expressions.length))
+        if (!constant) calls.push(node)
+    })
+    return calls
+}
+
+/**
  * A text in a template literal
  * @param text
  */
@@ -495,17 +574,9 @@ export class FileCollector {
      * @param file
      */
     public transform(source: string, file: string): string | undefined {
-        if (!/__dirname|__filename|import\.meta|require\.resolve|\bWorker\b/.test(source)) return undefined
-        let program: any
-        for (const sourceType of ['module', 'script'] as const) {
-            try {
-                program = parse(source, {ecmaVersion: 'latest', sourceType: sourceType, locations: true, allowHashBang: true, allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, allowImportExportEverywhere: true})
-                break
-            } catch {
-                program = undefined
-            }
-        }
-        if (!program) return undefined
+        //Only the modules naming what the paths are made from are parsed
+        if (!/__dirname|__filename|\bmeta\b|\bresolve\b|\bWorker\b/.test(source)) return undefined
+        const program: any = parseModule(source, file)
         //The values of the variables (const script = ...) and of the properties of the classes (workerPath = ..., this.workerPath
         //= ...) declared once; the constructors of the workers of node and their modules (Worker, worker_threads_1)
         const constants: Map<string, any> = new Map()

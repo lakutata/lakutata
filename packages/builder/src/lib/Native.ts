@@ -5,6 +5,7 @@ import {createRequire, isBuiltin} from 'node:module'
 import path from 'node:path'
 import {gzipSync} from 'node:zlib'
 import type {BuildResult, Message, Plugin, PluginBuild} from 'esbuild'
+import {computedRequiresAt, isFromModule, parseModule, stringsOf, UnparsedModuleError, walk} from './Files.js'
 import {rewriteLoaders, rewriteModuleRequires} from './Loaders.js'
 
 /**
@@ -125,14 +126,10 @@ const BUILD_FILES: RegExp = /^build\/(?:.*\/)?(?:\.deps|obj|obj\.target|CMakeFil
 const SCRIPT: RegExp = /\.[cm]?js$/
 
 /**
- * A require esbuild cannot follow loading a file of its package by its path (require(path.join(__dirname, name)))
+ * The modules which may make their require by createRequire(import.meta.url), which are parsed (in the bundle, it is the
+ * require of the bundle)
  */
-const OWN_FILE: RegExp = /__dirname|__filename|import\.meta|['"`]\.\.?\//
-
-/**
- * The require of an ES module, createRequire(import.meta.url): in the bundle, it is the require of the bundle
- */
-const MODULE_REQUIRE: RegExp = /\b(?:[A-Za-z_$][\w$]*\.)?createRequire\s*\(\s*import\.meta\.url\s*\)/
+const MODULE_REQUIRE: RegExp = /\bcreateRequire\b/
 
 type PackageInfo = {
     root: string
@@ -194,6 +191,37 @@ function lookupDirectories(directory: string, name: string): string[] {
 }
 
 /**
+ * Whether what esbuild warns of on a line of a module (traced: it was given the file as it is) may load a file of its
+ * package by a path from the module: a require it cannot follow whose argument is built from the place of the module
+ * (require(path.join(__dirname, name))), or for the other warnings a node of the line built from it (import.meta in the
+ * CommonJS bundle). A require not found on the line, and a module the parser does not read, are taken as loading one
+ * @param file the module
+ * @param warning
+ */
+function loadsFromModuleAt(file: string, warning: Message): boolean {
+    let program: any
+    try {
+        program = parseModule(readFileSync(file, 'utf8'), file)
+    } catch {
+        return true
+    }
+    const line: number = warning.location!.line
+    if (warning.id === 'unsupported-require-call') {
+        const calls: any[] = computedRequiresAt(program, line)
+        return !calls.length || calls.some((call: any): boolean => call.arguments.some(isFromModule))
+    }
+    let found: boolean = false
+    walk(program, (node: any): boolean => {
+        if (found || node.loc.start.line > line || node.loc.end.line < line) return false
+        //A node of the line: it, and the nodes it holds
+        if (node.loc.start.line !== line) return true
+        found = isFromModule(node)
+        return false
+    })
+    return found
+}
+
+/**
  * Find the native addons of an application while it is bundled: the packages holding addons (and the packages loading
  * them with computed paths, such as sharp) are left out of the bundle and gathered, with the packages they load, into
  * a native tree; the addons of the application itself are loaded from the tree
@@ -234,6 +262,11 @@ export class NativeCollector {
      * The packages whose native files are in the tree with them (--compile), by their keys
      */
     protected readonly keyed: Map<string, string> = new Map()
+
+    /**
+     * The sources given to esbuild for the modules it loaded rewritten, by their files: the ones its warnings are about
+     */
+    protected readonly sources: Map<string, string> = new Map()
 
     /**
      * @param project the directory of the project, whose files are bundled
@@ -304,8 +337,13 @@ export class NativeCollector {
             const info: PackageInfo = this.package(root)!
             if (this.options.declared?.[info.name]) continue
             if (!info.addons && !this.dependencies(root).some(({root: dependency}): boolean => !!this.package(dependency)?.addons)) continue
-            const written: string = warning.location.lineText.slice(warning.location.column, warning.location.column + 200)
-            if (!info.addons && !OWN_FILE.test(written)) continue
+            //The requires of the line, in the source esbuild was given (the module as it was rewritten)
+            const source: string = this.sources.get(file) ?? readFileSync(file, 'utf8')
+            const calls: any[] = computedRequiresAt(parseModule(source, file), warning.location.line)
+            //A package without addons whose dependencies have some: the loads of its own files only
+            const loads: any[] = info.addons ? calls : calls.filter((call: any): boolean => call.arguments.some(isFromModule))
+            if (!info.addons && calls.length && !loads.length) continue
+            const written: string = loads.length ? source.slice(loads[0].start, loads[0].end) : warning.location.lineText.trim()
             errors.add(`${info.name}: ${path.relative(root, file).split(path.sep).join('/')}:${warning.location.line} loads a module by a path known at run time only (${written.slice(0, 100).trim()}), which the builder cannot compile into the executable: declare the native addon it loads in lakutata.addons of the package.json, {"${info.name}": "<the path of its .node file from the directory of the package>"}`)
         }
         return [...errors]
@@ -530,28 +568,46 @@ export class NativeCollector {
                 })
                 //The requires of the ES modules are the one of the bundle: esbuild follows what they load (the addons)
                 build.onLoad({filter: /\.(c|m)?js$/}, async (args) => {
-                    let source: string = await readFile(args.path, 'utf8')
-                    let changed: boolean = false
-                    if (MODULE_REQUIRE.test(source)) {
-                        source = rewriteModuleRequires(source)
-                        changed = true
-                    }
-                    //Compiled by Bun: the addons the loaders of the packages find at run time are loaded by their files
-                    const root: string | undefined = this.options.compile ? this.packageRoot(args.path) : undefined
-                    if (this.isThirdParty(root)) {
-                        const rewritten: string | undefined = rewriteLoaders(source, args.path, this.declaredAddon(root))
-                        if (rewritten !== undefined) {
-                            source = rewritten
+                    const original: string = await readFile(args.path, 'utf8')
+                    //The rewrites of the module, by its syntax tree; undefined when it makes none
+                    const rewrite = (given: string): string | undefined => {
+                        let source: string = given
+                        let changed: boolean = false
+                        const required: string | undefined = MODULE_REQUIRE.test(source) ? rewriteModuleRequires(source, args.path) : undefined
+                        if (required !== undefined) {
+                            source = required
                             changed = true
                         }
+                        //Compiled by Bun: the addons the loaders of the packages find at run time are loaded by their files
+                        const root: string | undefined = this.options.compile ? this.packageRoot(args.path) : undefined
+                        if (this.isThirdParty(root)) {
+                            const rewritten: string | undefined = rewriteLoaders(source, args.path, this.declaredAddon(root))
+                            if (rewritten !== undefined) {
+                                source = rewritten
+                                changed = true
+                            }
+                        }
+                        for (const transform of transforms) {
+                            const transformed: string | undefined = transform(source, args.path)
+                            if (transformed === undefined) continue
+                            source = transformed
+                            changed = true
+                        }
+                        return changed ? source : undefined
                     }
-                    for (const transform of transforms) {
-                        const transformed: string | undefined = transform(source, args.path)
-                        if (transformed === undefined) continue
-                        source = transformed
-                        changed = true
+                    let source: string | undefined
+                    try {
+                        source = rewrite(original)
+                    } catch (error) {
+                        if (!(error instanceof UnparsedModuleError)) throw error
+                        //A syntax the parser does not know yet (the decorators of JavaScript): lowered by esbuild, then
+                        //rewritten by its tree; given to esbuild lowered, the lines of its warnings are the ones parsed
+                        const lowered: string = (await build.esbuild.transform(original, {loader: 'js', sourcefile: args.path, supported: {decorators: false}})).code
+                        source = rewrite(lowered) ?? lowered
                     }
-                    return changed ? {contents: source, loader: 'js', resolveDir: path.dirname(args.path)} : undefined
+                    if (source === undefined) return undefined
+                    this.sources.set(realpathSync(args.path), source)
+                    return {contents: source, loader: 'js', resolveDir: path.dirname(args.path)}
                 })
                 //The addons of the application are loaded by the require of the bundle, from the extracted tree
                 build.onLoad({filter: /.*/, namespace: 'lakutata-native'}, (args) => ({
@@ -629,19 +685,27 @@ export class NativeCollector {
             }
             //The packages loading their files by paths esbuild cannot follow are kept as a whole
             for (const warning of result?.warnings ?? []) {
-                if (!warning.location || !OWN_FILE.test(warning.location.lineText.slice(warning.location.column, warning.location.column + 200))) continue
-                const dependency: string | undefined = this.packageRoot(realpathSync(path.resolve(warning.location.file)))
-                if (dependency) this.whole.add(dependency)
+                if (!warning.location) continue
+                const file: string = realpathSync(path.resolve(warning.location.file))
+                const dependency: string | undefined = this.packageRoot(file)
+                if (dependency && !this.whole.has(dependency) && loadsFromModuleAt(file, warning)) this.whole.add(dependency)
             }
             //The packages it declares which its code names: the ones it loads by requires esbuild does not follow
-            //(createRequire(import.meta.url)('node-gyp-build')), not the ones installing it (node-gyp, prebuild-install)
-            const sources: string = (result ? Object.keys(result.metafile.inputs).map((input: string): string => realpathSync(path.resolve(input))) : packageFiles(current.root))
-                .filter((file: string): boolean => this.packageRoot(file) === current.root && /\.[cm]?[jt]s$/.test(file))
-                .map((file: string): string => readFileSync(file, 'utf8'))
-                .join('\n')
+            //(createRequire(import.meta.url)('node-gyp-build')), not the ones installing it (node-gyp, prebuild-install).
+            //Named by the string values of its modules; a module the parser does not read names them all
+            const strings: Set<string> = new Set()
+            let namesAll: boolean = false
+            for (const file of (result ? Object.keys(result.metafile.inputs).map((input: string): string => realpathSync(path.resolve(input))) : packageFiles(current.root))) {
+                if (this.packageRoot(file) !== current.root || !SCRIPT.test(file)) continue
+                try {
+                    for (const text of stringsOf(parseModule(readFileSync(file, 'utf8'), file))) strings.add(text)
+                } catch {
+                    namesAll = true
+                }
+            }
             for (const dependency of this.dependencies(current.root)) {
                 if (dependency.root === this.project || included.has(dependency.root)) continue
-                if (!new RegExp(`(['"\`])${dependency.name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\1`).test(sources)) continue
+                if (!namesAll && !strings.has(dependency.name)) continue
                 let entry: string | undefined
                 try {
                     entry = createRequire(path.join(current.root, 'package.json')).resolve(dependency.name)
