@@ -16,8 +16,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const native = process.platform === 'darwin' || process.platform === 'win32'
 
 // The addon not built yet (the scripts of the installation skipped): built now, with the node-gyp of npm, else the
-// one installed
-if (native && !existsSync(path.join(root, 'build/Release/thermal_printer.node'))) {
+// one installed; not with LAKUTATA_SKIP_ADDON_BUILD (the builds needing the declarations only: the API reference of
+// the website)
+if (native && !existsSync(path.join(root, 'build/Release/thermal_printer.node')) && !process.env.LAKUTATA_SKIP_ADDON_BUILD) {
     const gyp = process.env.npm_config_node_gyp || createRequire(import.meta.url).resolve('node-gyp/bin/node-gyp.js')
     const built = spawnSync(process.execPath, [gyp, 'rebuild'], {cwd: root, stdio: 'inherit'})
     if (built.status !== 0) throw new Error('The addon of @lakutata/thermal-printer could not be built (node-gyp rebuild)')

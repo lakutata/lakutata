@@ -16,8 +16,9 @@ import {fileURLToPath} from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // The addon not built yet (the scripts of the installation skipped): built now, with the node-gyp of npm, else the
-// one installed
-if (!existsSync(path.join(root, 'build/Release/serial.node'))) {
+// one installed; not with LAKUTATA_SKIP_ADDON_BUILD (the builds needing the declarations only: the API reference of
+// the website)
+if (!existsSync(path.join(root, 'build/Release/serial.node')) && !process.env.LAKUTATA_SKIP_ADDON_BUILD) {
     const gyp = process.env.npm_config_node_gyp || createRequire(import.meta.url).resolve('node-gyp/bin/node-gyp.js')
     const built = spawnSync(process.execPath, [gyp, 'rebuild'], {cwd: root, stdio: 'inherit'})
     if (built.status !== 0) throw new Error('The addon of @lakutata/serial could not be built (node-gyp rebuild)')

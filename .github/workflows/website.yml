@@ -1,11 +1,19 @@
-# Builds the website (website/) and deploys it to GitHub Pages, on every push to main and by hand (Actions → Website →
-# Run workflow). The repository settings use "GitHub Actions" as the source of Pages.
+# Builds the website (website/) and deploys it to GitHub Pages, on the pushes to main changing what its pages are made
+# of, and by hand (Actions → Website → Run workflow). The repository settings use "GitHub Actions" as the source of Pages.
 name: Website
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    #The pages come from the guides, the READMEs and the package.json of the packages, their declarations (src), the
+    #skill and the website: the tests and the scripts checking the repository do not change them
+    paths-ignore:
+      - '**/src/tests/**'
+      - '**/*.spec.ts'
+      - 'scripts/node-compat/**'
+      - 'scripts/verify-release/**'
+      - 'test-env/**'
 
 permissions:
   contents: read
@@ -27,12 +35,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # The API reference is generated from the type declarations of the built packages
+      # The downloads of npm, kept between the runs (the repository has no lock file at its root)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package.json', 'packages/*/package.json', 'website/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      # The API reference is generated from the type declarations of the built packages: neither the install scripts
+      # (the download of Electron, the native addons built from their sources) nor the addons are needed for them
       - name: Build the packages
-        run: npm install && npm run build
+        env:
+          LAKUTATA_SKIP_ADDON_BUILD: '1'
+        run: npm install --ignore-scripts --no-audit --no-fund && npm run build
       - name: Build the website
         working-directory: website
-        run: npm ci && npm run build
+        run: npm ci --no-audit --no-fund && npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
