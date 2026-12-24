@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/cache",
-  "version": "3.3.2",
+  "version": "3.3.4",
   "description": "The cache component of the lakutata framework (memory, file, Redis, Memcache, MongoDB, SQLite, PostgreSQL, MySQL stores).",
   "keywords": [
     "lakutata",
@@ -54,7 +54,7 @@
     "test:stores": "npm run compile && CACHE_TEST_STORES=1 node --test --test-concurrency=1 \"dist/esm/tests/stores/*.spec.js\""
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.3.2",
+    "@lakutata/core": "~3.3.4",
     "@lakutata/utils": "~3.3.2",
     "@redis/client": "^1.5.0 || ^5.0.0",
     "better-sqlite3": "^12.0.0",
