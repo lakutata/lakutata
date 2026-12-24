@@ -15,12 +15,13 @@ import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
 const require: NodeJS.Require = createRequire(import.meta.url)
 
 /**
- * Whether electron-builder (and Electron) are installed: the installers of the Electron applications are made by it
+ * Whether electron-builder (and Electron) are installed and electron-builder runs on this Node.js: the installers of the
+ * Electron applications are made by it (electron-builder 26 requires ES modules, from Node.js 20.19 and 22.12)
  */
 const ELECTRON_BUILDER: boolean = ((): boolean => {
     try {
-        require.resolve('electron-builder/package.json')
         require.resolve('electron/package.json')
+        require('electron-builder')
         return true
     } catch {
         return false
@@ -161,7 +162,7 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile\) must be true or false/)
     })
 
-    it('makes the installers of an Electron application for another architecture, its native addons built for it', {skip: !ELECTRON_BUILDER && 'electron-builder is not installed'}, async (): Promise<void> => {
+    it('makes the installers of an Electron application for another architecture, its native addons built for it', {skip: !ELECTRON_BUILDER && 'electron-builder is not installed, or does not run on this Node.js'}, async (): Promise<void> => {
         const other: string = process.arch === 'arm64' ? 'x64' : 'arm64'
         const desk: string = mkdtempSync(path.join(tmpdir(), 'lakutata-electron-arch-'))
         try {
