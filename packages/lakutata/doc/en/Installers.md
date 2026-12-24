@@ -32,7 +32,8 @@ specify a newer one with `--node-program`, as for executables.
 | Windows | `nsis`, `msi`, `zip` | `<name>-<version>-x64-setup.exe`, `<name>-<version>-x64.msi`, `<name>-<version>-win-x64.zip` | NSIS, WiX, WinSW |
 
 - **On each platform**: a platform's installers are built on that platform, for the machine's architecture (section 7
-  covers other platforms and architectures); a `pkg` package installs only on Macs of that architecture. The executables
+  covers other platforms and architectures; Electron and NW.js applications also take `--arch`, sections 8 and 9); a
+  `pkg` package installs only on Macs of that architecture. The executables
   use the C library of the system they are built on, so build Linux packages for glibc systems on a glibc system, and
   `apk` packages on Alpine.
 - **The tools** nFPM, NSIS, WiX and WinSW are downloaded once into the tool's cache (`LAKUTATA_CACHE_DIR`).
@@ -274,6 +275,10 @@ and `electron-vue` templates are configured this way.
   (`linux.targets`, `mac.targets`, `win.targets`). Their files are named after the package, without its scope.
 - **`electron`** is merged into the electron-builder configuration: icons, file associations, signing, updates. `name`,
   `appId`, `productName`, the description, the maintainer, the homepage and the license are passed to it too.
+- **The architecture** is the machine's, or the one specified by `--arch` (`x64` or `arm64`, and `ia32` on Windows): for
+  example, an Intel Mac can build installers for Apple silicon Macs. For another architecture, electron-builder
+  downloads that architecture's Electron (it uses `ELECTRON_MIRROR` and its cache), and the native addons must be built
+  for that architecture: otherwise the build fails and lists their packages.
 - **An Electron application is not a service**: it runs in its user's session, and `service` is rejected.
 - **The scripts** run in the `deb` and `rpm` packages (all four), the `pkg` (`preinstall`, `postinstall`) and the
   `nsis` installer (`preinstall`, `postinstall`, `preremove`); the other targets run none.

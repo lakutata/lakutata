@@ -25,7 +25,7 @@ npx lakutata package installer --target pkg     # 只制作其中几种
 | macOS | `pkg`、`tar.gz` | `<name>-<version>-arm64.pkg`、`<name>-<version>-darwin-arm64.tar.gz` | `pkgbuild`、`productbuild` |
 | Windows | `nsis`、`msi`、`zip` | `<name>-<version>-x64-setup.exe`、`<name>-<version>-x64.msi`、`<name>-<version>-win-x64.zip` | NSIS、WiX、WinSW |
 
-- **在各自的平台上制作**：某个平台的安装包需要在该平台上制作，并针对本机的架构（其他平台和架构见第 7 节）；`pkg` 软件包也只能安装在同一架构的 Mac 上。可执行文件使用制作时所在系统的 C 库，因此面向 glibc 系统的 Linux 软件包需要在 glibc 系统上制作，`apk` 软件包需要在 Alpine 上制作。
+- **在各自的平台上制作**：某个平台的安装包需要在该平台上制作，并针对本机的架构（其他平台和架构见第 7 节；Electron 和 NW.js 应用还可以通过 `--arch` 指定架构，见第 8、9 节）；`pkg` 软件包也只能安装在同一架构的 Mac 上。可执行文件使用制作时所在系统的 C 库，因此面向 glibc 系统的 Linux 软件包需要在 glibc 系统上制作，`apk` 软件包需要在 Alpine 上制作。
 - **制作工具** nFPM、NSIS、WiX 和 WinSW 只下载一次，保存在本工具的缓存中（`LAKUTATA_CACHE_DIR`）。`LAKUTATA_NFPM`、`LAKUTATA_NSIS`、`LAKUTATA_WIX` 和 `LAKUTATA_WINSW` 可以指定这些制作工具的其他副本，适用于没有网络的机器，或者 x64 和 arm64 以外的 Linux 架构（nFPM 仅发布了这两种架构的版本）。在 macOS 上无需下载任何工具。
 - **安装包的版本**即为应用 `package.json` 中的 `version`。
 
@@ -227,6 +227,7 @@ jobs:
 
 - **安装包**是 electron-builder 的目标：默认在 Linux 上为 `deb`，在 macOS 上为 `dmg`，在 Windows 上为 `nsis`（`linux.targets`、`mac.targets`、`win.targets`）。文件名取去掉作用域的包名。
 - **`electron`** 会合并到 electron-builder 的配置中：图标、文件关联、签名、更新等。`name`、`appId`、`productName`、描述、维护者、主页和许可证也会传给 electron-builder。
+- **架构**默认为本机的架构，也可以通过 `--arch` 指定（`x64` 或 `arm64`，Windows 上还可以是 `ia32`），因此 Intel 的 Mac 也能制作 Apple 芯片 Mac 的安装包。指定其他架构时，electron-builder 会下载该架构的 Electron（遵循 `ELECTRON_MIRROR` 并使用其缓存），原生插件也必须是为该架构构建的版本，否则制作失败，并列出这些插件所在的包。
 - **Electron 应用不是服务**：该应用在用户的会话中运行，设置 `service` 会被拒绝。
 - **脚本**在 `deb` 和 `rpm` 软件包（全部四种）、`pkg`（`preinstall`、`postinstall`）和 `nsis` 安装程序（`preinstall`、`postinstall`、`preremove`）中执行；其他目标均不执行脚本。
 - **原生插件**按安装时的原样复制，electron-builder 不会重新构建这些插件。基于 Node-API 的插件可以直接运行；对于其他插件，请在打包前安装其为 Electron 构建的版本（`electron-rebuild`；见[原生插件](NativeAddons.md)第 4 节）。

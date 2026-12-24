@@ -526,7 +526,9 @@ homepage and license are passed to electron-builder, and `electron` provides the
 signature, updates…); `addToPath` and the `linux` options other than `targets` and the scripts are not used, and
 `vendor` is used on Linux only. Its native addons are copied as installed (electron-builder does not rebuild them):
 Node-API addons run in Electron unchanged; install the Electron builds of the others before packing
-(`electron-rebuild`). An Electron application is not a service. Its scripts are run by:
+(`electron-rebuild`). `--arch` builds the installers for another architecture (for example, on an Intel Mac for Apple
+silicon Macs): electron-builder downloads that architecture's Electron, and the native addons must be built for it,
+otherwise the build fails and lists their packages. An Electron application is not a service. Its scripts are run by:
 
 | Installer | Scripts |
 |---|---|
@@ -556,7 +558,7 @@ service; its scripts run as for other applications (on macOS, it is removed by d
 | `--target <targets...>` | the installers to build, by default those in the configuration |
 | `--outdir <directory>` | the installers' directory, `dist/installer` by default |
 | `--entry`, `--no-minify` | as for `lakutata package exe` |
-| `--arch <arch>` | an NW.js application's architecture (`x64`, `ia32`, `arm64`), the machine's by default |
+| `--arch <arch>` | the architecture of an Electron or NW.js application (`x64`, `ia32`, `arm64`), the machine's by default; other applications' executables are always built for the machine's architecture |
 
 ## NW.js
 

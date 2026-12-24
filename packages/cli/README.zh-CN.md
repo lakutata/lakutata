@@ -305,7 +305,7 @@ Windows 的安装包在 Windows 上制作。NSIS 安装程序（`<name>-<version
 - Windows（`win.scripts`、`win.<nsis|msi>.scripts`）：PowerShell 脚本（`.ps1`，由 Windows PowerShell 执行；Windows Installer 通过命令行执行脚本，因此每个脚本都不能超出命令行的长度限制，即约 23 KB）。`win.nsis.include` 是由 NSIS 安装程序包含的 NSIS 文件（`.nsh`），安装程序会插入其中的宏：`customHeader`、`customInit`、`customInstall`（在安装的最后）、`customUnInit`、`customUnInstall`（在卸载的开始）。
 - 压缩包（`tar.gz`、`zip`）不执行任何脚本。
 
-Electron 应用（`"runtime": "electron"`）的安装包由 electron-builder 制作，electron-builder 是项目的依赖。应用的主进程连同其依赖（不含 Electron）打包进应用的归档文件，应用的原生插件和资源（`lakutata.resources`：渲染进程和预加载脚本，通过 `resourcesPath()` 读取）放在归档旁边，即 Electron 的资源目录中。应用的安装包由 electron-builder 的目标（target）决定，目标通过 `linux.targets`、`mac.targets`、`win.targets` 设置（默认在 Linux 上为 `deb`，在 macOS 上为 `dmg`，在 Windows 上为 `nsis`）。`name`、`appId`、`productName`、描述、维护者、主页和许可证会传给 electron-builder，其余配置由 `electron` 给出（图标、文件关联、签名、更新等）；`addToPath` 以及 `linux` 中除 `targets` 和脚本以外的选项均不使用，`vendor` 只在 Linux 上使用。原生插件按安装时的原样复制（electron-builder 不会重新构建这些插件）：基于 Node-API 的插件可以直接在 Electron 中运行；对于其他插件，请在打包前安装其为 Electron 构建的版本（`electron-rebuild`）。Electron 应用不是服务。各种安装包执行的脚本如下：
+Electron 应用（`"runtime": "electron"`）的安装包由 electron-builder 制作，electron-builder 是项目的依赖。应用的主进程连同其依赖（不含 Electron）打包进应用的归档文件，应用的原生插件和资源（`lakutata.resources`：渲染进程和预加载脚本，通过 `resourcesPath()` 读取）放在归档旁边，即 Electron 的资源目录中。应用的安装包由 electron-builder 的目标（target）决定，目标通过 `linux.targets`、`mac.targets`、`win.targets` 设置（默认在 Linux 上为 `deb`，在 macOS 上为 `dmg`，在 Windows 上为 `nsis`）。`name`、`appId`、`productName`、描述、维护者、主页和许可证会传给 electron-builder，其余配置由 `electron` 给出（图标、文件关联、签名、更新等）；`addToPath` 以及 `linux` 中除 `targets` 和脚本以外的选项均不使用，`vendor` 只在 Linux 上使用。原生插件按安装时的原样复制（electron-builder 不会重新构建这些插件）：基于 Node-API 的插件可以直接在 Electron 中运行；对于其他插件，请在打包前安装其为 Electron 构建的版本（`electron-rebuild`）。`--arch` 为其他架构制作安装包（例如在 Intel 的 Mac 上为 Apple 芯片的 Mac 制作）：electron-builder 会下载该架构的 Electron，原生插件也必须是为该架构构建的版本，否则制作失败，并列出这些插件所在的包。Electron 应用不是服务。各种安装包执行的脚本如下：
 
 | 安装包 | 脚本 |
 |---|---|
@@ -323,7 +323,7 @@ NW.js 应用（`"runtime": "nwjs"`）的安装包中是应用所用 NW.js（`lak
 | `--target <targets...>` | 要制作的安装包，默认为配置中指定的安装包 |
 | `--outdir <directory>` | 安装包的输出目录，默认 `dist/installer` |
 | `--entry`、`--no-minify` | 与 `lakutata package exe` 相同 |
-| `--arch <arch>` | NW.js 应用的架构（`x64`、`ia32`、`arm64`），默认为本机的架构 |
+| `--arch <arch>` | Electron 或 NW.js 应用的架构（`x64`、`ia32`、`arm64`），默认为本机的架构；其他应用的可执行文件始终按本机的架构制作 |
 
 ## NW.js
 

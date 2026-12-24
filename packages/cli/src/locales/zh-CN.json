@@ -101,7 +101,7 @@
             "entry": "应用编译后的入口（默认是 package.json 的 main）",
             "minify": "压缩嵌入可执行文件的包",
             "nodeProgram": "嵌入可执行文件的 node 程序（Node.js 20.12、21.7 或更高版本）：用另一个 Node.js 代替运行本命令的那个，这样在较旧的 Node.js 上也能生成可执行文件",
-            "arch": "NW.js 应用的架构（默认是本机的架构）：32 位 Windows（Windows 7）用 ia32"
+            "arch": "Electron 或 NW.js 应用的架构（默认是本机的架构）：在 Intel 的 Mac 上为 Apple 芯片的 Mac 制作时用 arm64，32 位 Windows（Windows 7）用 ia32"
           }
         }
       },
