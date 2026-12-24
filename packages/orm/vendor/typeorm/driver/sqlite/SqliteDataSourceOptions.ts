@@ -2,9 +2,9 @@ import type { BaseDataSourceOptions } from "../../data-source/BaseDataSourceOpti
 import type { BuiltinSqliteDatabase } from "./BuiltinSqlite"
 
 /**
- * lakutata: the connection options of the SQLite built in the runtime: `node:sqlite` on Node.js (22.13 and later,
- * Electron and NW.js on such a Node.js included), `bun:sqlite` on Bun and in the executables compiled by Bun. No package
- * is installed for it. The database is the one of better-sqlite3: the same file, the same SQL, the same results.
+ * lakutata: the connection options of the SQLite built in the runtime: `node:sqlite` on Node.js 22.13 and later (and
+ * on the runtimes whose Node.js has it), `bun:sqlite` on Bun and in the executables compiled by Bun. No package is
+ * installed for it. The database is the one of better-sqlite3: the same file, the same SQL, the same results.
  *
  * @example
  * import {buildDatabaseOptions} from 'lakutata/provider/database'

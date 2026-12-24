@@ -270,6 +270,15 @@ describe('The database type sqlite (the SQLite of the runtime)', (): void => {
         }
     }))
 
+    it('gives no rows for the statements returning nothing and writing nothing before Node.js 22.16, the last rowid since', {skip: !BUILTIN && 'no SQLite in the runtime'}, async (): Promise<void> => {
+        const source: DataSource = await new DataSource({type: 'sqlite', database: ':memory:', entities: [Shelf, Volume], synchronize: true}).initialize()
+        await source.getRepository(Shelf).save({name: 'a', placed: new Date(0)})
+        //Read as rows by their programs (no columns()); run by their columns, as by better-sqlite3 and bun:sqlite
+        const byProgram: boolean = !COLUMNS && !process.versions.bun
+        for (const sql of ['PRAGMA foreign_keys = ON', 'BEGIN', 'COMMIT']) assert.deepStrictEqual(await source.query(sql), byProgram ? [] : 1, sql)
+        await source.destroy()
+    })
+
     it('reads the rows of the statements returning rows by their programs, as by their columns', {skip: (!BUILTIN || !!process.versions.bun) && 'no node:sqlite'}, (): void => {
         const {DatabaseSync} = load('node:sqlite')
         const database = new DatabaseSync(':memory:')

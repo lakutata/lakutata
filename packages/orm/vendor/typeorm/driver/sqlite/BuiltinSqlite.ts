@@ -242,8 +242,10 @@ function call<Result>(run: () => Result): Result {
 /**
  * Whether the program of a statement of `node:sqlite` returns rows, before Node.js 22.16 (no `columns()`): it has a
  * `ResultRow`, or it writes nothing (the pragmas of the tables, whose programs give no `ResultRow` when they find
- * nothing). A statement which does not return rows either way (`BEGIN`, a pragma setting a value) is read: its result
- * is empty. A statement which cannot be explained (`EXPLAIN` itself) returns rows
+ * nothing). The rows, the counts of the rows changed and the rowids inserted are the ones of better-sqlite3; a
+ * statement returning nothing and writing nothing (`BEGIN`, a pragma setting a value) is read as rows: its result is
+ * no rows, where better-sqlite3 gives the last rowid inserted. A statement which cannot be explained (`EXPLAIN`
+ * itself) returns rows
  *
  * @param database a `DatabaseSync`
  * @param sql the statement
@@ -287,10 +289,6 @@ class Statement implements BuiltinSqliteStatement {
         protected readonly sql: string,
         public readonly reader: boolean,
         protected readonly verbose: Function | null | undefined,
-        protected readonly counts?: () => {
-            changes: number
-            lastInsertRowid: number
-        },
     ) {}
 
     all(...parameters: unknown[]): unknown[] {
@@ -305,9 +303,7 @@ class Statement implements BuiltinSqliteStatement {
 
     run(...parameters: unknown[]): { changes: number; lastInsertRowid: number } {
         this.verbose?.(this.sql)
-        //The older releases of Bun give no counts: read from the database
-        const result =
-            call(() => this.statement.run(...parameters)) ?? this.counts!()
+        const result = call(() => this.statement.run(...parameters))
         return {
             changes: Number(result.changes),
             lastInsertRowid: Number(result.lastInsertRowid),
@@ -359,12 +355,6 @@ export function builtinSqlite(): BuiltinSqlite {
                     sql,
                     statement.columnNames.length > 0,
                     this.options.verbose,
-                    () =>
-                        this.database
-                            .prepare(
-                                "SELECT changes() AS changes, last_insert_rowid() AS lastInsertRowid",
-                            )
-                            .get(),
                 )
             }
 
