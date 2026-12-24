@@ -1,6 +1,6 @@
 import {describe, it} from 'node:test'
 import assert from 'node:assert'
-import {execFileSync, execSync} from 'node:child_process'
+import {execFileSync, execSync, spawnSync, type SpawnSyncReturns} from 'node:child_process'
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import * as nodeModule from 'node:module'
 import {tmpdir} from 'node:os'
@@ -269,8 +269,11 @@ try {
     console.log(JSON.stringify({error: error.message, name: error.constructor.name}))
 }
 `)
-        const output: string = execFileSync(process.execPath, ['--no-warnings', '--import', './register.mjs', 'sqlite.mjs'], {cwd: directory, encoding: 'utf8'})
-        const result = JSON.parse(output.trim().split('\n').at(-1)!)
+        const run: SpawnSyncReturns<string> = spawnSync(process.execPath, ['--import', './register.mjs', 'sqlite.mjs'], {cwd: directory, encoding: 'utf8', timeout: 60000})
+        assert.strictEqual(run.status, 0, run.stderr)
+        //Loaded without the ExperimentalWarning of Node.js
+        assert.doesNotMatch(run.stderr, /SQLite is an experimental feature/)
+        const result = JSON.parse(run.stdout.trim().split('\n').at(-1)!)
         if (process.getBuiltinModule?.('node:sqlite')) assert.deepStrictEqual(result, {values: [{x: 1}, 2], deleted: true, rows: [['app:a', '{"value":{"x":1}}']]})
         else assert.deepStrictEqual(result, {error: `The SQLite store needs the package "better-sqlite3" on Node.js ${process.version}, which has no node:sqlite (Node.js 22.13 and later): run "npm install better-sqlite3".`, name: 'CacheDriverNotFoundException'})
     }))

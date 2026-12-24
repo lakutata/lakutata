@@ -26,6 +26,26 @@ interface SqliteDatabase {
 type SqliteDriver = new (filename: string) => SqliteDatabase
 
 /**
+ * Load node:sqlite without the ExperimentalWarning Node.js prints once when it loads it (Node.js 22, and 24 before
+ * 24.15): the other warnings are emitted
+ * @param load
+ */
+function withoutSqliteWarning<Result>(load: () => Result): Result {
+    const emitWarning: typeof process.emitWarning = process.emitWarning
+    process.emitWarning = function (warning: string | Error, ...rest: any[]): void {
+        const type: unknown = typeof rest[0] === 'string' ? rest[0] : rest[0]?.type
+        const message: unknown = typeof warning === 'string' ? warning : warning?.message
+        if (type === 'ExperimentalWarning' && typeof message === 'string' && message.startsWith('SQLite ')) return
+        return (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest)
+    } as typeof process.emitWarning
+    try {
+        return load()
+    } finally {
+        process.emitWarning = emitWarning
+    }
+}
+
+/**
  * The SQLite of the store, whose classes have the same API (the class Database of better-sqlite3 is its module itself):
  * `bun:sqlite` on Bun, which does not load better-sqlite3; on Node.js better-sqlite3 when it is installed, else the
  * `node:sqlite` of Node.js 22.13 and later
@@ -36,7 +56,7 @@ async function sqliteDriver(): Promise<SqliteDriver> {
         return await loadDriver<SqliteDriver>('default', 'better-sqlite3')
     } catch (error) {
         if (!(error instanceof CacheDriverNotFoundException)) throw error
-        const builtin: { DatabaseSync: SqliteDriver } | undefined = process.getBuiltinModule?.('node:sqlite') as { DatabaseSync: SqliteDriver } | undefined
+        const builtin: { DatabaseSync: SqliteDriver } | undefined = withoutSqliteWarning((): unknown => process.getBuiltinModule?.('node:sqlite')) as { DatabaseSync: SqliteDriver } | undefined
         if (builtin) return builtin.DatabaseSync
         const exception: CacheDriverNotFoundException = isPackaged() ?
             new CacheDriverNotFoundException('The SQLite store needs the package "better-sqlite3" on Node.js {version}, which has no node:sqlite (Node.js 22.13 and later), and it was not installed when the application was bundled: install it in the project, then bundle the application again.', {version: process.version}) :
