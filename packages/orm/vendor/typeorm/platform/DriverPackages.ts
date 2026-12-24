@@ -39,7 +39,9 @@ export function requireDriverPackage(name: string): any {
             return require("@sap/hana-client/extension/Stream")
         case "sql.js":
             return require("sql.js")
-        case "node:sqlite": // lakutata: the SQLite built in Node.js (22.13 and later)
+        //node-compat: node:sqlite (required by the type sqlite only, in a try)
+        case "node:sqlite": // lakutata: the SQLite built into Node.js (22.13 and later)
+            //node-compat: node:sqlite
             return require("node:sqlite")
         case "bun:sqlite": // lakutata: the SQLite built in Bun
             return require("bun:sqlite")

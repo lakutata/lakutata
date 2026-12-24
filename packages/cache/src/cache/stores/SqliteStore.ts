@@ -56,6 +56,7 @@ async function sqliteDriver(): Promise<SqliteDriver> {
         return await loadDriver<SqliteDriver>('default', 'better-sqlite3')
     } catch (error) {
         if (!(error instanceof CacheDriverNotFoundException)) throw error
+        //node-compat: node:sqlite, process.getBuiltinModule (optional: undefined on a Node.js without them, which then throws the exception naming better-sqlite3)
         const builtin: { DatabaseSync: SqliteDriver } | undefined = withoutSqliteWarning((): unknown => process.getBuiltinModule?.('node:sqlite')) as { DatabaseSync: SqliteDriver } | undefined
         if (builtin) return builtin.DatabaseSync
         const exception: CacheDriverNotFoundException = isPackaged() ?

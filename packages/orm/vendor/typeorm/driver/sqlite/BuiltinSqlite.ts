@@ -399,6 +399,7 @@ export function builtinSqlite(): BuiltinSqlite {
     }
     let sqlite: any
     try {
+        //node-compat: node:sqlite (in a try: a Node.js without it throws the error naming sqljs and better-sqlite3)
         sqlite = withoutSqliteWarning(() => requireDriverPackage("node:sqlite"))
     } catch (cause) {
         const error = new TypeORMError(
