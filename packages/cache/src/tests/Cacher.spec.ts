@@ -2,6 +2,7 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync, execSync} from 'node:child_process'
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import * as nodeModule from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {Container} from '@lakutata/core'
@@ -48,6 +49,12 @@ const BUN: boolean = ((): boolean => {
  * 20.6 it is behind a flag
  */
 const NO_RESOLVE: string | false = typeof import.meta.resolve === 'function' ? false : 'import.meta.resolve needs Node.js 18.19, 20.6 or later'
+
+/**
+ * Why a test refusing the resolution of a package in the scripts it runs (a hook of the modules) is skipped: before
+ * Node.js 18.19 and 20.6 module.register is missing
+ */
+const NO_HOOKS: string | false = typeof (nodeModule as { register?: unknown }).register === 'function' ? false : 'module.register needs Node.js 18.19, 20.6 or later'
 
 describe('Cacher', (): void => {
 
@@ -234,6 +241,38 @@ await container.destroy()
 `)
         const output: string = execFileSync('bun', [script], {cwd: directory, encoding: 'utf8', shell: process.platform === 'win32'})
         assert.deepStrictEqual(JSON.parse(output.trim()), [[{x: 1}, 2], true, null])
+    }))
+
+    it('caches in SQLite on Node.js without better-sqlite3, with node:sqlite (Node.js 22.13 and later)', {skip: NO_RESOLVE || NO_HOOKS}, async (): Promise<void> => inDirectory(async (directory: string): Promise<void> => {
+        //better-sqlite3 not installed: its resolution refused by a hook of the modules
+        await writeFile(path.join(directory, 'hooks.mjs'), `export async function resolve(specifier, context, next) {
+    if (specifier === 'better-sqlite3') throw Object.assign(new Error(\`Cannot find package 'better-sqlite3' imported from \${context.parentURL}\`), {code: 'ERR_MODULE_NOT_FOUND'})
+    return next(specifier, context)
+}
+`)
+        await writeFile(path.join(directory, 'register.mjs'), 'import {register} from \'node:module\'\nregister(\'./hooks.mjs\', import.meta.url)\n')
+        const database: string = path.join(directory, 'cache.db')
+        await writeFile(path.join(directory, 'sqlite.mjs'), `const {Container} = await import(${JSON.stringify(import.meta.resolve('@lakutata/core'))})
+const {Cacher} = await import(${JSON.stringify(import.meta.resolve('../exports/Cache.js'))})
+const container = new Container()
+try {
+    const cacher = await container.set(Cacher, {stores: {type: 'sqlite', database: ${JSON.stringify(database)}, table: 'kv', namespace: 'app'}})
+    await cacher.multipleSet([{key: 'a', value: {x: 1}}, {key: 'b', value: 2}])
+    const values = await cacher.multipleGet(['a', 'b'])
+    const deleted = await cacher.del('b')
+    await container.destroy()
+    //The rows in the file, read by node:sqlite
+    const {DatabaseSync} = process.getBuiltinModule('node:sqlite')
+    const file = new DatabaseSync(${JSON.stringify(database)})
+    console.log(JSON.stringify({values, deleted, rows: file.prepare('SELECT key, value FROM kv').all().map((row) => [row.key, row.value])}))
+} catch (error) {
+    console.log(JSON.stringify({error: error.message, name: error.constructor.name}))
+}
+`)
+        const output: string = execFileSync(process.execPath, ['--no-warnings', '--import', './register.mjs', 'sqlite.mjs'], {cwd: directory, encoding: 'utf8'})
+        const result = JSON.parse(output.trim().split('\n').at(-1)!)
+        if (process.getBuiltinModule?.('node:sqlite')) assert.deepStrictEqual(result, {values: [{x: 1}, 2], deleted: true, rows: [['app:a', '{"value":{"x":1}}']]})
+        else assert.deepStrictEqual(result, {error: `The SQLite store needs the package "better-sqlite3" on Node.js ${process.version}, which has no node:sqlite (Node.js 22.13 and later): run "npm install better-sqlite3".`, name: 'CacheDriverNotFoundException'})
     }))
 
     it('reports the missing drivers', async (): Promise<void> => {

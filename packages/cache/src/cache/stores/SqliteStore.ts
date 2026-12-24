@@ -1,6 +1,8 @@
+import {isPackaged} from '@lakutata/core'
 import {SerializedCacheStore, SerializedEntry} from './SerializedCacheStore.js'
 import {SqliteCacheOptions} from '../options/SqliteCacheOptions.js'
 import {loadDriver} from '../lib/LoadDriver.js'
+import {CacheDriverNotFoundException} from '../exceptions/CacheDriverNotFoundException.js'
 
 type SqliteRow = {
     key: string
@@ -22,6 +24,27 @@ interface SqliteDatabase {
 }
 
 type SqliteDriver = new (filename: string) => SqliteDatabase
+
+/**
+ * The SQLite of the store, whose classes have the same API (the class Database of better-sqlite3 is its module itself):
+ * `bun:sqlite` on Bun, which does not load better-sqlite3; on Node.js better-sqlite3 when it is installed, else the
+ * `node:sqlite` of Node.js 22.13 and later
+ */
+async function sqliteDriver(): Promise<SqliteDriver> {
+    if (process.versions.bun) return (await loadDriver<{ Database: SqliteDriver }>('Database', 'bun:sqlite')).Database
+    try {
+        return await loadDriver<SqliteDriver>('default', 'better-sqlite3')
+    } catch (error) {
+        if (!(error instanceof CacheDriverNotFoundException)) throw error
+        const builtin: { DatabaseSync: SqliteDriver } | undefined = process.getBuiltinModule?.('node:sqlite') as { DatabaseSync: SqliteDriver } | undefined
+        if (builtin) return builtin.DatabaseSync
+        const exception: CacheDriverNotFoundException = isPackaged() ?
+            new CacheDriverNotFoundException('The SQLite store needs the package "better-sqlite3" on Node.js {version}, which has no node:sqlite (Node.js 22.13 and later), and it was not installed when the application was bundled: install it in the project, then bundle the application again.', {version: process.version}) :
+            new CacheDriverNotFoundException('The SQLite store needs the package "better-sqlite3" on Node.js {version}, which has no node:sqlite (Node.js 22.13 and later): run "npm install better-sqlite3".', {version: process.version})
+        exception.cause = error.cause
+        throw exception
+    }
+}
 
 /**
  * The table name of 2.x: the alphanumeric characters, starting with a letter
@@ -69,9 +92,7 @@ export class SqliteStore extends SerializedCacheStore {
     }
 
     public async connect(): Promise<void> {
-        //Bun does not load better-sqlite3: its own bun:sqlite has the same API. The class Database of better-sqlite3 is
-        //the module itself
-        const driver: SqliteDriver = process.versions.bun ? (await loadDriver<{ Database: SqliteDriver }>('Database', 'bun:sqlite')).Database : await loadDriver<SqliteDriver>('default', 'better-sqlite3')
+        const driver: SqliteDriver = await sqliteDriver()
         this.database = new driver(this.options.database)
         this.database.exec(`PRAGMA busy_timeout = ${this.options.busyTimeout ?? 10000}`)
         this.run(`CREATE TABLE IF NOT EXISTS ${this.table}(key VARCHAR(255) PRIMARY KEY, value TEXT)`)
