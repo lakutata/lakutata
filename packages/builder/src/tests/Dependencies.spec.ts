@@ -1,7 +1,7 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync, execSync} from 'node:child_process'
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {buildExecutable, bundleProject} from '../index.js'
@@ -263,7 +263,8 @@ exports.run = async () => {
         outside: code(() => require('outside')),
         absent: code(() => require(path.join(__dirname, 'absent.js'))),
         self: require('framework/package.json').name,
-        value: runtimeRequire(path.join(__dirname, 'chunks', 'a.js')).value
+        value: runtimeRequire(path.join(__dirname, 'chunks', 'a.js')).value,
+        linked: require('lin' + 'ked').value
     }
 }
 `
@@ -278,8 +279,8 @@ export const early = resources ? require(path.join(resources, 'srv', 'early.js')
             'build/index.js': `import {early} from './early.js'
 import {createRequire} from 'node:module'
 import path from 'node:path'
-const framework = createRequire(path.join(globalThis[Symbol.for('lakutata.packaged')].resources(), 'srv', 'package.json'))('framework')
-framework.run().then((results) => console.log(JSON.stringify({early: early, ...results})))
+const require = createRequire(path.join(globalThis[Symbol.for('lakutata.packaged')].resources(), 'srv', 'package.json'))
+require('framework').run().then((results) => console.log(JSON.stringify({early: early, ...results})))
 `,
             //A package of the project the directory is in, not in the directory
             'node_modules/outside/package.json': JSON.stringify({name: 'outside', version: '1.0.0', main: 'index.js'}),
@@ -304,11 +305,16 @@ framework.run().then((results) => console.log(JSON.stringify({early: early, ...r
             //A package of addons of the directory: its addon is loaded from the copy, not put into the native tree
             'server/node_modules/fake-addon/package.json': JSON.stringify({name: 'fake-addon', version: '1.0.0', main: 'index.js'}),
             'server/node_modules/fake-addon/index.js': 'module.exports = require(\'./build/Release/fake.node\')\n',
-            'server/node_modules/fake-addon/build/Release/fake.node': 'not loaded'
+            'server/node_modules/fake-addon/build/Release/fake.node': 'not loaded',
+            //A package linked into the node_modules of the directory, as pnpm links them
+            'server/node_modules/.store/linked@1.0.0/node_modules/linked/package.json': JSON.stringify({name: 'linked', version: '1.0.0', main: 'index.js'}),
+            'server/node_modules/.store/linked@1.0.0/node_modules/linked/index.js': 'exports.value = \'linked\'\n'
         })
+        symlinkSync(path.join(project, 'server', 'node_modules', '.store', 'linked@1.0.0', 'node_modules', 'linked'), path.join(project, 'server', 'node_modules', 'linked'), 'junction')
         const expected: string = JSON.stringify({
             early: 'early', manifest: 'manifest page', chunk: 'a', pattern: 'b', internal: 'internal node', resolved: 'chunks/a.js', paths: 'chunks/b.js', dirname: 'srv/node_modules/framework/lib',
-            json: 42, esm: 'srv/node_modules/framework/lib', commonjs: 'object', optional: 'MODULE_NOT_FOUND', outside: 'MODULE_NOT_FOUND', absent: 'MODULE_NOT_FOUND', self: 'framework', value: 'a'
+            json: 42, esm: 'srv/node_modules/framework/lib', commonjs: 'object', optional: 'MODULE_NOT_FOUND', outside: 'MODULE_NOT_FOUND', absent: 'MODULE_NOT_FOUND', self: 'framework', value: 'a',
+            linked: 'linked'
         })
         //Bundled for node, out of the project: the directory is loaded from its copy by node itself
         const bundled = await bundleProject({project: project, outfile: path.join(work, 'declared-node', 'main.cjs')})
@@ -323,7 +329,7 @@ framework.run().then((results) => console.log(JSON.stringify({early: early, ...r
         renameSync(compiled.directory!, moved)
         const copy: string = path.join(moved, 'resources', 'srv')
         const scripts: string[] = readdirSync(copy, {recursive: true}).map(String).filter((file: string): boolean => /\.(c|m)?js$/.test(file) && path.basename(file) !== 'manifest.js')
-        assert.strictEqual(scripts.length, 9, scripts.join(', '))
+        assert.strictEqual(scripts.length, 11, scripts.join(', '))
         for (const script of scripts) writeFileSync(path.join(copy, script), `throw new Error('loaded from the disk: ${script.split(path.sep).join('/')}')\n`)
         assert.ok(!existsSync(path.join(moved, 'native', 'node_modules', 'fake-addon')))
         assert.strictEqual(execFileSync(path.join(moved, path.basename(compiled.file)), [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), expected)

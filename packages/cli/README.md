@@ -342,8 +342,8 @@ declared in `lakutata.resources` in its `package.json`, as a list of `{from, to}
 `from` is a file or directory in the project, and `to` its path among the resources, in `dist/<name>.resources/`, which
 is distributed with the bundle. The application finds them through `resourcesPath()` from `lakutata` (`undefined` when
 it does not run packed, which `isPackaged()` indicates). A directory whose code the application runs (the standalone
-build of Next.js) is declared with `"code": true`: an executable compiled by Bun holds its scripts (below), and the other
-forms load it from its copy.
+build of Next.js) is declared with `"code": true`: an executable compiled by Bun contains its scripts (see below), and
+the other forms load it from its copy.
 
 ### `lakutata package exe`
 

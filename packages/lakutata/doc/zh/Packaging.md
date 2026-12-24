@@ -142,7 +142,7 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
 }
 ```
 
-如果应用要运行某个目录中的代码，例如构建到一个目录中的框架服务端（`web-next` 模板中 Next.js 的 standalone 构建），请用 `"code": true` 声明该目录：
+如果应用要运行某个目录中的代码，例如框架构建出的服务端目录（`web-next` 模板中 Next.js 的 standalone 构建），请用 `"code": true` 声明该目录：
 
 ```json
 {
@@ -152,7 +152,7 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
 }
 ```
 
-在由 Bun 编译的可执行文件中（`--compile`），该目录中的脚本（`.js`、`.cjs` 和 `.mjs` 文件）与应用一起编译进可执行文件。该目录仍会复制到资源中，因为其中的模块要按路径读取自己的文件（manifest、JSON 文件、原生插件）。每个模块的 `__dirname`、`__filename` 和 `import.meta.url` 指向它在这份副本中的文件，模块发出的请求按 Node.js 的规则在副本上解析，解析到的脚本则从可执行文件中加载。应用可以用 `createRequire()` 传入副本中的路径进入该目录，也可以对指向副本的绝对路径使用 `require()` 或 `import()`。目录中没有的包不会从项目中获取：加载这样的包会抛出 `MODULE_NOT_FOUND`，与从副本加载时相同。其他打包形式与未声明时一样，从副本加载该目录。
+在由 Bun 编译的可执行文件中（`--compile`），该目录中的脚本（`.js`、`.cjs` 和 `.mjs` 文件）与应用一起编译进可执行文件。该目录仍会复制到资源中，因为其中的模块要按路径读取自己的文件（manifest、JSON 文件、原生插件）。每个模块的 `__dirname`、`__filename` 和 `import.meta.url` 指向它在这份副本中的位置，模块发出的请求按 Node.js 的规则在副本上解析，解析到的脚本则从可执行文件中加载。应用可以用 `createRequire()` 传入副本中的路径进入该目录，也可以对指向副本的绝对路径使用 `require()` 或 `import()`。目录中没有的包不会从项目中打包进来：加载这样的包会抛出 `MODULE_NOT_FOUND`。其他打包形式与未声明时一样，从副本加载该目录。
 
 `isPackaged()` 和 `resourcesPath()`（来自 `lakutata`）反映应用的运行方式：
 

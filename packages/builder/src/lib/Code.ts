@@ -30,9 +30,10 @@ const NAMESPACE: string = 'lakutata-code'
 const CODE_RESOLVING: string = 'lakutataCodeResolving'
 
 /**
- * The runtime, in the modules of the bundle
+ * The runtime, in the modules of the bundle: registered by the first import of the entry (not by a require, which may be
+ * a variable of the module: const require = createRequire(...))
  */
-const ACCESS: string = `require(${JSON.stringify(RUNTIME)})`
+const ACCESS: string = 'globalThis[Symbol.for("lakutata.code")]'
 
 const SCRIPT: RegExp = /\.(c|m)?js$/
 
@@ -115,9 +116,10 @@ function isReference(parent: any, field: string): boolean {
 export class CodeDirectories {
 
     /**
-     * The scripts of the directories, by their real paths: their paths in the resources
+     * The scripts of the directories, by their paths in the resources (the links in them are followed, as the resources
+     * are copied): their real paths
      */
-    protected readonly keys: Map<string, string> = new Map()
+    protected readonly scripts: Map<string, string> = new Map()
 
     /**
      * The directories (their real paths), and their paths in the resources
@@ -125,9 +127,14 @@ export class CodeDirectories {
     protected readonly roots: CodeDirectory[]
 
     /**
-     * The real path of the entry of the application: the table is registered by its first module
+     * The real path of the entry of the application: the table is registered by its first import
      */
     protected readonly entry: string
+
+    /**
+     * Whether the entry registers the table
+     */
+    public registered: boolean = false
 
     /**
      * @param directories the directories declared as code
@@ -138,9 +145,7 @@ export class CodeDirectories {
         this.roots = directories.map(({source, to}): CodeDirectory => ({source: realpathSync(source), to: to}))
         this.entry = realpathSync(entry)
         for (const file of [...files].sort((a: NativeFile, b: NativeFile): number => a.path.localeCompare(b.path))) {
-            if (!SCRIPT.test(file.path) || !this.roots.some(({to}): boolean => file.path.startsWith(`${to}/`))) continue
-            const real: string = realpathSync(file.source)
-            if (!this.keys.has(real)) this.keys.set(real, file.path)
+            if (SCRIPT.test(file.path) && this.roots.some(({to}): boolean => file.path.startsWith(`${to}/`))) this.scripts.set(file.path, realpathSync(file.source))
         }
     }
 
@@ -162,21 +167,12 @@ export class CodeDirectories {
     }
 
     /**
-     * The path of a file of the directories in the resources
+     * The path of a file of the directories in the resources: the one of its real path, as node names a module
      * @param file its real path
      */
     protected keyOf(file: string): string {
-        const known: string | undefined = this.keys.get(file)
-        if (known) return known
         const root: CodeDirectory = this.rootOf(file)!
         return `${root.to}/${path.relative(root.source, file).split(path.sep).join('/')}`
-    }
-
-    /**
-     * The number of scripts of the directories compiled with the application
-     */
-    public get size(): number {
-        return this.keys.size
     }
 
     /**
@@ -184,7 +180,8 @@ export class CodeDirectories {
      */
     protected runtimeSource(): string {
         const config: CodeRuntimeConfig = {roots: this.roots.map(({to}): string => to)}
-        const table: string[] = [...this.keys].sort(([, a], [, b]): number => a.localeCompare(b)).map(([file, key]): string => `${JSON.stringify(key)}: function () { return require(${JSON.stringify(file)}) }`)
+        //A script reached by several paths (the links of the directory) is one module
+        const table: string[] = [...this.scripts].map(([key, file]): string => `${JSON.stringify(key)}: function () { return require(${JSON.stringify(file)}) }`)
         return `var code = (${lakutataCode.toString()})(${JSON.stringify(config)}, {\n${table.join(',\n')}\n}, require);\nglobalThis[Symbol.for("lakutata.code")] = code;\nmodule.exports = code;\n`
     }
 
@@ -252,6 +249,7 @@ export class CodeDirectories {
             if (node.type === 'CallExpression' && calleeName(node.callee) === 'createRequire' && node.arguments.length >= 1 && !isImportMeta(node.arguments[0], 'url')) edits.push({start: node.callee.start, end: node.callee.end, text: `${ACCESS}.createRequire`})
         })
         if (entry) {
+            this.registered = true
             //After the directives, on the line of the first statement (the lines of the warnings are the ones of the module)
             let at: number = program.body[0]?.start ?? source.length
             for (const statement of program.body) {

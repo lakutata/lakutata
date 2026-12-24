@@ -310,6 +310,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
         return {code: result.outputFiles[0].text, inputs: inputs}
     }
     const application = await bundle(entry, outfile, true)
+    //The table of the directories declared as code is registered by the first import of the entry
+    if (codeDirectories && !codeDirectories.registered) throw new Error(`The entry ${path.relative(project, entry)} is not a JavaScript module (.js, .cjs, .mjs): the resources declared as code are compiled with the application from its JavaScript entry`)
     let code: string = application.code
     //The scripts of the workers, until the ones they start are bundled too
     const scripts: Map<string, string> = new Map()

@@ -201,8 +201,8 @@ project (it may be outside the package, such as `../ui/dist`), and `to` is its p
 }
 ```
 
-A directory whose code the application runs, such as the server of a framework built into a directory (the standalone
-build of Next.js in the `web-next` template), is declared with `"code": true`:
+A directory whose code the application runs, such as a framework's server build (the standalone build of Next.js in the
+`web-next` template), is declared with `"code": true`:
 
 ```json
 {
@@ -215,11 +215,11 @@ build of Next.js in the `web-next` template), is declared with `"code": true`:
 In an executable compiled by Bun (`--compile`), the scripts of the directory (its `.js`, `.cjs` and `.mjs` files) are
 compiled into the executable together with the application. The directory is still copied to the resources, because its
 modules read their own files by path (manifests, JSON files, native addons). In each module, `__dirname`, `__filename`
-and `import.meta.url` refer to its file in that copy, and requests are resolved against the copy as Node.js resolves
+and `import.meta.url` give its location in that copy, and requests are resolved against the copy as Node.js resolves
 them; a script they resolve to is loaded from the executable. The application enters the directory through
 `createRequire()` with a path in the copy, or through `require()` or `import()` with an absolute path into it. A package
-that is not in the directory is not taken from the project: loading it throws `MODULE_NOT_FOUND`, as it would from the
-copy. The other forms of packaging load the directory from the copy, as without the declaration.
+that is not in the directory is not bundled from the project: loading it throws `MODULE_NOT_FOUND`. The other forms of
+packaging load the directory from the copy, as without the declaration.
 
 `isPackaged()` and `resourcesPath()` (from `lakutata`) tell the application how it runs:
 
