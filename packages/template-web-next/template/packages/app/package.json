@@ -29,7 +29,8 @@
     "resources": [
       {
         "from": "../ui/.next/standalone",
-        "to": "ui"
+        "to": "ui",
+        "code": true
       }
     ]
   }

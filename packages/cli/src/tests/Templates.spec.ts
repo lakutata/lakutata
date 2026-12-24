@@ -1,7 +1,7 @@
 import {after, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFile, type ExecFileException, execFileSync, execSync, spawn} from 'node:child_process'
-import {constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -226,8 +226,11 @@ type PageAsset = { path: string, file: string }
  * @param assets the files a page loads
  * @param options of lakutata package exe
  * @param resources whether the application has resources (otherwise, compiled by Bun, no JavaScript is next to it)
+ * @param served what is done with the directory of the executable made before it runs (the directory it is moved to),
+ * what is checked while it serves
  */
-async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory'], resources: boolean = true): Promise<string> {
+async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory'], resources: boolean = true,
+                                   served: { prepare?: (directory: string) => string | void, check?: (port: number) => Promise<void> } = {}): Promise<string> {
     const outdir: string = `dist-${options.join('').replace(/\W+/g, '-')}`
     //Compiled by Bun: no node program, in a directory
     const compile: boolean = options.includes('--compile')
@@ -238,7 +241,8 @@ async function serveFromExecutable(project: string, assets: (page: string) => Pa
     else assert.doesNotMatch(made.output, /Resources/)
     //Compiled by Bun: the code of the application in the executable, no script next to it
     if (compile && !resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, 'app')).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
-    const executable: string = path.join(project, 'packages', 'app', outdir, ...directory ? ['app'] : [], process.platform === 'win32' ? 'app.exe' : 'app')
+    const file: string = path.join(project, 'packages', 'app', outdir, ...directory ? ['app'] : [], process.platform === 'win32' ? 'app.exe' : 'app')
+    const executable: string = path.join(served.prepare?.(path.dirname(file)) || path.dirname(file), path.basename(file))
     const port: number = 20000 + Math.floor(Math.random() * 5000)
     const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production', LAKUTATA_NATIVE_DIR: path.join(project, `${outdir}-cache`)}, stdio: 'ignore'})
     try {
@@ -260,6 +264,7 @@ async function serveFromExecutable(project: string, assets: (page: string) => Pa
             assert.match(loaded.headers.get('content-type') ?? '', /javascript/, asset.path)
             assert.ok(Buffer.from(await loaded.arrayBuffer()).equals(readFileSync(asset.file)), `${asset.path} is not ${asset.file}`)
         }
+        await served.check?.(port)
         return page
     } finally {
         child.kill('SIGTERM')
@@ -380,7 +385,9 @@ describe('The templates of the repository', (): void => {
             assert.ok(readFileSync(path.join(project, 'packages', 'resources', 'logo.png')).subarray(1, 4).equals(Buffer.from('PNG')))
             //The build of Nitro is bundled with the application: no resources
             if (template === 'web-nuxt') assert.strictEqual(app.lakutata.resources, undefined)
-            else if (template !== 'service') assert.deepStrictEqual(app.lakutata.resources, [{from: {'web-next': '../ui/.next/standalone'}[template as string] ?? '../ui/dist', to: 'ui'}])
+            //The standalone build of Next.js holds the code of its server, compiled with the application by Bun
+            else if (template === 'web-next') assert.deepStrictEqual(app.lakutata.resources, [{from: '../ui/.next/standalone', to: 'ui', code: true}])
+            else if (template !== 'service') assert.deepStrictEqual(app.lakutata.resources, [{from: '../ui/dist', to: 'ui'}])
             assert.match(readFileSync(path.join(project, 'Dockerfile.installer'), 'utf8'), /npm run package -w app -- --outdir \/installer/)
             assert.match(readFileSync(path.join(project, 'README.md'), 'utf8'), new RegExp(`/etc/${id}/${id}\\.env`))
         }
@@ -560,6 +567,33 @@ describe('The templates of the repository', (): void => {
         const nextConfig: string = path.join(project, 'packages', 'ui', 'next.config.ts')
         const root: string = JSON.stringify(realpathSync(project))
         writeFileSync(nextConfig, readFileSync(nextConfig, 'utf8').replace(`{output: 'standalone'}`, `{output: 'standalone', outputFileTracingRoot: ${root}, turbopack: {root: ${root}}}`))
+        //A page rendered by every request (a client component in it), a route handler, an image optimized by sharp
+        const ui: string = path.join(project, 'packages', 'ui')
+        mkdirSync(path.join(ui, 'app', 'dynamic'), {recursive: true})
+        writeFileSync(path.join(ui, 'app', 'dynamic', 'page.tsx'), `import {headers} from 'next/headers'
+import Counter from './Counter'
+
+export default async function dynamicPage() {
+    return <main><p id="agent">{(await headers()).get('user-agent')}</p><Counter start={3}/></main>
+}
+`)
+        writeFileSync(path.join(ui, 'app', 'dynamic', 'Counter.tsx'), `'use client'
+import {useState} from 'react'
+
+export default function Counter({start}: { start: number }) {
+    const [count, setCount] = useState(start)
+    return <button id="counter" onClick={(): void => setCount(count + 1)}>count {count}</button>
+}
+`)
+        mkdirSync(path.join(ui, 'app', 'clock'), {recursive: true})
+        writeFileSync(path.join(ui, 'app', 'clock', 'route.ts'), `export const dynamic = 'force-dynamic'
+
+export function GET(): Response {
+    return Response.json({runtime: typeof (globalThis as { Bun?: unknown }).Bun === 'undefined' ? 'node' : 'bun'})
+}
+`)
+        mkdirSync(path.join(ui, 'public'), {recursive: true})
+        writeFileSync(path.join(ui, 'public', 'dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mOQqzhBEmIY1TCqYfhqAABoaV4QiY2AzgAAAABJRU5ErkJggg==', 'base64'))
         const built = await runIn(process.execPath, [CLI, 'run', 'rebuild', '--concurrency', '1'], project)
         assert.strictEqual(built.code, 0, built.output)
         assert.ok(existsSync(path.join(project, 'packages', 'ui', '.next')))
@@ -575,7 +609,34 @@ describe('The templates of the repository', (): void => {
         //build of its resources, and serves their files
         const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_next\/static\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_next/static/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.next', 'static', ...matched[1].split('/'))}))
         for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
-            const page: string = await serveFromExecutable(project, scripts, options)
+            const compile: boolean = options.includes('--compile')
+            const page: string = await serveFromExecutable(project, scripts, options, true, {
+                //Compiled by Bun, the scripts of the server are in the executable: the ones next to it replaced, but the
+                //manifests of Next.js (data it reads and evaluates) and the files of the pages
+                prepare: (made: string): string | void => {
+                    if (!compile) return
+                    //Out of the project: nothing is found from its node_modules
+                    const directory: string = path.join(work, 'Console-compiled')
+                    renameSync(made, directory)
+                    const standalone: string = path.join(directory, 'resources', 'ui')
+                    const replaced: string[] = filesUnder(path.join(standalone, 'node_modules')).concat(filesUnder(path.join(standalone, 'packages'))).filter((file: string): boolean => {
+                        const relative: string = path.relative(standalone, file).split(path.sep).join('/')
+                        return /\.(c|m)?js$/.test(file) && !relative.includes('/.next/static/') && !relative.endsWith('_client-reference-manifest.js') && !/\/\.next\/server\/[^/]+-manifest\.js$/.test(relative)
+                    })
+                    assert.ok(replaced.some((file: string): boolean => file.includes(`${path.sep}next${path.sep}dist${path.sep}`)), replaced.join('\n'))
+                    for (const file of replaced) writeFileSync(file, `throw new Error('loaded from the disk: ${path.basename(file)}')\n`)
+                    return directory
+                },
+                check: async (port: number): Promise<void> => {
+                    const dynamic: string = await (await fetch(`http://127.0.0.1:${port}/dynamic`, {headers: {'accept': 'text/html', 'user-agent': 'template-test'}})).text()
+                    assert.match(dynamic, /<p id="agent">template-test<\/p>/, dynamic)
+                    assert.match(dynamic, /<button id="counter">count <!-- -->3<\/button>/, dynamic)
+                    assert.deepStrictEqual(await (await fetch(`http://127.0.0.1:${port}/clock`)).json(), {runtime: compile ? 'bun' : 'node'})
+                    const image: Response = await fetch(`http://127.0.0.1:${port}/_next/image?url=%2Fdot.png&w=64&q=75`, {headers: {accept: 'image/webp'}})
+                    assert.strictEqual(image.status, 200, await image.clone().text())
+                    assert.strictEqual(image.headers.get('content-type'), 'image/webp')
+                }
+            })
             assert.match(page, /<title>Console<\/title>/, options.join(' '))
             assert.ok(scripts(page).length, page)
         }
