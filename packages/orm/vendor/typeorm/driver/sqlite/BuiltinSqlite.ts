@@ -312,6 +312,32 @@ class Statement implements BuiltinSqliteStatement {
 }
 
 /**
+ * Load node:sqlite without the ExperimentalWarning Node.js prints once when it loads it (Node.js 22, and 24 before
+ * 24.15): the other warnings are emitted
+ *
+ * @param load
+ */
+function withoutSqliteWarning<Result>(load: () => Result): Result {
+    const emitWarning = process.emitWarning
+    process.emitWarning = function (warning: any, ...rest: any[]): void {
+        const type = typeof rest[0] === "string" ? rest[0] : rest[0]?.type
+        const message = typeof warning === "string" ? warning : warning?.message
+        if (
+            type === "ExperimentalWarning" &&
+            typeof message === "string" &&
+            message.startsWith("SQLite ")
+        )
+            return
+        return (emitWarning as Function).call(process, warning, ...rest)
+    } as typeof process.emitWarning
+    try {
+        return load()
+    } finally {
+        process.emitWarning = emitWarning
+    }
+}
+
+/**
  * The SQLite of the runtime with the API of better-sqlite3 the driver of better-sqlite3 uses: `bun:sqlite` on Bun,
  * `node:sqlite` on Node.js (22.13 and later). A Node.js without it throws
  */
@@ -373,7 +399,7 @@ export function builtinSqlite(): BuiltinSqlite {
     }
     let sqlite: any
     try {
-        sqlite = requireDriverPackage("node:sqlite")
+        sqlite = withoutSqliteWarning(() => requireDriverPackage("node:sqlite"))
     } catch (cause) {
         const error = new TypeORMError(
             `The database type "sqlite" is the SQLite built in the runtime: node:sqlite of Node.js 22.13 and later, bun:sqlite of Bun. Node.js ${process.version} has none: use the type "sqljs", or "better-sqlite3" with its package installed.`,

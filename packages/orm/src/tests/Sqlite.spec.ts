@@ -1,7 +1,8 @@
 import {describe, it} from 'node:test'
 import assert from 'node:assert'
+import {spawnSync, type SpawnSyncReturns} from 'node:child_process'
 import {createRequire} from 'node:module'
-import {mkdtemp, rm} from 'node:fs/promises'
+import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {BaseEntity, DataSource, type MigrationInterface, type QueryRunner} from '../exports/ORM.js'
@@ -214,6 +215,19 @@ describe('The database type sqlite (the SQLite of the runtime)', (): void => {
     it('refuses to connect on a Node.js without node:sqlite, naming the types to use instead', {skip: BUILTIN && 'the runtime has node:sqlite or bun:sqlite'}, (): void => {
         assert.throws((): unknown => new DataSource({type: 'sqlite', database: ':memory:'}), /The database type "sqlite" is the SQLite built in the runtime[\s\S]*use the type "sqljs", or "better-sqlite3"/)
     })
+
+    it('loads node:sqlite without the ExperimentalWarning of Node.js, the other warnings emitted', {skip: (!BUILTIN || !!process.versions.bun) && 'no node:sqlite'}, async (): Promise<void> => inDirectory(async (directory: string): Promise<void> => {
+        await writeFile(path.join(directory, 'warning.mjs'), [
+            `import {DataSource} from '${new URL('../exports/ORM.js', import.meta.url)}'`,
+            'const source = await new DataSource({type: \'sqlite\', database: \':memory:\'}).initialize()',
+            'await source.destroy()',
+            'process.emitWarning(\'another feature is experimental\', \'ExperimentalWarning\')'
+        ].join('\n'))
+        const result: SpawnSyncReturns<string> = spawnSync(process.execPath, ['warning.mjs'], {cwd: directory, encoding: 'utf8', timeout: 60000})
+        assert.strictEqual(result.status, 0, result.stderr)
+        assert.doesNotMatch(result.stderr, /SQLite is an experimental feature/)
+        assert.match(result.stderr, /ExperimentalWarning: another feature is experimental/)
+    }))
 
     it('resolves the aliases of the application in the path of its database', (): void => {
         assert.strictEqual(connectionOptionsOf({type: 'sqlite', database: '@data/app.sqlite'}).database, path.resolve('@data/app.sqlite'))
