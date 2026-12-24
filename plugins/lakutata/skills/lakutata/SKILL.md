@@ -2,8 +2,8 @@
 name: lakutata
 description: >-
   Writes, changes, tests, packages and deploys applications built on lakutata 3.x, the IoC application framework for
-  Node.js and TypeScript; creates projects from its templates, and upgrades 2.x and 1.x projects (@lakutata/core 1.x,
-  @lakutata-component/*, @lakutata-module/*) to 3.x. Use it whenever code, configuration, scripts, a Dockerfile or
+  Node.js and TypeScript; creates projects from its templates, upgrades 2.x and 1.x projects (@lakutata/core 1.x,
+  @lakutata-component/*, @lakutata-module/*) to 3.x, and 3.3 projects to later 3.x. Use it whenever code, configuration, scripts, a Dockerfile or
   container images change in a project that depends on "lakutata" or "@lakutata/*", imports from 'lakutata' or
   'lakutata/...', calls Application.run(), has classes extending Component, Provider, Controller or DTO, uses decorators
   such as @Inject, @Configurable, @Expect, @GET, @POST, @CLIAction, @ServiceAction, @Schedule or @QueueAction, calls
@@ -42,6 +42,10 @@ This skill documents 3.x. The three versions are not source compatible, and 1.x 
 - To upgrade a 2.x project, follow only `https://lakutata.com/doc/en/UpgradingFrom2.md`; to upgrade a 1.x project,
   follow only `https://lakutata.com/doc/en/UpgradingFrom1.md`. Each covers its own version: do not apply the steps of
   one to the other.
+- To upgrade a 3.3 project to a later 3.x release, follow `https://lakutata.com/doc/en/UpgradingFrom3.3.md`. Signs of a
+  project made with 3.3, even once its packages are upgraded: `--runtime bun`, `"runtime": "bun"` or `--external` in
+  its scripts and `lakutata.installer`; a `.next/standalone` resource without `"code": true` (web-next); a `../ui/.output`
+  resource, or `renderUI({output: …})` in `packages/app/src/config/Config.ts` (web-nuxt).
 - Otherwise follow the code the project already has, and tell the user that this skill describes 3.x.
 
 ## Where the details are
@@ -95,6 +99,7 @@ website.
 | A whole application of a kind (REST API, CLI tool, web, desktop or mobile application, calls between services, background jobs, MCP server, service on a device) | `examples/README.md` and its pages |
 | A 2.x project to bring to 3.x | `https://lakutata.com/doc/en/UpgradingFrom2.md` (the installed 2.x package does not have it) |
 | A 1.x project to bring to 3.x | `https://lakutata.com/doc/en/UpgradingFrom1.md` (the installed 1.x packages do not have it) |
+| A 3.3 project to bring to a later 3.x release (`--runtime bun`, `--external`; the resources of the web-next and web-nuxt templates of 3.3) | `https://lakutata.com/doc/en/UpgradingFrom3.3.md` (the installed 3.3 packages do not have it) |
 
 **Use what the framework provides before another library.** Read its guide first, and do not import the library
 yourself, even when the task names it (a driver named in a task is the `type` of the database):

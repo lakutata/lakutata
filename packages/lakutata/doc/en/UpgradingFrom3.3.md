@@ -1,0 +1,137 @@
+# Upgrading from Lakutata 3.3
+
+This guide describes how to upgrade a project built on Lakutata 3.3 (3.3.0 to 3.3.3) to a later 3.x release: the
+packages to upgrade together, the removed packaging options, and the changes that bring the new features of the
+`web-next` and `web-nuxt` templates to projects created from them. The application code itself does not change.
+
+A project on Lakutata 2.x follows [Upgrading from Lakutata 2.x](UpgradingFrom2.md), and one on 1.x follows
+[Upgrading from Lakutata 1.x](UpgradingFrom1.md).
+
+## 1. The packages
+
+Upgrade `lakutata` and every `@lakutata/*` package of the project together, including the development dependencies
+`@lakutata/cli` and `@lakutata/builder`:
+
+```bash
+npm install lakutata@latest
+npm install --save-dev @lakutata/cli@latest @lakutata/builder@latest
+```
+
+In a workspace, run these in the package that declares them (`-w app`). The builder and the framework must come from
+the same release. The builder generates a table of the globs that the application passes to the framework, and an
+older `@lakutata/core` or `@lakutata/orm` does not read it: the packed application would not find the modules that its
+globs match, and no error is reported.
+
+## 2. Removed packaging options
+
+| Before | Now |
+|---|---|
+| `lakutata package exe --runtime bun`, `"runtime": "bun"` in `lakutata.installer`, `buildExecutable({runtime: 'bun'})` | `--compile`, `"compile": true`, `compile: true`: Bun compiles the application into machine code. It needs Bun 1.5.0 or later: the project's `bun` package (`npm install --save-dev bun`), otherwise the system's `bun` ([Packaging](Packaging.md), section 5) |
+| `--runtime bun --layout file`: the executable of Bun in one file | Executables compiled by Bun always use the directory layout: the executable, `native/` and `resources/` |
+| `--external` of `package bundle`, `package exe` and `package installer`, and `external` in the builder API | Removed. Bun's built-in modules (`bun:sqlite`) are left to the runtime, and the builder finds the native addons; with `--compile`, an addon whose loader the builder cannot follow is declared in `lakutata.addons` ([Packaging](Packaging.md), section 3) |
+
+The command line rejects the removed options as unknown options; `"runtime": "bun"` and the `runtime: 'bun'` of the
+builder API fail with an error that names `compile`.
+
+## 3. Globs in packed applications
+
+The globs that the application passes to the framework as strings (the container's `objects`, a database's
+`entities`, `migrations` and `subscribers`) are expanded when the application is packed, and the modules they match are
+bundled with it. The builder follows the globs written in the application's own modules, from the application's
+directory (`'./build/entities/*.js'`, `'@runtime/build/migrations/*.js'`) or from the module's directory
+(`path.join(__dirname, 'entities/*.js')`). A packed application that reads any other glob, such as one assembled at run
+time or one written with an alias of the application (`'@app/entities/*.js'`), throws an error naming the glob: write
+it in one of these forms, or list the classes instead ([Packaging](Packaging.md), section 4).
+
+## 4. Projects created from the `web-next` template
+
+A 3.3 project keeps working after the packages are upgraded. Two changes bring the template's new behavior: with
+`lakutata package exe --compile`, the server code of Next.js is compiled into the executable instead of being loaded
+from its resources, and the packed application optimizes images on Windows too.
+
+- In `packages/app/package.json`, declare the standalone build as code:
+
+  ```json
+  "lakutata": {
+    "resources": [{"from": "../ui/.next/standalone", "to": "ui", "code": true}]
+  }
+  ```
+
+- In `packages/ui/server/standalone.ts`, complete the files missing from sharp's packages in the standalone build.
+  Next.js's file tracing copies sharp's addon but not the DLLs beside it on Windows, so images are not optimized there.
+  Add the import and the function, and run the copy before `ui.json` is written:
+
+  ```typescript
+  import {createRequire} from 'node:module'
+
+  /**
+   * Copy the files of a directory which another one does not have (its own ones are kept)
+   */
+  function copyMissing(from: string, to: string): void {
+      if (!statSync(from).isDirectory()) {
+          if (!existsSync(to)) copyFileSync(from, to)
+          return
+      }
+      mkdirSync(to, {recursive: true})
+      for (const entry of readdirSync(from)) copyMissing(path.join(from, entry), path.join(to, entry))
+  }
+
+  //The packages of the addon of sharp (@img), whole: the trace of next takes the addon only, not the libraries next to
+  //it which it loads (its DLLs on Windows)
+  const images: string = path.join(standalone, 'node_modules', '@img')
+  if (existsSync(images)) {
+      const lookup: string[] = createRequire(path.join(ui, 'package.json')).resolve.paths('sharp') ?? []
+      for (const name of readdirSync(images)) {
+          const source: string | undefined = lookup.map((directory: string): string => path.join(directory, '@img', name)).find((directory: string): boolean => existsSync(directory))
+          if (source) copyMissing(source, path.join(images, name))
+      }
+  }
+  ```
+
+Then rebuild the workspace (`npm run build`) before packing.
+
+## 5. Projects created from the `web-nuxt` template
+
+A 3.3 project keeps working after the packages are upgraded. Four changes bring the template's new behavior: the Nitro
+build is bundled with the service (with `--compile`, compiled into machine code with it), the files of the pages are
+inlined in it, and the packed application serves them as they were built. The `ui` package imports the build by its
+path, so the application no longer declares it as a resource.
+
+- In `packages/ui/nuxt.config.ts`, add `serveStatic: 'inline'` to `nitro`.
+- Replace `packages/ui/server/index.js` with:
+
+  ```javascript
+  export default function renderUI() {
+      const loaded = import('../.output/server/index.mjs').then((module) => module.listener, (error) => {
+          //Not built yet: the entry of the build is missing (any other error is the one of the build)
+          if (error?.code === 'ERR_MODULE_NOT_FOUND' && /[\\/]\.output[\\/]server[\\/]index\.mjs'/.test(String(error.message))) return undefined
+          throw error
+      })
+      return (request, response, next) => {
+          loaded.then((listener) => listener ? listener(request, response) : next()).catch(next)
+      }
+  }
+  ```
+
+  and, in `packages/ui/server/index.d.ts`, declare it as `export default function renderUI(): UIHandler`.
+- In `packages/app/src/config/Config.ts`, pass `fallback: renderUI()`, and remove the import of `resourcesPath` and
+  of `node:path` if nothing else uses them.
+- In `packages/app/package.json`, remove `lakutata.resources`.
+
+The server code of the Nuxt application cannot use top-level `await`, since the packed application is a CommonJS
+module.
+
+## 6. SQLite without a driver package
+
+This step is optional. The database type `sqlite` uses the SQLite built into the runtime: `node:sqlite` of Node.js
+22.13 and later, and `bun:sqlite` of Bun. It needs no driver package, it reads and writes the same database files as
+`better-sqlite3`, and it is the type to use in executables compiled by Bun, which cannot load better-sqlite3
+([Database drivers](DatabaseDrivers.md)). The SQLite store of the cache uses `node:sqlite` when better-sqlite3 is not
+installed.
+
+## 7. Checking the upgrade
+
+- `npm run build` and the tests of the project pass.
+- Pack the application as it is distributed (`npm run package`, `lakutata package exe` or `lakutata package installer`)
+  and run the result from another directory: a packed application that reads a glob it does not have throws when it
+  reads it.

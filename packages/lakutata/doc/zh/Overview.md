@@ -45,6 +45,7 @@
 | [核心概念](Concepts.md) | 框架的对象模型：作为对象树的应用、基础类及其设计用意、生命周期类型、选项、动作与传输方式、术语 |
 | [项目结构](ProjectStructure.md) | 用模板创建的项目中的文件、脚本和可选功能，以及自定义模板 |
 | [应用设计](ApplicationDesign.md) | 组织应用的结构：各部分应使用的类、逻辑与状态的归属、配置、创建顺序、测试 |
+| [从 Lakutata 3.3 升级](UpgradingFrom3.3.md) | 将基于 Lakutata 3.3 的项目升级到之后的 3.x 版本：包、去掉的打包选项、`web-next` 和 `web-nuxt` 模板 |
 | [从 Lakutata 2.x 升级](UpgradingFrom2.md) | 将项目从 Lakutata 2.x（`lakutata` 包的 2.x 版本）升级 |
 | [从 Lakutata 1.x 升级](UpgradingFrom1.md) | 从 Lakutata 1.x（1.x 版本的 `@lakutata/core` 以及 `@lakutata-module/*`、`@lakutata-component/*` 包）移植项目 |
 | [应用](Application.md) | 应用：选项、链式 API、生命周期、运行模式、打包后的应用 |

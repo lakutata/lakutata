@@ -139,8 +139,9 @@ Each package's README lists its exceptions.
 - The website, [lakutata.com](https://lakutata.com): the guides, the examples and the API reference, in English and in
   Chinese.
 - The guides, in `doc/en` (English) and `doc/zh` (Chinese) in this package: `Overview.md`, `GettingStarted.md`,
-  `Concepts.md`, `ProjectStructure.md`, `ApplicationDesign.md`, `UpgradingFrom2.md`, `UpgradingFrom1.md`,
-  `Application.md`, `Objects.md`, `Injection.md`, `Modules.md`, `DTOValidation.md`, `Exceptions.md`, `Logger.md`,
+  `Concepts.md`, `ProjectStructure.md`, `ApplicationDesign.md`, `UpgradingFrom3.3.md`, `UpgradingFrom2.md`,
+  `UpgradingFrom1.md`, `Application.md`, `Objects.md`, `Injection.md`, `Modules.md`, `DTOValidation.md`,
+  `Exceptions.md`, `Logger.md`,
   `Decorator.md`, `Time.md`, `HelperFunctions.md`, `Controllers.md`, `Entrypoint.md`, `Middlewares.md`, `HTTP.md`,
   `CLI.md`, `ServiceCalls.md`, `GRPC.md`, `NATS.md`, `Schedules.md`, `Queue.md`, `Database.md`, `DatabaseDrivers.md`,
   `MongoEmbedded.md`, `Entities.md`, `Migrations.md`, `Cache.md`, `Mutex.md`, `I18n.md`, `DockerIntegration.md`,

@@ -112,7 +112,7 @@ function markdown() {
     fresh(join(SRC, 'public', 'doc'))
     cpSync(doc, join(SRC, 'public', 'doc'), {recursive: true})
     //The rows of the table of an index (Overview.md, examples/README.md): its pages, their titles and topics
-    const rows = (language, file) => [...readFileSync(join(doc, language, file), 'utf8').matchAll(/^\| \[([^\]]+)\]\(([\w-]+\.md)\) \| (.*) \|$/gm)]
+    const rows = (language, file) => [...readFileSync(join(doc, language, file), 'utf8').matchAll(/^\| \[([^\]]+)\]\(([\w.-]+\.md)\) \| (.*) \|$/gm)]
     const list = (language, file, directory) => rows(language, file).map(([, title, page, topic]) => `- [${title}](https://lakutata.com/doc/${language}/${directory}${page}): ${topic}`)
     //All the guides of a language in one file, in the order of the Overview, each after the address of its own file
     const full = (language) => ['Overview.md', ...rows(language, 'Overview.md').map(([, , page]) => page)]

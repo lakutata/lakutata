@@ -68,6 +68,7 @@ LDAP directory server).
 | [Concepts](Concepts.md) | The framework's model: an application as a tree of objects, the base classes and the reasons for their design, lifetimes, options, actions and transports, terminology |
 | [Project Structure](ProjectStructure.md) | Files, scripts and features of projects created from the templates, and custom templates |
 | [Application Design](ApplicationDesign.md) | Structuring an application: each part's class, where logic and state live, configuration, creation order, tests |
+| [Upgrading from Lakutata 3.3](UpgradingFrom3.3.md) | Upgrading a project built on Lakutata 3.3 to a later 3.x release: the packages, the packaging options removed, the `web-next` and `web-nuxt` templates |
 | [Upgrading from Lakutata 2.x](UpgradingFrom2.md) | Upgrading a project from Lakutata 2.x (the `lakutata` 2.x package) |
 | [Upgrading from Lakutata 1.x](UpgradingFrom1.md) | Porting a project from Lakutata 1.x (`@lakutata/core` 1.x and the `@lakutata-module/*`, `@lakutata-component/*` packages) |
 | [Application](Application.md) | The application: its options, fluent API, lifecycle and mode, packed applications |
