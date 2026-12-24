@@ -14,6 +14,7 @@ import type { PostgresDataSourceOptions } from "../driver/postgres/PostgresDataS
 import type { ReactNativeDataSourceOptions } from "../driver/react-native/ReactNativeDataSourceOptions"
 import type { SapDataSourceOptions } from "../driver/sap/SapDataSourceOptions"
 import type { SpannerDataSourceOptions } from "../driver/spanner/SpannerDataSourceOptions"
+import type { SqliteDataSourceOptions } from "../driver/sqlite/SqliteDataSourceOptions" // lakutata: the SQLite built in the runtime
 import type { SqljsDataSourceOptions } from "../driver/sqljs/SqljsDataSourceOptions"
 import type { SqlServerDataSourceOptions } from "../driver/sqlserver/SqlServerDataSourceOptions"
 
@@ -37,5 +38,6 @@ export type DataSourceOptions =
     | ReactNativeDataSourceOptions
     | SapDataSourceOptions
     | SpannerDataSourceOptions
+    | SqliteDataSourceOptions // lakutata: the SQLite built in the runtime
     | SqljsDataSourceOptions
     | SqlServerDataSourceOptions

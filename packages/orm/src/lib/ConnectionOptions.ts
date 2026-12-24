@@ -8,6 +8,7 @@ import {type DataSourceOptions} from '#typeorm/data-source/DataSourceOptions.js'
 const FILE_OPTIONS: Record<string, string> = {
     'better-sqlite3': 'database',
     'mongo-embedded': 'database',
+    'sqlite': 'database',
     'sqljs': 'location'
 }
 

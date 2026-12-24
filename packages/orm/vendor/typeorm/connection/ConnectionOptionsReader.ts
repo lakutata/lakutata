@@ -181,7 +181,10 @@ export class ConnectionOptionsReader {
             }
 
             // make database path file in sqlite relative to package.json
-            if (options.type === "better-sqlite3") {
+            if (
+                options.type === "better-sqlite3" ||
+                options.type === "sqlite" // lakutata: the SQLite built in the runtime
+            ) {
                 if (
                     typeof options.database === "string" &&
                     !isAbsolute(options.database) &&

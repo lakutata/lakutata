@@ -129,6 +129,8 @@ export {
 export {type AuroraPostgresDataSourceOptions} from '#typeorm/driver/aurora-postgres/AuroraPostgresDataSourceOptions.js'
 export {type ExpoDataSourceOptions} from '#typeorm/driver/expo/ExpoDataSourceOptions.js'
 export {type BetterSqlite3DataSourceOptions} from '#typeorm/driver/better-sqlite3/BetterSqlite3DataSourceOptions.js'
+export {type SqliteDataSourceOptions} from '#typeorm/driver/sqlite/SqliteDataSourceOptions.js'
+export {type BuiltinSqliteDatabase, type BuiltinSqliteStatement} from '#typeorm/driver/sqlite/BuiltinSqlite.js'
 export {type CapacitorDataSourceOptions} from '#typeorm/driver/capacitor/CapacitorDataSourceOptions.js'
 export {type SpannerDataSourceOptions} from '#typeorm/driver/spanner/SpannerDataSourceOptions.js'
 export {type SpannerConnectionCredentialsOptions} from '#typeorm/driver/spanner/SpannerConnectionCredentialsOptions.js'
