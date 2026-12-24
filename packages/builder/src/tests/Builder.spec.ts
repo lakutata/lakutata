@@ -8,7 +8,8 @@ import path from 'node:path'
 import {deflateSync} from 'node:zlib'
 import {buildExecutable, buildInstaller, bundleProject, programName} from '../index.js'
 import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, resize, type Image} from '../lib/Icons.js'
-import {binaryArchitectures} from '../lib/nwjs/Addons.js'
+import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
+import {writeAddon} from './support/Fixture.js'
 import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
 
 const require: NodeJS.Require = createRequire(import.meta.url)
@@ -158,9 +159,6 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         }
         installer({compile: 'yes'})
         await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile\) must be true or false/)
-        //The executables are the ones of the machine
-        installer({})
-        await assert.rejects(buildInstaller({project: project, arch: process.arch === 'arm64' ? 'x64' : 'arm64'}), /The installers of the executables are made for the architecture of the machine/)
     })
 
     it('makes the installers of an Electron application for another architecture, its native addons built for it', {skip: !ELECTRON_BUILDER && 'electron-builder is not installed'}, async (): Promise<void> => {
@@ -171,30 +169,75 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
                 mkdirSync(path.dirname(path.join(desk, name)), {recursive: true})
                 writeFileSync(path.join(desk, name), content)
             }
+            //The header of a native binary of the platform for an architecture
+            const binary = (arch: string): Buffer => {
+                const content: Buffer = Buffer.alloc(128)
+                if (process.platform === 'darwin') {
+                    content.writeUInt32LE(0xfeedfacf, 0)
+                    content.writeUInt32LE(arch === 'arm64' ? 0x0100000c : 0x01000007, 4)
+                } else if (process.platform === 'win32') {
+                    content.write('MZ', 0)
+                    content.writeUInt32LE(0x40, 0x3c)
+                    content.write('PE\0\0', 0x40)
+                    content.writeUInt16LE(arch === 'arm64' ? 0xaa64 : 0x8664, 0x44)
+                } else {
+                    content.writeUInt32BE(0x7f454c46, 0)
+                    content.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18)
+                }
+                return content
+            }
             //Its Electron and electron-builder the ones of the repository (the Electron of the machine)
             for (const name of ['electron', 'electron-builder']) {
                 mkdirSync(path.join(desk, 'node_modules'), {recursive: true})
                 symlinkSync(path.dirname(require.resolve(`${name}/package.json`)), path.join(desk, 'node_modules', name), 'junction')
             }
-            //A native package of the machine, loaded once asked for
-            file('node_modules/machine-addon/package.json', JSON.stringify({name: 'machine-addon', version: '1.0.0', main: 'index.js'}))
-            file('node_modules/machine-addon/index.js', 'module.exports = require(\'./build/Release/addon.node\')\n')
-            file('node_modules/machine-addon/build/Release/addon.node', readFileSync(process.execPath).subarray(0, 4096))
             const manifest = (main: string): void => file('package.json', JSON.stringify({
                 name: 'arch-desk', productName: 'Arch Desk', version: '1.0.0', description: 'Tells its architecture', author: 'Acme <ops@acme.test>', main: main,
                 homepage: 'https://acme.test', license: 'MIT', lakutata: {installer: {runtime: 'electron', appId: 'test.acme.archdesk'}}
             }))
-            file('build/native.js', `const {app} = require('electron')\nexports.load = () => require('machine-addon')\napp.whenReady().then(() => app.quit())\n`)
-            file('build/index.js', `const {app} = require('electron')\napp.whenReady().then(() => {\n    console.log('arch ' + process.arch)\n    app.quit()\n})\n`)
-            //Its addon is the one of the machine
-            if (!binaryArchitectures(readFileSync(process.execPath).subarray(0, 4096)).includes(other)) {
-                manifest('build/native.js')
-                await assert.rejects(buildInstaller({project: desk, arch: other, targets: ['zip'], outdir: path.join(desk, 'out')}), new RegExp(`The native addons of machine-addon are not built for ${other}`))
-            }
+            const build = (targets: string[] = ['zip']) => buildInstaller({project: desk, arch: other, targets: targets, outdir: path.join(desk, 'out')})
+            //A native package of the machine only
+            file('node_modules/machine-addon/package.json', JSON.stringify({name: 'machine-addon', version: '1.0.0', main: 'index.js'}))
+            file('node_modules/machine-addon/index.js', 'module.exports = require(\'./build/Release/addon.node\')\n')
+            file('node_modules/machine-addon/build/Release/addon.node', binary(process.arch))
+            file('build/machine.js', `const {app} = require('electron')\nexports.load = () => require('machine-addon')\napp.whenReady().then(() => app.quit())\n`)
+            manifest('build/machine.js')
             await assert.rejects(buildInstaller({project: desk, arch: 'mips', targets: ['zip'], outdir: path.join(desk, 'out')}), /The architecture of the Electron application "mips" \(--arch\) must be one of/)
+            await assert.rejects(build(), new RegExp(`The native addons of machine-addon are not built for ${other}`))
+            //A package whose builds are its platform packages (sharp): the one of the machine only, then the one of the
+            //architecture beside it
+            const platformPackage = (arch: string): void => {
+                const name: string = `@fake/sharp-${process.platform}-${arch}`
+                file(`node_modules/${name}/package.json`, JSON.stringify({name: name, version: '1.0.0', os: [process.platform], cpu: [arch], main: 'sharp.node'}))
+                file(`node_modules/${name}/sharp.node`, binary(arch))
+            }
+            const optional: Record<string, string> = Object.fromEntries(['arm64', 'x64'].map((arch: string): [string, string] => [`@fake/sharp-${process.platform}-${arch}`, '1.0.0']))
+            file('node_modules/fake-sharp/package.json', JSON.stringify({name: 'fake-sharp', version: '1.0.0', main: 'index.js', optionalDependencies: optional}))
+            file('node_modules/fake-sharp/index.js', 'module.exports = () => require(`@fake/sharp-${process.platform}-${process.arch}`)\n')
+            platformPackage(process.arch)
+            file('build/sharp.js', `const {app} = require('electron')\nexports.load = () => require('fake-sharp')\napp.whenReady().then(() => app.quit())\n`)
+            manifest('build/sharp.js')
+            await assert.rejects(build(), new RegExp(`The native addons of @fake/sharp-${process.platform}-${process.arch} are not built for ${other}`))
+            platformPackage(other)
+            //An addon built for the architecture (node-gyp --arch: the compilers of macOS build both)
+            const addon: boolean = process.platform === 'darwin'
+            if (addon) {
+                writeAddon((name: string, content: string): void => file(name.replace(/^addon\//, 'node_modules/hello-addon/'), content))
+                execFileSync(process.execPath, [nodeGyp(desk), 'rebuild', `--arch=${other}`], {cwd: path.join(desk, 'node_modules', 'hello-addon'), stdio: 'ignore'})
+                assert.deepStrictEqual(binaryArchitectures(readFileSync(path.join(desk, 'node_modules', 'hello-addon', 'build', 'Release', 'addon.node'))), [other])
+            }
+            file('build/index.js', `const {app} = require('electron')
+exports.sharp = () => require('fake-sharp')
+const addon = ${addon ? 'require(\'hello-addon\').arch()' : '\'none\''}
+app.whenReady().then(() => {
+    console.log('arch ' + process.arch + ' addon ' + addon)
+    app.quit()
+})
+`)
             manifest('build/index.js')
-            const result = await buildInstaller({project: desk, arch: other, targets: ['zip'], outdir: path.join(desk, 'out')})
+            const result = await build(process.platform === 'darwin' ? ['zip', 'dmg'] : ['zip'])
             assert.strictEqual(result.executable!.platform, `${process.platform}-${other}`)
+            assert.deepStrictEqual(result.executable!.native.sort(), ['fake-sharp', ...addon ? ['hello-addon'] : []])
             const zip: string = result.files.find((made): boolean => made.file.endsWith('.zip'))!.file
             const unpacked: string = path.join(desk, 'unpacked')
             mkdirSync(unpacked)
@@ -202,8 +245,11 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
             else execFileSync(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', zip, '-C', unpacked] : ['-q', zip, '-d', unpacked])
             const program: string = process.platform === 'darwin' ? path.join(unpacked, 'Arch Desk.app', 'Contents', 'MacOS', 'Arch Desk') : path.join(unpacked, process.platform === 'win32' ? 'Arch Desk.exe' : 'arch-desk')
             assert.deepStrictEqual(binaryArchitectures(readFileSync(program)), [other])
-            //An Electron of Intel runs on Apple silicon (Rosetta)
-            if (process.platform === 'darwin' && other === 'x64') assert.match(execFileSync(program, [], {timeout: 120000}).toString(), /arch x64/)
+            if (process.platform === 'darwin') {
+                assert.ok(result.files.some((made): boolean => made.target === 'dmg'))
+                //An Electron of Intel runs on Apple silicon (Rosetta), with its addon of Intel
+                if (other === 'x64') assert.match(execFileSync(program, [], {timeout: 120000}).toString(), /arch x64 addon x64/)
+            }
         } finally {
             rmSync(desk, {recursive: true, force: true})
         }

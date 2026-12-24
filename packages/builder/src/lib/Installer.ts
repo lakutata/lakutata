@@ -299,8 +299,6 @@ export async function buildInstaller(options: InstallerOptions): Promise<Install
     const manifest: Record<string, any> = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'))
     const config: InstallerConfig = installerConfig(manifest)
     if (config.runtime === 'electron') return buildElectronInstaller(project, manifest, config, options)
-    //The executables are the ones of the machine (its node, its native addons)
-    if (config.runtime !== 'nwjs' && options.arch !== undefined && options.arch !== process.arch) throw new Error(`The installers of the executables are made for the architecture of the machine (${process.arch}): make the ones of ${options.arch} on a machine of ${options.arch}, or in a container of it. --arch chooses the architecture of the Electron and NW.js applications`)
     const mac: boolean = process.platform === 'darwin'
     const windows: boolean = process.platform === 'win32'
     if (process.platform !== 'linux' && !mac && !windows) throw new Error(`The installers of ${process.platform} are not supported: the ones of Linux are made on Linux, the ones of macOS on macOS, the ones of Windows on Windows`)

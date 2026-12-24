@@ -17,7 +17,7 @@ function icon(): Buffer {
  * (node-gyp), on Node-API, which Electron loads as node does
  * @param file writes a file of the application
  */
-function writeAddon(file: (name: string, content: string) => void): void {
+export function writeAddon(file: (name: string, content: string) => void): void {
     file('addon/package.json', JSON.stringify({name: 'hello-addon', version: '1.0.0', main: 'index.js', gypfile: true, scripts: {install: 'node-gyp rebuild'}}))
     file('addon/binding.gyp', JSON.stringify({targets: [{target_name: 'addon', sources: ['addon.c']}]}))
     file('addon/addon.c', `#include <node_api.h>

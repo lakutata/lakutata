@@ -23,23 +23,51 @@ const ELECTRON_TARGETS: Record<'linux' | 'mac' | 'win', string[]> = {linux: ['de
 const ELECTRON_ARCHITECTURES: Record<'linux' | 'mac' | 'win', string[]> = {linux: ['x64', 'arm64'], mac: ['x64', 'arm64'], win: ['x64', 'ia32', 'arm64']}
 
 /**
- * The native addons of a native tree built for none of an architecture: the packages none of whose addons are for it (a
- * package may hold the builds of several architectures, prebuilds/<platform>-<arch>), and the addons of the application
- * itself which are not for it
+ * The native binaries: the addons, and the libraries they are linked with
+ */
+const BINARY: RegExp = /\.(node|dylib|dll|so)$|\.so\.\d+(\.\d+)*$/
+
+/**
+ * The native addons of a native tree built for none of an architecture of the platform: the packages none of whose
+ * binaries (addons, libraries) is a build of the platform for it (a package may hold the builds of several of them,
+ * prebuilds/<platform>-<arch>), and the addons of the application itself which are not. A package for another
+ * architecture (its cpu in its package.json) is the alternative of its siblings when one of them is for this one: the
+ * optional dependencies of a package of the tree (the platform packages of sharp, @img/sharp-darwin-arm64 and
+ * @img/sharp-darwin-x64)
  * @param files the files of the tree
  * @param arch
  */
 function foreignAddons(files: NativeFile[], arch: string): string[] {
+    const ownerOf = (at: string): string | undefined => at.match(/^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]
+    //The format of the binaries of the platform: Mach-O (possibly universal), ELF, PE
+    const ofPlatform = (content: Buffer): boolean => content.length >= 4 && (process.platform === 'darwin' ? content.readUInt32BE(0) === 0xcafebabe || [0xfeedfacf, 0xfeedface].includes(content.readUInt32LE(0))
+        : process.platform === 'win32' ? content.readUInt16LE(0) === 0x5a4d : content.readUInt32BE(0) === 0x7f454c46)
+    const manifests: Map<string, Record<string, any>> = new Map()
     const owners: Map<string, boolean> = new Map()
     for (const file of files) {
-        if (!file.path.endsWith('.node')) continue
-        //The package holding it (node_modules/<name>, node_modules/@scope/<name>, the last one), else the addon itself
-        const matched: RegExpMatchArray | null = file.path.match(/^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\//)
-        const owner: string = matched ? matched[1] : file.path
-        const built: boolean = binaryArchitectures(file.content ?? readFileSync(file.source)).includes(arch)
-        owners.set(owner, (owners.get(owner) ?? false) || built)
+        const owner: string | undefined = ownerOf(file.path)
+        if (owner && file.path.endsWith(`node_modules/${owner}/package.json`)) {
+            try {
+                manifests.set(owner, JSON.parse((file.content ?? readFileSync(file.source)).toString()))
+            } catch {
+                //Not a manifest
+            }
+            continue
+        }
+        if (!BINARY.test(file.path)) continue
+        const content: Buffer = file.content ?? readFileSync(file.source)
+        const key: string = owner ?? file.path
+        owners.set(key, (owners.get(key) ?? false) || (ofPlatform(content) && binaryArchitectures(content).includes(arch)))
     }
-    return [...owners].filter(([, built]): boolean => !built).map(([owner]): string => owner).sort()
+    const forArch = (name: string): boolean => {
+        const cpu: unknown = manifests.get(name)?.cpu
+        return !Array.isArray(cpu) || cpu.includes(arch)
+    }
+    const alternative = (name: string): boolean => !forArch(name) && [...manifests.values()].some((manifest: Record<string, any>): boolean => {
+        const optional: string[] = Object.keys(manifest.optionalDependencies ?? {})
+        return optional.includes(name) && optional.some((sibling: string): boolean => sibling !== name && owners.get(sibling) === true && forArch(sibling))
+    })
+    return [...owners].filter(([owner, built]): boolean => !built && !alternative(owner)).map(([owner]): string => owner).sort()
 }
 
 /**
