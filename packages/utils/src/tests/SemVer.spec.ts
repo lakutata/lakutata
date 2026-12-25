@@ -374,7 +374,7 @@ describe('SemVer', (): void => {
     })
 
     it('gives the natives of Bun only the versions and ranges semver takes', (): void => {
-        //The gates of the executables compiled by Bun (BunNatives.spec compares the results): random versions and ranges
+        //The gates of the executables compiled by Bun (the test of the builder compares the results): random versions and ranges
         //of their grammar, the same with a character inserted, removed or replaced, and long ones
         let seed: number = 20261226
         const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296

@@ -11,6 +11,7 @@ import {BUN_VERSION, builderBun} from '../lib/Executable.js'
 import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, resize, type Image} from '../lib/Icons.js'
 import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
 import {writeAddon} from './support/Fixture.js'
+import {utilsNativesProgram} from './support/UtilsNatives.js'
 
 const require: NodeJS.Require = createRequire(import.meta.url)
 
@@ -142,6 +143,29 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             file('build/index.js', `try { require('node:crypto').createCipheriv('des-ede3-cfb', Buffer.alloc(24), Buffer.alloc(8)) } catch (error) { console.log(error.code + ' ' + error.message) }`)
             const left = await buildExecutable({project: application})
             assert.match(execFileSync(left.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString(), /^ERR_CRYPTO_UNKNOWN_CIPHER The cipher des-ede3-cfb is not available in the executables compiled by Bun: Triple DES/)
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('lets the helpers of utils use the natives of Bun in the executables, with the results of their JavaScript', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-natives-'))
+        try {
+            //The builds of utils: the CommonJS one where require() finds it, the ES module one next to it
+            const utilsCjs: string = require.resolve('@lakutata/utils')
+            const utilsEsm: string = path.join(path.dirname(utilsCjs), '..', '..', 'esm', 'exports', 'Utils.js')
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'natives', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), utilsNativesProgram(utilsEsm, utilsCjs))
+            const result = await buildExecutable({project: application})
+            const report: { differences: string[], counts: Record<string, number>, kept: boolean } = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 24}).toString())
+            assert.deepStrictEqual(report.differences, [])
+            //Each native used, by the inputs it gives the results of the JavaScript for
+            for (const name of ['escapeHTML', 'xxHash32', 'xxHash64', 'order', 'satisfies', 'JSON5']) assert.ok(report.counts[name] > 0, `${name}: ${JSON.stringify(report.counts)}`)
+            //UUID.v7 and which keep their JavaScript, so do the inputs Bun reads otherwise
+            assert.strictEqual(report.counts.randomUUIDv7, 0)
+            assert.strictEqual(report.counts.which, 0)
+            assert.ok(report.kept, 'a native called for an input kept to the JavaScript')
         } finally {
             rmSync(application, {recursive: true, force: true})
         }

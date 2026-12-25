@@ -1,6 +1,6 @@
 /**
- * The natives of Bun the helpers use, compared with the implementations in JavaScript on a corpus (BunNatives.spec)
- * and measured faster in an executable
+ * The natives of Bun the helpers use, compared with the implementations in JavaScript on a corpus in an executable
+ * (the Builder.spec of @lakutata/builder) and measured faster there
  */
 export interface BunNatives {
     escapeHTML(text: string): string
