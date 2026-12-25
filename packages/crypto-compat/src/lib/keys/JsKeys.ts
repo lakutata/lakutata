@@ -1,0 +1,321 @@
+/**
+ * The keys of the types the runtime lacks (Ed448, X448, EC on secp256k1 and brainpool r1, RSA-PSS), read, written and
+ * compared as node:crypto does: the reading of the inputs is ported from prepareAsymmetricKey and
+ * getKeyObjectHandleFromJwk, the export from PublicKeyObject and PrivateKeyObject, of lib/internal/crypto/keys.js of
+ * Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md), the bytes from OpenSSL's encodings (KeyFormats)
+ */
+import {invalidArgType, nodeError, type NodeError} from '../internal/NodeErrors.js'
+import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
+import {CURVES, type JsCurve, type KeyMaterial, pkcs8Algorithm, readPkcs8, readSec1, readSpki, rsaNumbers, sec1Curve, spkiAlgorithm, writePkcs8, writeSec1, writeSpki} from './KeyFormats.js'
+import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, type KeyEncryptionNatives, legacyEncryption} from './KeyEncryption.js'
+import {bytesOfInput, incompatibleKeyOptions, isStringOrBuffer, type KeyEncoding, parseKeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
+import {type PemBlock, readPem, writePem} from './Pem.js'
+
+/**
+ * Where a key is used: created (createPrivateKey, createPublicKey) or consumed (sign, verify…), as in Node.js
+ */
+export type KeyContext = 'createPrivate' | 'createPublic' | 'consumePrivate' | 'consumePublic'
+
+/**
+ * The key objects of the JavaScript keys: whether a value is one, and its material
+ */
+export type KeyLookup = (value: unknown) => KeyMaterial | undefined
+
+/**
+ * Whether a value is a key object of the runtime (a native KeyObject or CryptoKey)
+ */
+export type NativeKeyCheck = (value: unknown) => boolean
+
+/**
+ * The type of key the runtime has for a type implemented here
+ * @param material
+ */
+export function asymmetricKeyType(material: KeyMaterial): string {
+    return material.kind
+}
+
+/**
+ * ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE of Node.js
+ * @param type
+ * @param expected
+ */
+function invalidKeyObjectType(type: string, expected: string): NodeError {
+    return nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${type}, expected ${expected}.`)
+}
+
+/**
+ * ERR_CRYPTO_INVALID_JWK of Node.js
+ * @param message
+ */
+function invalidJwk(message: string = 'Invalid JWK data'): NodeError {
+    return nodeError(TypeError, 'ERR_CRYPTO_INVALID_JWK', message)
+}
+
+/**
+ * The types an input of a key may have, in the errors (getKeyTypes of Node.js)
+ * @param allowKeyObject
+ */
+function keyTypes(allowKeyObject: boolean): string {
+    const types: string[] = ['ArrayBuffer', 'Buffer', 'TypedArray', 'DataView', 'string']
+    if (allowKeyObject) types.push('KeyObject', 'CryptoKey')
+    const names: string[] = types.filter((name: string): boolean => name !== 'string')
+    return `of type string or an instance of ${names.slice(0, -1).join(', ')}, or ${names[names.length - 1]}`
+}
+
+/**
+ * The public key of a private key
+ * @param material
+ */
+export function publicMaterial(material: KeyMaterial): KeyMaterial {
+    return material.type === 'public' ? material : {kind: material.kind, type: 'public', curve: material.curve, publicKey: material.publicKey, pss: material.pss}
+}
+
+/**
+ * The material of a key object of a type implemented here, checked as getKeyObjectHandle of Node.js
+ * @param key The key object (its class named in the errors, the one of the runtime's keys)
+ * @param material
+ * @param context
+ */
+function keyObjectMaterial(key: unknown, material: KeyMaterial, context: KeyContext): KeyMaterial {
+    if (context === 'createPrivate') throw invalidArgType('key', keyTypes(false), key)
+    if (material.type !== 'private' && (context === 'consumePrivate' || context === 'createPublic')) throw invalidKeyObjectType(material.type, 'private')
+    return context === 'createPublic' ? publicMaterial(material) : material
+}
+
+/**
+ * The key of a JWK of a type implemented here (Ed448, X448, EC on secp256k1), or undefined for another one, which the
+ * runtime reads
+ * @param jwk
+ * @param isPublic
+ */
+function jwkMaterial(jwk: Record<string, unknown>, isPublic: boolean): KeyMaterial | undefined {
+    if (jwk.kty === 'OKP' && (jwk.crv === 'Ed448' || jwk.crv === 'X448')) {
+        if (typeof jwk.x !== 'string') throw invalidArgType('key.x', 'of type string', jwk.x)
+        if (!isPublic && typeof jwk.d !== 'string') throw invalidArgType('key.d', 'of type string', jwk.d)
+        const kind: 'ed448' | 'x448' = jwk.crv === 'Ed448' ? 'ed448' : 'x448'
+        //As Node.js does: the public key from x, the private key from d alone
+        const data: Uint8Array = new Uint8Array(Buffer.from((isPublic ? jwk.x : jwk.d) as string, 'base64'))
+        if (data.length !== (kind === 'ed448' ? 57 : 56)) throw invalidJwk()
+        if (isPublic) return {kind: kind, type: 'public', publicKey: data}
+        return {kind: kind, type: 'private', privateKey: data, publicKey: CURVE_OPERATIONS.publicKeyOf(kind, data)}
+    }
+    if (jwk.kty === 'EC' && jwk.crv === 'secp256k1') {
+        if (typeof jwk.x !== 'string') throw invalidArgType('key.x', 'of type string', jwk.x)
+        if (typeof jwk.y !== 'string') throw invalidArgType('key.y', 'of type string', jwk.y)
+        if (!isPublic && typeof jwk.d !== 'string') throw invalidArgType('key.d', 'of type string', jwk.d)
+        const size: number = CURVES.secp256k1.size
+        const coordinate = (value: string): Uint8Array => {
+            const bytes: Buffer = Buffer.from(value, 'base64url')
+            if (bytes.length > size) throw invalidJwk('Invalid JWK EC key')
+            return new Uint8Array(Buffer.concat([Buffer.alloc(size - bytes.length), bytes]))
+        }
+        const point: Uint8Array = Uint8Array.from([4, ...coordinate(jwk.x), ...coordinate(jwk.y)])
+        if (!CURVE_OPERATIONS.validPoint('secp256k1', point)) throw invalidJwk('Invalid JWK EC key')
+        if (isPublic) return {kind: 'ec', type: 'public', curve: 'secp256k1', publicKey: point}
+        const scalar: Uint8Array = coordinate(jwk.d as string)
+        if (!CURVE_OPERATIONS.validScalar('secp256k1', scalar)) throw invalidJwk('Invalid JWK EC key')
+        const derived: Uint8Array = CURVE_OPERATIONS.publicKeyOf('ec', scalar, 'secp256k1')
+        if (Buffer.compare(Buffer.from(derived), Buffer.from(point))) throw invalidJwk('Invalid JWK EC key')
+        return {kind: 'ec', type: 'private', curve: 'secp256k1', privateKey: scalar, publicKey: point}
+    }
+    return undefined
+}
+
+/**
+ * The key of DER bytes of a type implemented here, or undefined for another one or bytes which are not a key (the
+ * runtime reads them, and gives its error)
+ * @param der
+ * @param type
+ * @param isPrivate Whether a private key is created
+ * @param natives
+ * @param passphrase
+ */
+function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
+    if (type === 'spki') return !isPrivate && spkiAlgorithm(der) ? readSpki(der, CURVE_OPERATIONS) : undefined
+    if (type === 'sec1') return sec1Curve(der) ? readSec1(der, CURVE_OPERATIONS) : undefined
+    if (type === 'pkcs8') {
+        if (pkcs8Algorithm(der)) return readPkcs8(der, CURVE_OPERATIONS)
+        //An encrypted one: decrypted to see its type; with no or a wrong passphrase, the runtime gives its error
+        if (isPbes2(der) && passphrase) {
+            try {
+                const decrypted: Uint8Array = decryptPkcs8(natives, der, passphrase)
+                if (pkcs8Algorithm(decrypted)) return readPkcs8(decrypted, CURVE_OPERATIONS)
+            } catch {
+                return undefined
+            }
+        }
+    }
+    return undefined
+}
+
+/**
+ * The key of a PEM block of a type implemented here, or undefined
+ * @param block
+ * @param isPrivate
+ * @param natives
+ * @param passphrase
+ */
+function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
+    if (block.label === 'PUBLIC KEY') return derMaterial(block.body, 'spki', isPrivate, natives, passphrase)
+    if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase)
+    if (block.label === 'EC PRIVATE KEY') {
+        let encryption: { cipher: string, iv: Uint8Array } | undefined
+        try {
+            encryption = legacyEncryption(block.headers)
+        } catch {
+            return undefined
+        }
+        if (!encryption) return derMaterial(block.body, 'sec1', isPrivate, natives, passphrase)
+        if (!passphrase) return undefined
+        try {
+            const decrypted: Uint8Array = decryptLegacy(natives, block.body, encryption, passphrase)
+            return sec1Curve(decrypted) ? readSec1(decrypted, CURVE_OPERATIONS) : undefined
+        } catch {
+            return undefined
+        }
+    }
+    return undefined
+}
+
+/**
+ * The key of an input of node:crypto (createPrivateKey, createPublicKey, sign, verify, diffieHellman…) when it is of
+ * a type implemented here, undefined when the runtime reads it: a key object, PEM, DER with its type, a JWK, the
+ * options of these (`{key, format, type, passphrase, encoding}`). The options are checked as Node.js checks them, so a
+ * key of a type implemented here gets the errors of Node.js; bytes which are not such a key are left to the runtime,
+ * with its errors.
+ * @param input
+ * @param context
+ * @param natives
+ * @param lookup
+ * @param isNativeKey
+ */
+export function materialOf(input: unknown, context: KeyContext, natives: KeyEncryptionNatives, lookup: KeyLookup, isNativeKey: NativeKeyCheck): KeyMaterial | undefined {
+    const isPrivate: boolean = context === 'createPrivate' || context === 'consumePrivate'
+    const own: KeyMaterial | undefined = lookup(input)
+    if (own) return keyObjectMaterial(input, own, context)
+    if (isNativeKey(input)) return undefined
+    const derive = (material: KeyMaterial | undefined): KeyMaterial | undefined => {
+        if (!material) return undefined
+        //A public key where a private one is needed: the error of OpenSSL's decoders
+        if (isPrivate && material.type === 'public') throw nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported')
+        return context === 'createPublic' ? publicMaterial(material) : material
+    }
+    if (isStringOrBuffer(input)) {
+        const block: PemBlock | undefined = readPem(Buffer.from(bytesOfInput(input)).toString('latin1'))
+        return block ? derive(pemMaterial(block, isPrivate, natives, undefined)) : undefined
+    }
+    if (input === null || typeof input !== 'object') return undefined
+    const options: Record<string, unknown> = input as Record<string, unknown>
+    const inner: KeyMaterial | undefined = lookup(options.key)
+    if (inner) return keyObjectMaterial(options.key, inner, context)
+    if (isNativeKey(options.key)) return undefined
+    if (options.format === 'jwk') {
+        if (options.key === null || typeof options.key !== 'object') return undefined
+        return jwkMaterial(options.key as Record<string, unknown>, !isPrivate)
+    }
+    if (!isStringOrBuffer(options.key)) return undefined
+    let encoding: KeyEncoding
+    try {
+        encoding = parseKeyEncoding(options, undefined, isPrivate ? false : undefined)
+    } catch {
+        //Options Node.js refuses: the runtime gives the same error
+        return undefined
+    }
+    const data: Uint8Array = bytesOfInput(options.key, typeof options.encoding === 'string' ? options.encoding : undefined)
+    if (encoding.format === 'der') return derive(derMaterial(data, encoding.type, isPrivate, natives, encoding.passphrase))
+    const block: PemBlock | undefined = readPem(Buffer.from(data).toString('latin1'))
+    return block ? derive(pemMaterial(block, isPrivate, natives, encoding.passphrase)) : undefined
+}
+
+/**
+ * The JWK of a key, with the members in the order of Node.js
+ * @param material
+ */
+function exportJwk(material: KeyMaterial): Record<string, string> {
+    const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url')
+    if (material.kind === 'ed448' || material.kind === 'x448') {
+        const crv: string = material.kind === 'ed448' ? 'Ed448' : 'X448'
+        return material.type === 'private' ? {crv: crv, d: base64url(material.privateKey!), x: base64url(material.publicKey), kty: 'OKP'} : {crv: crv, x: base64url(material.publicKey), kty: 'OKP'}
+    }
+    if (material.kind === 'ec') {
+        if (material.curve !== 'secp256k1') throw nodeError(Error, 'ERR_CRYPTO_JWK_UNSUPPORTED_CURVE', `Unsupported JWK EC curve: ${material.curve}.`)
+        const point: Uint8Array = uncompressed(material)
+        const size: number = CURVES.secp256k1.size
+        const jwk: Record<string, string> = {kty: 'EC', x: base64url(point.subarray(1, 1 + size)), y: base64url(point.subarray(1 + size)), crv: 'secp256k1'}
+        if (material.type === 'private') jwk.d = base64url(material.privateKey!)
+        return jwk
+    }
+    throw nodeError(Error, 'ERR_CRYPTO_JWK_UNSUPPORTED_KEY_TYPE', 'Unsupported JWK Key Type.')
+}
+
+/**
+ * The uncompressed point of an EC key
+ * @param material
+ */
+export function uncompressed(material: KeyMaterial): Uint8Array {
+    if (material.publicKey[0] === 4) return material.publicKey
+    return WEIERSTRASS[material.curve as JsCurve].Point.fromBytes(material.publicKey).toBytes(false)
+}
+
+/**
+ * Export a key as `keyObject.export()` of Node.js does
+ * @param material
+ * @param options
+ * @param natives
+ */
+export function exportKey(material: KeyMaterial, options: unknown, natives: KeyEncryptionNatives): string | Buffer | Record<string, string> {
+    const given: Record<string, unknown> | undefined = options && typeof options === 'object' ? options as Record<string, unknown> : undefined
+    if (given && given.format === 'jwk') {
+        if (material.type === 'private' && given.passphrase !== undefined) throw incompatibleKeyOptions('jwk', 'does not support encryption')
+        return exportJwk(material)
+    }
+    const keyType: string = asymmetricKeyType(material)
+    if (material.type === 'public') {
+        const encoding: KeyEncoding = parsePublicKeyEncoding(options, keyType)
+        const der: Uint8Array = writeSpki(material)
+        return encoding.format === 'pem' ? writePem('PUBLIC KEY', der) : Buffer.from(der)
+    }
+    const encoding: KeyEncoding = parsePrivateKeyEncoding(options, keyType)
+    if (encoding.type === 'sec1') {
+        const der: Uint8Array = writeSec1(material)
+        if (encoding.format === 'der') return Buffer.from(der)
+        if (encoding.cipher === undefined) return writePem('EC PRIVATE KEY', der)
+        const encrypted = encryptLegacy(natives, der, encoding.cipher, encoding.passphrase!)
+        return writePem('EC PRIVATE KEY', encrypted.body, encrypted.headers)
+    }
+    let der: Uint8Array = writePkcs8(material)
+    if (encoding.cipher !== undefined) der = encryptPkcs8(natives, der, encoding.cipher, encoding.passphrase!)
+    if (encoding.format === 'der') return Buffer.from(der)
+    return writePem(encoding.cipher !== undefined ? 'ENCRYPTED PRIVATE KEY' : 'PRIVATE KEY', der)
+}
+
+/**
+ * The `asymmetricKeyDetails` of a key, as Node.js gives them
+ * @param material
+ */
+export function keyDetails(material: KeyMaterial): Record<string, unknown> {
+    if (material.kind === 'ec') return {namedCurve: material.curve}
+    if (material.kind === 'rsa-pss') {
+        const {modulus, exponent} = rsaNumbers(material)
+        const details: Record<string, unknown> = {
+            modulusLength: modulus.length * 8 - Math.clz32(modulus[0]) + 24,
+            publicExponent: BigInt(`0x${Buffer.from(exponent).toString('hex')}`)
+        }
+        if (material.pss) Object.assign(details, material.pss)
+        return details
+    }
+    return {}
+}
+
+/**
+ * Whether two keys are equal, as `keyObject.equals()` of Node.js tells: the same type, the same key
+ * @param a
+ * @param b
+ */
+export function keysEqual(a: KeyMaterial, b: KeyMaterial): boolean {
+    if (a.kind !== b.kind || a.type !== b.type || a.curve !== b.curve) return false
+    const same = (x: Uint8Array | undefined, y: Uint8Array | undefined): boolean => !!x && !!y && Buffer.compare(Buffer.from(x), Buffer.from(y)) === 0
+    const publicKeys: boolean = a.kind === 'ec' ? same(uncompressed(a), uncompressed(b)) : same(a.publicKey, b.publicKey)
+    return publicKeys && (a.type === 'public' || same(a.privateKey, b.privateKey))
+}
+

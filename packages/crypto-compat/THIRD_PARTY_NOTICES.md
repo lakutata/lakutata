@@ -102,9 +102,11 @@ The cipher objects and the checks of the arguments: `src/lib/ciphers/Ciphers.ts`
 (`Cipheriv`, `Decipheriv`, `createCipheriv`, `getCipherInfo`) and `lib/internal/crypto/keys.js` (the keys taken);
 `src/lib/ciphers/ChaCha20.ts` and `src/lib/ciphers/AesModes.ts`, the states of `src/crypto/crypto_cipher.cc`
 (`CipherBase`); the errors: `src/lib/internal/NodeErrors.ts` and `src/lib/ciphers/CipherErrors.ts`, from
-`lib/internal/errors.js` and `lib/internal/validators.js`.
+`lib/internal/errors.js` and `lib/internal/validators.js`. The keys: `src/lib/keys/KeyEncodings.ts` and
+`src/lib/keys/JsKeys.ts`, from `lib/internal/crypto/keys.js` (`parseKeyFormat`, `parseKeyType`, `parseKeyEncoding`,
+`prepareAsymmetricKey`, `getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`).
 
-Modifications: rewritten in TypeScript, on implementations of the ciphers in JavaScript instead of OpenSSL.
+Modifications: rewritten in TypeScript, on implementations of the ciphers and the keys in JavaScript instead of OpenSSL.
 
 Copyright Node.js contributors. All rights reserved.
 
