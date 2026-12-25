@@ -5,13 +5,17 @@
  * one. Their key objects and CryptoKeys are made from the prototypes of the runtime's, whose accessors and methods are
  * patched (a brand check first) when the first one is made, with `util.types.isKeyObject`, `util.types.isCryptoKey`
  * and the checks of the messages sent to other threads. With a digest the runtime lacks (SM3 in Bun), which the patch
- * of the digests brings, the runtime's own keys sign, check and encrypt with OAEP here. The checks of the arguments of
+ * of the digests brings, the runtime's own keys sign, check and encrypt with OAEP here; with a cipher it lacks (SM4 in
+ * Bun), which the patch of the ciphers brings, they are encrypted and decrypted here, for the runtime to read them
+ * (exports, generations, every input of a key). The checks of the arguments of
  * sign, verify, diffieHellman and the RSA encryption are ported from lib/internal/crypto/sig.js, diffiehellman.js,
  * keys.js and cipher.js of Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md).
  */
 import {shaped} from './Patch.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/NodeErrors.js'
 import {lackedDigest} from './hashes/HashTable.js'
+import {cipherEntry} from './ciphers/CipherTable.js'
+import {RUNTIME_CIPHERS, RUNTIME_HASHES, runtimeList} from './internal/RuntimeLists.js'
 import {generatesInJavaScript, JS_CURVES, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
 import type * as Implementations from './keys/KeyImplementations.js'
 
@@ -28,9 +32,10 @@ type CryptoKeyState = Implementations.CryptoKeyState
  * A CryptoKey made here: its state, and what its accessors gave (the same objects each time, as the runtimes give)
  */
 type CryptoKeyEntry = CryptoKeyState & { shownAlgorithm?: object, shownUsages?: string[] }
-type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives
+type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives & Implementations.RuntimeGenerationNatives
 type AnyFunction = (...args: any[]) => any
 type HashLike = { update(data: unknown, encoding?: unknown): unknown, digest(): Buffer }
+type MethodResult = { value: unknown } | { args: any[] } | undefined
 
 /**
  * A Sign or Verify object: its digest, a hash of what it is given, whether the runtime lacks the digest (the object
@@ -58,6 +63,8 @@ export interface PatchedKeyCrypto {
     Sign?: AnyFunction
     Verify?: AnyFunction
     getHashes: () => string[]
+    getCiphers: () => string[]
+    getCipherInfo: AnyFunction
     createECDH: AnyFunction
     ECDH: AnyFunction & { convertKey: AnyFunction, prototype: object }
     getCurves: () => string[]
@@ -244,10 +251,10 @@ function getterDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<
  * Replace a method of a prototype with one which serves the objects of a map first
  * @param prototype
  * @param name
- * @param own The call for an object of the map, or undefined for the native method
+ * @param own The call for an object of the map (its value), or the native method (undefined, or other arguments)
  * @param map
  */
-function patchMethod<T>(prototype: object, name: PropertyKey, map: WeakMap<object, T>, own: (self: object, state: T | undefined, args: any[]) => { value: unknown } | undefined): void {
+function patchMethod<T>(prototype: object, name: PropertyKey, map: WeakMap<object, T>, own: (self: object, state: T | undefined, args: any[]) => MethodResult): void {
     Object.defineProperty(prototype, name, methodDescriptor(prototype, name, map, own))
 }
 
@@ -258,15 +265,16 @@ function patchMethod<T>(prototype: object, name: PropertyKey, map: WeakMap<objec
  * @param map
  * @param own
  */
-function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<object, T>, own: (self: object, state: T | undefined, args: any[]) => { value: unknown } | undefined): PropertyDescriptor {
+function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<object, T>, own: (self: object, state: T | undefined, args: any[]) => MethodResult): PropertyDescriptor {
     const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(prototype, name)
     if (typeof descriptor?.value !== 'function') throw new Error(`The patch of node:crypto found no method ${String(name)} on the prototype`)
     const original: AnyFunction = descriptor.value
     return {
         ...descriptor,
         value: shaped(original, (self: unknown, args: any[]): unknown => {
-            const result: { value: unknown } | undefined = own(self as object, map.get(self as object), args)
-            return result ? result.value : Reflect.apply(original, self, args)
+            const result: MethodResult = own(self as object, map.get(self as object), args)
+            if (result && 'value' in result) return result.value
+            return Reflect.apply(original, self, result ? result.args : args)
         })
     }
 }
@@ -283,9 +291,15 @@ function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<
 export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, threads: { Worker?: { prototype: object } & AnyFunction, MessagePort?: { prototype: object }, BroadcastChannel?: { prototype: object } }, load: () => KeyImplementations): void {
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
     const native = {...crypto}
-    //The digests of the runtime, read before the patch of the digests adds those it lacks (see Executable)
-    const runtimeDigests: Set<string> = new Set(Reflect.apply(native.getHashes, crypto, []).map((name: string): string => name.toLowerCase()))
+    //The digests and the ciphers of the runtime itself (those the other patches recorded, or its lists)
+    const runtimeDigests: Set<string> = runtimeList(crypto, RUNTIME_HASHES, (): string[] => Reflect.apply(native.getHashes, crypto, []))
+    const runtimeCiphers: Set<string> = runtimeList(crypto, RUNTIME_CIPHERS, (): string[] => Reflect.apply(native.getCiphers, crypto, []))
     const lacksDigest = (name: unknown): name is string => lackedDigest(name, runtimeDigests) !== undefined
+    const lacksCipher = (name: unknown): name is string => {
+        if (typeof name !== 'string' || runtimeCiphers.has(name.toLowerCase())) return false
+        const entry = cipherEntry(name.toLowerCase())
+        return !!entry && !runtimeCiphers.has(entry.info.name)
+    }
     const keys: WeakMap<object, KeyMaterial> = new WeakMap()
     const cryptoKeys: WeakMap<object, CryptoKeyEntry> = new WeakMap()
     const ecdhs: WeakMap<object, EcdhState> = new WeakMap()
@@ -298,14 +312,15 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         createHash: (...args: any[]) => crypto.createHash(...args),
         randomBytes: (size: number) => crypto.randomBytes(size),
         pbkdf2Sync: (...args: any[]) => crypto.pbkdf2Sync(...args),
+        getCipherInfo: (name: string) => crypto.getCipherInfo(name),
         createCipheriv: (...args: any[]) => crypto.createCipheriv(...args),
         createDecipheriv: (...args: any[]) => crypto.createDecipheriv(...args),
         createPrivateKey: (input: unknown) => Reflect.apply(native.createPrivateKey, crypto, [input]),
         createPublicKey: (input: unknown) => Reflect.apply(native.createPublicKey, crypto, [input]),
         privateDecrypt: (key: unknown, data: Uint8Array) => Reflect.apply(native.privateDecrypt, crypto, [key, data]),
         publicEncrypt: (key: unknown, data: Uint8Array) => Reflect.apply(native.publicEncrypt, crypto, [key, data]),
-        generateKeyPairSync: (type: 'rsa', options: object) => Reflect.apply(native.generateKeyPairSync, crypto, [type, options]),
-        generateKeyPair: (type: 'rsa', options: object, callback: AnyFunction) => Reflect.apply(native.generateKeyPair, crypto, [type, options, callback]),
+        generateKeyPairSync: (type: string, options: object) => Reflect.apply(native.generateKeyPairSync, crypto, [type, options]),
+        generateKeyPair: (type: string, options: object, callback: AnyFunction) => Reflect.apply(native.generateKeyPair, crypto, [type, options, callback]),
         constants: crypto.constants
     } as unknown as Natives
     //The key objects made here; the CryptoKeys made here, which node:crypto reads as their key objects
@@ -316,6 +331,14 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const CryptoKeyClass: AnyFunction | undefined = (globalThis as { CryptoKey?: AnyFunction }).CryptoKey
     const isNativeKey = (value: unknown): boolean => (value instanceof crypto.KeyObject && !isJsKeyObject(value)) || (!!CryptoKeyClass && value instanceof CryptoKeyClass && !isJsCryptoKey(value))
     const materialOf = (input: unknown, context: Implementations.KeyContext): KeyMaterial | undefined => mayBeJsKey(input, isJsKeyObject) ? implementation().materialOf(input, context, natives, lookup, isNativeKey) : undefined
+    //An input which may be a key of the package, or one encrypted with a cipher the runtime lacks
+    const mayBeOurs = (input: unknown): boolean => mayBeJsKey(input, isJsKey, lacksCipher)
+    /**
+     * An input of a key as the runtime reads it: a key of its types encrypted with a cipher it lacks given decrypted
+     * (see decryptedInput), any other input as it is
+     * @param input
+     */
+    const runtimeInput = (input: unknown): unknown => mayBeJsKey(input, isJsKeyObject, lacksCipher) ? implementation().decryptedInput(input, natives, lacksCipher) ?? input : input
     /**
      * An input of node:crypto with a CryptoKey made here in place of its key object, as Node.js reads a CryptoKey (the
      * key itself, or the key of the options)
@@ -348,7 +371,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             key = objectOf(data)
             if (!key && format !== 'jwk' && !isStringOrBytes(data)) throw invalidArgType('key.key', KEY_TYPES, data)
         }
-        if (!key) return (kind === 'private' ? natives.createPrivateKey(input as never) : natives.createPublicKey(input as never)) as Implementations.NativeSigningKey
+        if (!key) return (kind === 'private' ? natives.createPrivateKey(runtimeInput(input) as never) : natives.createPublicKey(runtimeInput(input) as never)) as Implementations.NativeSigningKey
         const type: string = (key as { type: string }).type
         if (type !== 'private' && (kind === 'private' || type !== 'public')) throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${type}, expected ${kind === 'private' ? 'private' : 'private or public'}.`)
         return key as Implementations.NativeSigningKey
@@ -470,7 +493,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
      * first key object is made
      */
     const installKeyObjects = (): { private: object, public: object } => {
-        const pair = Reflect.apply(native.generateKeyPairSync, crypto, ['ed25519']) as { privateKey: object, publicKey: object }
+        const pair = probe
         const privatePrototype: object = Object.getPrototypeOf(pair.privateKey)
         const publicPrototype: object = Object.getPrototypeOf(pair.publicKey)
         const impl: KeyImplementations = implementation()
@@ -489,9 +512,6 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         for (const owner of owners('asymmetricKeyDetails')) patchGetter(owner, 'asymmetricKeyDetails', keys, (material: KeyMaterial): unknown => impl.keyDetails(material))
         for (const owner of owners('toCryptoKey')) {
             patchMethod(owner, 'toCryptoKey', keys, (self: object, material: KeyMaterial | undefined, args: any[]): { value: unknown } | undefined => material ? {value: toCryptoKey(self, material, args)} : undefined)
-        }
-        for (const owner of owners('export')) {
-            patchMethod(owner, 'export', keys, (self: object, material: KeyMaterial | undefined, [options]: any[]): { value: unknown } | undefined => material ? {value: impl.exportKey(material, options, natives)} : undefined)
         }
         patchCheck(util.types, 'isKeyObject', isJsKeyObject)
         //The web Worker of Bun is another class than the one of node:worker_threads
@@ -524,21 +544,41 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         return key
     }
 
+    //The exports of the key objects, patched at once: those of the keys made here, and those of the runtime's private
+    //keys with a cipher it lacks (encrypted here); on the prototype holding export in the chain of each kind of key
+    const probe = Reflect.apply(native.generateKeyPairSync, crypto, ['ed25519']) as { privateKey: object, publicKey: object }
+    for (const owner of new Set([ownerOf(probe.privateKey, 'export'), ownerOf(probe.publicKey, 'export')])) {
+        patchMethod(owner, 'export', keys, (self: object, material: KeyMaterial | undefined, [options]: any[]): MethodResult => {
+            if (material) return {value: implementation().exportKey(material, options, natives)}
+            const cipher: unknown = options !== null && typeof options === 'object' ? (options as { cipher?: unknown }).cipher : undefined
+            if ((self as { type?: unknown }).type !== 'private' || !lacksCipher(cipher)) return undefined
+            return {value: implementation().exportRuntimeKey(self as never, options, natives)}
+        })
+    }
+
     crypto.createPrivateKey = shaped(native.createPrivateKey, (self: unknown, args: any[]): unknown => {
         const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(args[0]), 'createPrivate')
-        return material ? keyObject(material) : Reflect.apply(native.createPrivateKey, self, args)
+        return material ? keyObject(material) : Reflect.apply(native.createPrivateKey, self, [runtimeInput(args[0]), ...args.slice(1)])
     })
     crypto.createPublicKey = shaped(native.createPublicKey, (self: unknown, args: any[]): unknown => {
         const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(args[0]), 'createPublic')
-        return material ? keyObject(material) : Reflect.apply(native.createPublicKey, self, args)
+        return material ? keyObject(material) : Reflect.apply(native.createPublicKey, self, [runtimeInput(args[0]), ...args.slice(1)])
     })
+    //The private key of a generation encrypted with a cipher the runtime lacks
+    const encryptsHere = (options: unknown): boolean => {
+        const encoding: unknown = options !== null && typeof options === 'object' ? (options as { privateKeyEncoding?: unknown }).privateKeyEncoding : undefined
+        return encoding !== null && typeof encoding === 'object' && lacksCipher((encoding as { cipher?: unknown }).cipher)
+    }
     crypto.generateKeyPairSync = shaped(native.generateKeyPairSync, (self: unknown, args: any[]): unknown => {
-        if (!generatesInJavaScript(args[0], args[1])) return Reflect.apply(native.generateKeyPairSync, self, args)
-        return implementation().generateKeyPairSync(args[0], args[1], natives, keyObject)
+        if (generatesInJavaScript(args[0], args[1])) return implementation().generateKeyPairSync(args[0], args[1], natives, keyObject)
+        if (encryptsHere(args[1])) return implementation().generateRuntimeKeyPairSync(args[0], args[1], natives)
+        return Reflect.apply(native.generateKeyPairSync, self, args)
     })
     crypto.generateKeyPair = shaped(native.generateKeyPair, (self: unknown, args: any[]): unknown => {
-        if (!generatesInJavaScript(args[0], typeof args[1] === 'function' ? undefined : args[1])) return Reflect.apply(native.generateKeyPair, self, args)
-        return implementation().generateKeyPair(args[0], args[1], args[2], natives, keyObject)
+        const options: unknown = typeof args[1] === 'function' ? undefined : args[1]
+        if (generatesInJavaScript(args[0], options)) return implementation().generateKeyPair(args[0], args[1], args[2], natives, keyObject)
+        if (encryptsHere(options)) return implementation().generateRuntimeKeyPair(args[0], args[1], args[2], natives)
+        return Reflect.apply(native.generateKeyPair, self, args)
     })
 
     /**
@@ -568,7 +608,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => {
         const [algorithm, data, given, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
-        if (!lacking && !mayBeJsKey(given, isJsKey)) return Reflect.apply(native.sign, self, args)
+        if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.sign, self, args)
         const key: unknown = unwrapCryptoKey(given)
         if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
         if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
@@ -577,7 +617,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const options: Implementations.SignatureOptions = signatureOptions(key)
         const material: KeyMaterial | undefined = materialOf(key, 'consumePrivate')
         if (material) return deliver(callback, (): Buffer => implementation().signData(natives, algorithm, bytes, material, options))
-        if (!lacking) return Reflect.apply(native.sign, self, args)
+        if (!lacking) return Reflect.apply(native.sign, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
         const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'private')
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true))
@@ -585,7 +625,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => {
         const [algorithm, data, given, signature, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
-        if (!lacking && !mayBeJsKey(given, isJsKey)) return Reflect.apply(native.verify, self, args)
+        if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.verify, self, args)
         const key: unknown = unwrapCryptoKey(given)
         if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
         if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
@@ -595,7 +635,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const signatureBytes: Uint8Array = new Uint8Array(signature.buffer, signature.byteOffset, signature.byteLength)
         const material: KeyMaterial | undefined = materialOf(key, 'consumePublic')
         if (material) return deliver(callback, (): boolean => implementation().verifyData(natives, algorithm, bytes, material, signatureBytes, options))
-        if (!lacking) return Reflect.apply(native.verify, self, args)
+        if (!lacking) return Reflect.apply(native.verify, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
         const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'public')
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): boolean => implementation().nativeVerifyDigest(natives, runtime, hash, signatureBytes, options, true))
@@ -668,12 +708,13 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const signsInOneShot = (material: KeyMaterial | undefined, runtime: Implementations.NativeSigningKey | undefined): boolean => material ? material.kind === 'ed448' : runtime!.asymmetricKeyType === 'ed25519' || runtime!.asymmetricKeyType === 'ed448'
     //Whether an object signs or checks here whatever its key: on a digest the runtime lacks, or once it did here
     const ours = (entry: SignEntry | undefined): boolean => !!entry && (!!entry.carrier || !!entry.finished)
-    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, [given, encoding]: any[]): { value: unknown } | undefined => {
-        if (!ours(entry) && (!given || !mayBeJsKey(given, isJsKey))) return undefined
+    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => {
+        const [given, encoding] = args
+        if (!ours(entry) && (!given || !mayBeOurs(given))) return undefined
         if (!given) throw nodeError(Error, 'ERR_CRYPTO_SIGN_KEY_REQUIRED', 'No key provided to sign')
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePrivate')
-        if (!material && !ours(entry)) return undefined
+        if (!material && !ours(entry)) return {args: [runtimeInput(given), ...args.slice(1)]}
         const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : runtimeKey(options, 'private')
         const optionsOf: Implementations.SignatureOptions = signatureOptions(options)
         if (signsInOneShot(material, runtime)) throw oneShotOnly()
@@ -681,11 +722,12 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false)
         return {value: encoded(signature, encoding)}
     })
-    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, [given, signature, encoding]: any[]): { value: unknown } | undefined => {
-        if (!ours(entry) && !mayBeJsKey(given, isJsKey)) return undefined
+    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => {
+        const [given, signature, encoding] = args
+        if (!ours(entry) && !mayBeOurs(given)) return undefined
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePublic')
-        if (!material && !ours(entry)) return undefined
+        if (!material && !ours(entry)) return {args: [runtimeInput(given), ...args.slice(1)]}
         const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : runtimeKey(options, 'public')
         const optionsOf: Implementations.SignatureOptions = signatureOptions(options)
         const signatureBytes: Uint8Array = bytesOf(signature, 'signature', encoding)
@@ -800,13 +842,13 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         crypto[name] = shaped(operation, (self: unknown, args: any[]): unknown => {
             const [options, buffer] = args
             //A key of a type implemented here, in any form
-            if (mayBeJsKey(options, isJsKey)) {
+            if (mayBeOurs(options)) {
                 const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(options), name.startsWith('private') ? 'consumePrivate' : 'consumePublic')
                 if (material) throw encryptionRefused(name, options, material, buffer)
             }
             const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
-            if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, args)
-            const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(options, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])
+            if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
+            const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(runtimeInput(options) as object, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])
             //The default paddings: OAEP for publicEncrypt and privateDecrypt, PKCS #1 v1.5 for the others
             const {padding, oaepLabel, encoding} = options as { padding?: unknown, oaepLabel?: unknown, encoding?: string }
             if ((name !== 'publicEncrypt' && !decrypts) || uint32(padding || OAEP) !== OAEP) return carrier()

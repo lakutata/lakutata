@@ -41,12 +41,14 @@ function bufferOf(value: unknown): Buffer | undefined {
 }
 
 /**
- * Whether key data (PEM, or DER in an encoding) may be of a type implemented in JavaScript: a PEM block or DER holding
- * one of the identifiers, or an encrypted key (its type unknown until decrypted)
+ * Whether key data (PEM, or DER in an encoding) may be of a type implemented in JavaScript, or encrypted with a cipher
+ * the runtime lacks: a PEM block or DER holding one of the identifiers, an encrypted key (its type unknown until
+ * decrypted), a PEM block of the legacy encryption with such a cipher
  * @param data
  * @param encoding The encoding of DER given as a string
+ * @param lacksCipher
  */
-function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
+function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: (name: string) => boolean): boolean {
     const bytes: Buffer | undefined = typeof data === 'string' && typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8' && encoding !== 'latin1' ? Buffer.from(data, encoding as BufferEncoding) : bufferOf(data)
     if (!bytes) return false
     if (holdsIdentifier(bytes) || bytes.subarray(0, 32).includes(PBES2)) return true
@@ -57,6 +59,8 @@ function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
         const end: number = text.indexOf('-----END', begin.index)
         const body: string = text.slice(begin.index + begin[0].length, end < 0 ? undefined : end)
         if (begin[1] === 'ENCRYPTED PRIVATE KEY' || (begin[1] === 'EC PRIVATE KEY' && body.includes('DEK-Info'))) return true
+        const cipher: RegExpExecArray | null = /^DEK-Info:\s*([^,\s]+)/m.exec(body)
+        if (cipher && lacksCipher(cipher[1])) return true
         if (holdsIdentifier(Buffer.from(body.replace(/^[\w-]+:.*$/gm, ''), 'base64'))) return true
     }
     return false
@@ -64,15 +68,16 @@ function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
 
 /**
  * Whether an input of a key (to createPrivateKey, createPublicKey, sign, verify…) may be of a type implemented in
- * JavaScript: a key object of the package, or data which may be such a key, or a JWK of Ed448, X448 or EC on a curve
- * the runtime lacks (secp256k1, or one Node.js refuses with its error)
+ * JavaScript, or encrypted with a cipher the runtime lacks: a key object of the package, or data which may be such a
+ * key, or a JWK of Ed448, X448 or EC on a curve the runtime lacks (secp256k1, or one Node.js refuses with its error)
  * @param input
  * @param isJsKey Whether a value is a key object of the package
+ * @param lacksCipher Whether the runtime lacks a cipher, by its name
  */
-export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean): boolean {
+export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean, lacksCipher: (name: string) => boolean = (): boolean => false): boolean {
     if (isJsKey(input)) return true
     if (input === null || input === undefined) return false
-    if (typeof input !== 'object' || ArrayBuffer.isView(input) || input instanceof ArrayBuffer) return mayBeJsKeyData(input)
+    if (typeof input !== 'object' || ArrayBuffer.isView(input) || input instanceof ArrayBuffer) return mayBeJsKeyData(input, undefined, lacksCipher)
     const options: Record<string, unknown> = input as Record<string, unknown>
     if (isJsKey(options.key)) return true
     if (options.format === 'jwk') {
@@ -80,7 +85,7 @@ export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean)
         //EC on the other curves too: their errors are those of Node.js
         return !!jwk && ((jwk.kty === 'OKP' && (jwk.crv === 'Ed448' || jwk.crv === 'X448')) || (jwk.kty === 'EC' && typeof jwk.crv === 'string' && !['P-256', 'P-384', 'P-521'].includes(jwk.crv)))
     }
-    return mayBeJsKeyData(options.key, options.format === 'der' ? options.encoding : undefined)
+    return mayBeJsKeyData(options.key, options.format === 'der' ? options.encoding : undefined, lacksCipher)
 }
 
 /**

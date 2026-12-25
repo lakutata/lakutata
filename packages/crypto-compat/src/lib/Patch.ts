@@ -1,5 +1,6 @@
 import {checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry} from './ciphers/CipherTable.js'
 import {nodeError, type NodeError} from './internal/NodeErrors.js'
+import {recordRuntimeList, RUNTIME_CIPHERS} from './internal/RuntimeLists.js'
 
 /**
  * The package's ciphers, loaded when one of them is first used
@@ -77,6 +78,7 @@ export function patchCrypto(crypto: PatchedCrypto, load: () => CipherImplementat
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
     const native: PatchedCrypto = {createCipheriv: crypto.createCipheriv, createDecipheriv: crypto.createDecipheriv, getCiphers: crypto.getCiphers, getCipherInfo: crypto.getCipherInfo}
     const nativeNames: string[] = native.getCiphers.call(crypto)
+    recordRuntimeList(crypto, RUNTIME_CIPHERS, nativeNames)
     const has: Set<string> = new Set(nativeNames.map((name: string): string => name.toLowerCase()))
     let implementations: CipherImplementations | undefined
     //Where a cipher goes: native, the package, a native cipher by its other name, or an error

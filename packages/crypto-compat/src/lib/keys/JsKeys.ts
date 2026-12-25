@@ -7,9 +7,10 @@
 import {invalidArgType, invalidArgValue, nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
 import {certificateSpki, CURVES, type JsCurve, type KeyMaterial, pkcs8Algorithm, readPkcs8, readSec1, readSpki, rsaNumbers, sec1Curve, spkiAlgorithm, writePkcs8, writeSec1, writeSpki} from './KeyFormats.js'
-import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, type KeyEncryptionNatives, legacyEncryption, missingPassphrase} from './KeyEncryption.js'
+import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, isPrivateKeyInfo, type KeyEncryptionNatives, legacyCipherName, legacyEncryption, missingDerPassphrase, missingPassphrase, pbes2CipherName, privateKeyInfoError} from './KeyEncryption.js'
 import {bytesOfInput, incompatibleKeyOptions, isStringOrBuffer, type KeyEncoding, parseKeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {type PemBlock, readPem, writePem} from './Pem.js'
+import {readOnly, TAG} from './Der.js'
 
 /**
  * Where a key is used: created (createPrivateKey, createPublicKey) or consumed (sign, verify…), as in Node.js
@@ -137,7 +138,7 @@ function jwkMaterial(jwk: Record<string, unknown>, isPublic: boolean): KeyMateri
  * @param natives
  * @param passphrase
  */
-function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
+function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined, fromPem: boolean = false): KeyMaterial | undefined {
     //A public key where a private one is needed is read too: the caller gives the error of OpenSSL
     if (type === 'spki') return spkiAlgorithm(der) ? readSpki(der, CURVE_OPERATIONS) : undefined
     if (type === 'sec1') return sec1Curve(der) ? readSec1(der, CURVE_OPERATIONS) : undefined
@@ -145,8 +146,8 @@ function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boole
         if (pkcs8Algorithm(der)) return readPkcs8(der, CURVE_OPERATIONS)
         //An encrypted one, decrypted to see its type: the errors of OpenSSL for no passphrase or a wrong one, whatever
         //its type
-        if (isPbes2(der)) {
-            if (!passphrase) throw missingPassphrase()
+        if (isPbes2(der, natives)) {
+            if (!passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
             const decrypted: Uint8Array = decryptPkcs8(natives, der, passphrase)
             if (pkcs8Algorithm(decrypted)) return readPkcs8(decrypted, CURVE_OPERATIONS)
         }
@@ -168,11 +169,11 @@ function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryption
         const spki: Uint8Array | undefined = isPrivate ? undefined : certificateSpki(block.body)
         return spki ? derMaterial(spki, 'spki', isPrivate, natives, passphrase) : undefined
     }
-    if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase)
+    if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase, true)
     if (block.label === 'EC PRIVATE KEY') {
-        let encryption: { cipher: string, iv: Uint8Array } | undefined
+        let encryption: { cipher: string, keyLength: number, iv: Uint8Array } | undefined
         try {
-            encryption = legacyEncryption(block.headers)
+            encryption = legacyEncryption(block.headers, natives)
         } catch {
             return undefined
         }
@@ -235,6 +236,67 @@ export function materialOf(input: unknown, context: KeyContext, natives: KeyEncr
 }
 
 /**
+ * The input the runtime reads in place of a key of its own types encrypted with a cipher it lacks (SM4 in Bun): the
+ * key decrypted here, as DER of its type, in the options of the input with their other members (padding, oaepHash…);
+ * undefined for any other input, which the runtime reads itself. The errors of OpenSSL and Node.js for no passphrase,
+ * a wrong one, or bytes which are no key once decrypted.
+ * @param input
+ * @param natives
+ * @param lacksCipher Whether the runtime lacks a cipher, by its name
+ */
+export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, lacksCipher: (name: string) => boolean): Record<string, unknown> | undefined {
+    let options: Record<string, unknown> = {}
+    let data: Uint8Array
+    let encoding: KeyEncoding = {format: 'pem'}
+    if (isStringOrBuffer(input)) {
+        data = bytesOfInput(input)
+    } else {
+        if (input === null || typeof input !== 'object') return undefined
+        options = input as Record<string, unknown>
+        if (options.format === 'jwk' || !isStringOrBuffer(options.key)) return undefined
+        try {
+            encoding = parseKeyEncoding(options, undefined, undefined)
+        } catch {
+            return undefined
+        }
+        data = bytesOfInput(options.key, typeof options.encoding === 'string' ? options.encoding : undefined)
+    }
+    const decrypted = (der: Uint8Array, type: string): Record<string, unknown> => ({...options, key: Buffer.from(der), format: 'der', type: type, passphrase: undefined, encoding: undefined})
+    const pkcs8 = (der: Uint8Array, fromPem: boolean): Record<string, unknown> | undefined => {
+        if (!isPbes2(der, natives) || !lacksCipher(pbes2CipherName(der, natives))) return undefined
+        if (!encoding.passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
+        const plain: Uint8Array = decryptPkcs8(natives, der, encoding.passphrase)
+        //Bytes which are no PrivateKeyInfo: the error of OpenSSL's decoders for PEM, of d2i for DER
+        if (fromPem && !isPrivateKeyInfo(plain)) throw nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported')
+        const error: Error | undefined = privateKeyInfoError(plain)
+        if (error) throw error
+        return decrypted(plain, 'pkcs8')
+    }
+    if (encoding.format === 'der') return encoding.type === 'pkcs8' ? pkcs8(data, false) : undefined
+    const block: PemBlock | undefined = readPem(Buffer.from(data).toString('latin1'))
+    if (!block) return undefined
+    if (block.label === 'ENCRYPTED PRIVATE KEY') return pkcs8(block.body, true)
+    const name: string | undefined = legacyCipherName(block.headers)
+    const type: string | undefined = ({'RSA PRIVATE KEY': 'pkcs1', 'EC PRIVATE KEY': 'sec1', 'PRIVATE KEY': 'pkcs8'} as Record<string, string>)[block.label]
+    if (!name || !type || !lacksCipher(name)) return undefined
+    let encryption: { cipher: string, keyLength: number, iv: Uint8Array }
+    try {
+        encryption = legacyEncryption(block.headers, natives)!
+    } catch {
+        return undefined
+    }
+    if (!encoding.passphrase) throw missingPassphrase()
+    const plain: Uint8Array = decryptLegacy(natives, block.body, encryption, encoding.passphrase)
+    //Bytes which are no DER: the error of OpenSSL's decoders
+    try {
+        readOnly(plain, TAG.SEQUENCE)
+    } catch {
+        throw nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported')
+    }
+    return decrypted(plain, type)
+}
+
+/**
  * The JWK of a key, with the members in the order of Node.js
  * @param material
  */
@@ -289,18 +351,41 @@ export function exportKey(material: KeyMaterial, options: unknown, natives: KeyE
     const encoding: KeyEncoding = parsePrivateKeyEncoding(options, keyType)
     //OpenSSL has no SEC 1 nor PKCS #1 encoder of its type SM2 (Node.js checks these against a type the key has not)
     if ((encoding.type === 'sec1' || encoding.type === 'pkcs1') && material.sm2) throw new Error('Failed to encode private key')
-    if (encoding.type === 'sec1') {
-        const der: Uint8Array = writeSec1(material)
+    if (encoding.type !== 'sec1' && unencodable) throw new Error('Failed to encode private key')
+    return encodedPrivateKey(encoding.type === 'sec1' ? writeSec1(material) : writePkcs8(material), encoding, natives)
+}
+
+/**
+ * A private key in its encoding: DER of its type (PKCS #8, PKCS #1, SEC 1) as it is, in PEM, encrypted (PBES2 for
+ * PKCS #8, the legacy encryption of the PEM blocks for the others)
+ * @param der
+ * @param encoding
+ * @param natives
+ */
+export function encodedPrivateKey(der: Uint8Array, encoding: KeyEncoding, natives: KeyEncryptionNatives): string | Buffer {
+    if (encoding.type === 'pkcs1' || encoding.type === 'sec1') {
+        const label: string = encoding.type === 'pkcs1' ? 'RSA PRIVATE KEY' : 'EC PRIVATE KEY'
         if (encoding.format === 'der') return Buffer.from(der)
-        if (encoding.cipher === undefined) return writePem('EC PRIVATE KEY', der)
+        if (encoding.cipher === undefined) return writePem(label, der)
         const encrypted = encryptLegacy(natives, der, encoding.cipher, encoding.passphrase!)
-        return writePem('EC PRIVATE KEY', encrypted.body, encrypted.headers)
+        return writePem(label, encrypted.body, encrypted.headers)
     }
-    if (unencodable) throw new Error('Failed to encode private key')
-    let der: Uint8Array = writePkcs8(material)
-    if (encoding.cipher !== undefined) der = encryptPkcs8(natives, der, encoding.cipher, encoding.passphrase!)
-    if (encoding.format === 'der') return Buffer.from(der)
-    return writePem(encoding.cipher !== undefined ? 'ENCRYPTED PRIVATE KEY' : 'PRIVATE KEY', der)
+    const encrypted: Uint8Array = encoding.cipher !== undefined ? encryptPkcs8(natives, der, encoding.cipher, encoding.passphrase!) : der
+    if (encoding.format === 'der') return Buffer.from(encrypted)
+    return writePem(encoding.cipher !== undefined ? 'ENCRYPTED PRIVATE KEY' : 'PRIVATE KEY', encrypted)
+}
+
+/**
+ * Export a private key of the runtime with a cipher it lacks (SM4 in Bun), as `keyObject.export()` of Node.js does:
+ * the options checked as Node.js checks them, the key exported by the runtime without the cipher, then encrypted here
+ * @param key A private key object of the runtime
+ * @param options
+ * @param natives
+ */
+export function exportRuntimeKey(key: { asymmetricKeyType?: string, export(options: object): unknown }, options: unknown, natives: KeyEncryptionNatives): string | Buffer {
+    const encoding: KeyEncoding = parsePrivateKeyEncoding(options, key.asymmetricKeyType)
+    const der: Uint8Array = key.export({type: encoding.type, format: 'der'}) as Uint8Array
+    return encodedPrivateKey(der, encoding, natives)
 }
 
 /**

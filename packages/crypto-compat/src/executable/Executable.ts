@@ -34,8 +34,8 @@ function load(): Implementations {
     return implementations = module.exports as unknown as Implementations
 }
 
-//The literal requires the bundler follows: node:crypto, node:util and node:worker_threads. The keys before the
-//digests: the patch of the keys reads the digests the runtime has
+//The literal requires the bundler follows: node:crypto, node:util and node:worker_threads (each patch records the
+//runtime's own lists of ciphers and digests before it replaces them, which the others read)
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 patchCrypto(require('node:crypto') as PatchedCrypto, (): CipherImplementations => load().ciphers)
 // eslint-disable-next-line @typescript-eslint/no-require-imports

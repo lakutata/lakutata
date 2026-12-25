@@ -7,9 +7,9 @@
 import {invalidArgType, invalidArgValue, nodeError, validateInteger} from '../internal/NodeErrors.js'
 import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
 import {digestName, type JsCurve, type KeyMaterial, type PssParameters, readRsaPkcs8} from './KeyFormats.js'
-import {type KeyEncryptionNatives} from './KeyEncryption.js'
+import {checkCipherKnown, type KeyEncryptionNatives} from './KeyEncryption.js'
 import {type KeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
-import {exportKey} from './JsKeys.js'
+import {encodedPrivateKey, exportKey} from './JsKeys.js'
 
 /**
  * The natives of the runtime the generation uses: its RSA keys and its digests
@@ -222,9 +222,17 @@ export function generateKeyPair(type: string, options: unknown, callback: unknow
     if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
     const job: GenerationJob = createJob(type, options, natives)
     const done = callback as (error: Error | null, publicKey?: GeneratedKey, privateKey?: GeneratedKey) => void
+    //A cipher OpenSSL does not know at once; the other errors of the encodings once the key is made
+    if (job.encodings.privateKey?.cipher !== undefined) checkCipherKnown(natives, job.encodings.privateKey.cipher)
     if (job.generate) {
         //Generated at once (milliseconds), given as the native jobs are: later
-        const pair = pairOf(job.generate(), job.encodings, natives, wrap)
+        let pair: { publicKey: GeneratedKey, privateKey: GeneratedKey }
+        try {
+            pair = pairOf(job.generate(), job.encodings, natives, wrap)
+        } catch (failure) {
+            setImmediate((): void => done(failure as Error))
+            return
+        }
         setImmediate((): void => done(null, pair.publicKey, pair.privateKey))
         return
     }
@@ -237,5 +245,65 @@ export function generateKeyPair(type: string, options: unknown, callback: unknow
             return done(failure as Error)
         }
         done(null, pair.publicKey, pair.privateKey)
+    })
+}
+
+/**
+ * The natives of the generation of the runtime's own types: its generation with any type and options
+ */
+export interface RuntimeGenerationNatives extends KeyEncryptionNatives {
+    generateKeyPairSync(type: string, options: object): { publicKey: unknown, privateKey: unknown }
+
+    generateKeyPair(type: string, options: object, callback: (error: Error | null, publicKey?: unknown, privateKey?: unknown) => void): void
+}
+
+/**
+ * A generation by the runtime of one of its own types whose private key is encrypted with a cipher the runtime lacks
+ * (SM4 in Bun): the encodings checked as Node.js checks them, first; the private key asked of the runtime as DER of
+ * its type, without the cipher
+ * @param type
+ * @param options
+ * @param natives
+ */
+function runtimeGeneration(type: unknown, options: unknown): { options: object, privateKey: KeyEncoding } {
+    if (typeof type !== 'string') throw invalidArgType('type', 'of type string', type)
+    const privateKey: KeyEncoding = encodingsOf(type, options as Record<string, unknown>).privateKey!
+    return {options: {...options as object, privateKeyEncoding: {type: privateKey.type, format: 'der'}}, privateKey: privateKey}
+}
+
+/**
+ * Generate a key pair of the runtime's own types with its private key encrypted with a cipher the runtime lacks, as
+ * `crypto.generateKeyPairSync()` does
+ * @param type
+ * @param options
+ * @param natives
+ */
+export function generateRuntimeKeyPairSync(type: unknown, options: unknown, natives: RuntimeGenerationNatives): { publicKey: unknown, privateKey: string | Buffer } {
+    const generation = runtimeGeneration(type, options)
+    const pair = natives.generateKeyPairSync(type as string, generation.options)
+    return {publicKey: pair.publicKey, privateKey: encodedPrivateKey(pair.privateKey as Uint8Array, generation.privateKey, natives)}
+}
+
+/**
+ * Generate a key pair of the runtime's own types with its private key encrypted with a cipher the runtime lacks, as
+ * `crypto.generateKeyPair()` does: the arguments checked at once, the callback called with the pair
+ * @param type
+ * @param options
+ * @param callback
+ * @param natives
+ */
+export function generateRuntimeKeyPair(type: unknown, options: unknown, callback: unknown, natives: RuntimeGenerationNatives): void {
+    if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+    const generation = runtimeGeneration(type, options)
+    const done = callback as (error: Error | null, publicKey?: unknown, privateKey?: unknown) => void
+    natives.generateKeyPair(type as string, generation.options, (error: Error | null, publicKey?: unknown, privateKey?: unknown): void => {
+        if (error) return done(error)
+        let encoded: string | Buffer
+        try {
+            encoded = encodedPrivateKey(privateKey as Uint8Array, generation.privateKey, natives)
+        } catch (failure) {
+            return done(failure as Error)
+        }
+        done(null, publicKey, encoded)
     })
 }

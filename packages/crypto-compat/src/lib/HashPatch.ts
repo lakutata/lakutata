@@ -9,6 +9,7 @@
 import {shaped} from './Patch.js'
 import {DIGEST_NAMES, type JsDigest, lackedDigest} from './hashes/HashTable.js'
 import type * as Hashes from './hashes/Hashes.js'
+import {recordRuntimeList, RUNTIME_HASHES} from './internal/RuntimeLists.js'
 
 /**
  * The implementations, loaded when a name is first one of their digests
@@ -70,6 +71,7 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
     const native = {...crypto}
     const nativeNames: string[] = Reflect.apply(native.getHashes, crypto, [])
+    recordRuntimeList(crypto, RUNTIME_HASHES, nativeNames)
     const has: Set<string> = new Set(nativeNames.map((name: string): string => name.toLowerCase()))
     //The digests the runtime has stay native, by each of their names
     const routed = (name: unknown): JsDigest | undefined => lackedDigest(name, has)

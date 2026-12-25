@@ -12,8 +12,8 @@ import {KEY_DIGEST_EVALUATOR, type KeyDigestKeys, keyDigestKeys, type KeyDigestS
 const OPENSSL_FOLLOWED: boolean = Number(process.versions.node.split('.')[0]) >= 24
 
 /**
- * The scenarios run on Node.js, then on the patch given a node:crypto lacking SM3, in a thread of its own
- * (support/KeyDigestWorker)
+ * The scenarios run on Node.js, then on the patches given a node:crypto lacking SM3 and SM4, in a thread of its own
+ * (support/LackingRuntime)
  */
 describe('the digests the runtime lacks, with keys', (): void => {
 
@@ -22,7 +22,7 @@ describe('the digests the runtime lacks, with keys', (): void => {
         const scenarios: KeyDigestScenario[] = prepareKeyDigestScenarios(crypto, keyDigestScenarios(20261226, 3000), keys)
         const run: (crypto: unknown, scenarios: KeyDigestScenario[], keys: KeyDigestKeys) => Promise<string[][]> = new Function(`return ${KEY_DIGEST_EVALUATOR}`)()
         const expected: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
-        const worker: Worker = new Worker(new URL('./support/KeyDigestWorker.js', import.meta.url), {workerData: {scenarios: scenarios, keys: keys}})
+        const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {evaluator: 'keyDigest', scenarios: scenarios, keys: keys}})
         const [results] = await once(worker, 'message') as [string[][]]
         await worker.terminate()
         const actual: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, results)
