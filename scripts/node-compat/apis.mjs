@@ -43,7 +43,9 @@ export const APIS = [
     //node:zlib, node:os, node:util, node:events
     {api: 'zlib.crc32', pattern: /\bzlib\.crc32\(|\{[^}]*\bcrc32\b[^}]*\}\s*from\s*['"](node:)?zlib['"]/, added: ['v22.2.0', 'v20.15.0'], source: 'node'},
     {api: 'os.availableParallelism', pattern: /\bavailableParallelism\b/, added: ['v19.4.0', 'v18.14.0'], source: 'node'},
-    {api: 'util.styleText', pattern: /\bstyleText\b/, added: ['v21.7.0', 'v20.12.0'], source: 'node'},
+    {api: 'util.styleText', pattern: /\bstyleText\b/, added: ['v21.7.0', 'v20.12.0'], source: 'node', allow: [
+        {file: 'packages/utils/src/lib/helpers/StyleText.ts', reason: 'the styleText of utils, a pure implementation of its own: util.styleText is not used'}
+    ]},
     {api: 'util.parseEnv', pattern: /\butil\.parseEnv\(|\{[^}]*\bparseEnv\b[^}]*\}\s*from\s*['"](node:)?util['"]/, added: ['v21.7.0', 'v20.12.0'], source: 'node'},
     {api: 'util.aborted', pattern: /\butil\.aborted\(|\{[^}]*\baborted\b[^}]*\}\s*from\s*['"](node:)?util['"]/, added: ['v19.7.0', 'v18.16.0'], source: 'node'},
     {api: 'util.MIMEType', pattern: /\bMIMEType\b|\bMIMEParams\b/, added: ['v19.1.0', 'v18.13.0'], source: 'node'},
@@ -106,6 +108,11 @@ export const APIS = [
     {api: 'worker_threads.markAsUncloneable', pattern: /\bmarkAsUncloneable\b|\bisMarkedAsUntransferable\b/, added: ['v23.0.0', 'v22.10.0'], source: 'node'},
     {api: 'dns.getDefaultResultOrder', pattern: /\bgetDefaultResultOrder\b/, added: ['v20.1.0', 'v18.17.0'], source: 'node'},
     //The modules of Node.js added later
+    {
+        api: 'zlib.zstd', pattern: /\bzstd(Compress|Decompress)(Sync)?\b/, added: ['v23.8.0', 'v22.15.0'], source: 'node', allow: [
+            {file: 'packages/utils/src/lib/helpers/Zstd.ts', reason: 'the zstd functions of utils, of the same names: those of zlib are used after a check for them, else the codec of utils'}
+        ]
+    },
     {api: 'node:sqlite', pattern: /['"]node:sqlite['"]/, added: ['v22.5.0'], source: 'node'},
     {api: 'node:sea', pattern: /['"]node:sea['"]/, added: ['v21.7.0', 'v20.12.0'], source: 'node'},
     //Explicit resource management: TypeScript compiles `using` to helpers needing Symbol.dispose and Symbol.asyncDispose

@@ -25,6 +25,7 @@
   "author": "alex.ma",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/cjs/exports/Utils.js",
   "types": "./dist/cjs/exports/Utils.d.ts",
   "exports": {
@@ -81,5 +82,13 @@
     "LICENSE",
     "package.json",
     "THIRD_PARTY_NOTICES.md"
-  ]
+  ],
+  "devDependencies": {
+    "escape-html": "1.0.3",
+    "json5": "2.2.3",
+    "semver": "7.8.5",
+    "string-width": "5.1.2",
+    "uuid": "13.0.0",
+    "wrap-ansi": "8.1.0"
+  }
 }

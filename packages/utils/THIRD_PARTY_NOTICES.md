@@ -258,7 +258,7 @@ SOFTWARE.
 
 ## uuid 13.0.0
 
-`UUID`: `src/lib/helpers/internal/Uuid.ts`, from `dist-node` (v1, v3, v4, v5, v6, their parsing, stringifying and
+`UUID`: `src/lib/helpers/internal/Uuid.ts`, from `dist-node` (v1, v3, v4, v5, v6, v7, their parsing, stringifying and
 validation).
 
 Modifications: rewritten in TypeScript, in one file.
@@ -350,3 +350,205 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
 LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
+
+## zstdify 1.4.0 (commit 05b6263)
+
+The Zstandard encoder in JavaScript of `zstdCompressSync` and `zstdCompress`: `src/lib/helpers/internal/zstd`
+(`BitWriter.ts`, `FSE.ts`, `Huffman.ts`, `SequencePlanner.ts`, `LiteralsEncoder.ts`, `CompressedBlock.ts`,
+`Encoder.ts`), from `packages/zstdify/src/compress.ts`, `src/encode`, `src/entropy`, `src/bitstream/bitWriter.ts`,
+`src/bitstream/reverseBitWriter.ts` and `src/frame/checksum.ts`.
+
+Modifications: rewritten in the style of lakutata, with the fast strategy of level 3 only (the lazy and optimal
+matchers, the dictionaries and the decoder are not ported); the 4 Huffman streams split the literals as RFC 8878 does,
+the FSE-compressed Huffman weights end as zstd decodes them and have an accuracy log of at most 6, the header of the FSE
+counts is correct after 24 zero counts, and the entropy tables of a block written raw are not reused; a frame of more
+than 128 KiB declares a window of 128 KiB instead of its content size; the path of the FSE states is built backward, a
+state per symbol; the content checksum is computed by `xxHash64`.
+
+MIT License
+
+Copyright (c) 2025 Ben Houston
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## fzstd 0.1.1
+
+The Zstandard decoder in JavaScript of `zstdDecompressSync` and `zstdDecompress`:
+`src/lib/helpers/internal/zstd/Decoder.ts`, from `lib/index.js` (the one-shot `decompress`, not the streaming
+`Decompress`).
+
+Modifications: rewritten in TypeScript, the frames decoded into one output; truncated or corrupt data throws (every
+section checked to end within its block, the bitstreams read exactly to their start, the symbols and the match offsets
+checked, the block maximum and the content size enforced, the content checksum verified); the offsets of more than 25
+bits and the frames of more than 256 MiB are decoded, and so are the concatenated and the skippable frames; a frame
+which needs a dictionary throws.
+
+MIT License
+
+Copyright (c) 2020 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## semver 7.8.5
+
+`SemVer`: `src/lib/helpers/SemVer.ts`, from `classes/semver.js`, `classes/comparator.js`, `classes/range.js`,
+`internal/re.js` and `internal/identifiers.js` (the parsing of versions, their precedence and the matching of ranges).
+
+Modifications: rewritten in TypeScript as static methods on plain parsed values, strict parsing only (no loose mode,
+no `SemVer`, `Range` or `Comparator` objects, no cache of ranges); the deduplication of comparators and the filtering
+of null sets are left out, as they change no result.
+
+The ISC License
+
+Copyright (c) Isaac Z. Schlueter and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## json5 2.2.3
+
+`JSON5`, `JSONC`: `src/lib/helpers/JSON5.ts`, `src/lib/helpers/internal/JSONText.ts`, from `lib/parse.js`,
+`lib/stringify.js` and `lib/unicode.js` (the grammar, the choice of quotes, the error messages and the tables of the
+identifier characters).
+
+Modifications: rewritten in TypeScript as a parser with its own stack (no recursion), shared by `JSON5` and `JSONC`;
+the identifier tables are encoded as ranges, decoded at their first use.
+
+MIT License
+
+Copyright (c) 2012-2018 Aseem Kishore, and [others].
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+[others]: https://github.com/json5/json5/contributors
+
+## string-width 8.3.0, wrap-ansi 8.1.0, ansi-styles 6.2.3
+
+`stringWidth`, `wrapAnsi`, `sliceAnsi`: `src/lib/helpers/StringWidth.ts`, from `index.js` of string-width and of
+wrap-ansi (the measure of the graphemes and the wrapping by words) and the codes of the styles of ansi-styles.
+
+Modifications: rewritten in TypeScript; the widths come from fixed Unicode data (below), the escape sequences are
+read by the grammar of ECMA-48; `sliceAnsi` is our own.
+
+MIT License
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Unicode Character Database 16.0.0
+
+The width table of `stringWidth`: `src/lib/helpers/internal/WidthTable.ts`, generated by
+`scripts/unicode/width-table.mjs` from `EastAsianWidth.txt`, `DerivedGeneralCategory.txt`,
+`DerivedCoreProperties.txt`, `GraphemeBreakProperty.txt` and `emoji/emoji-data.txt`.
+
+Modifications: the properties are reduced to the width classes, encoded as ranges.
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+## Node.js 24.11.1
+
+`styleText`: `src/lib/helpers/StyleText.ts`, from `lib/util.js` (`styleText`), `lib/internal/util/colors.js` and
+`lib/internal/tty.js` (when colors are used) and `lib/internal/errors.js` (the messages of the errors).
+
+Modifications: rewritten in TypeScript with a fixed table of the formats; the hexadecimal colors follow Node.js 24.16.
+
+Copyright Node.js contributors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+
+## tmux (colour.c)
+
+`convertColor`: the conversion to the 16 and the 256 colors of terminals in `src/lib/helpers/Color.ts`, from
+`colour_find_rgb` and the table of the 16 colors nearest to the 256 ones.
+
+Modifications: rewritten in TypeScript.
+
+Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com> Copyright (c) 2016 Avi Halachmi <avihpit@yahoo.com>
+
+Permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
