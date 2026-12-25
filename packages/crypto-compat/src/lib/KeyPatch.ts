@@ -287,6 +287,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             const value: object = stack.pop()!
             if (seen.has(value)) continue
             seen.add(value)
+            //node-compat: crypto (global) (named in the message only)
             if (keys.has(value) || cryptoKeys.has(value)) throw new DOMException('A key made in JavaScript in the executables compiled by Bun cannot be sent to another thread: export it (key.export() or crypto.subtle.exportKey()) and import it there from the export', 'DataCloneError')
             if (Array.isArray(value)) {
                 for (let index: number = 0; index < value.length; index++) push(value[index])

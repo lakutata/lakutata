@@ -531,6 +531,7 @@ export class JSON5 {
     public static parse(text: string, reviver?: (this: any, key: string, value: any) => any): any {
         const source: string = String(text)
         //Bun gives U+FFFD for a lone surrogate (isWellFormed(), which Bun has); the errors are the ones of the implementation in JavaScript
+        //node-compat: String.prototype.isWellFormed (in the executables compiled by Bun only)
         if (compiledBun && typeof reviver !== 'function' && (source as unknown as { isWellFormed(): boolean }).isWellFormed()) {
             try {
                 return compiledBun.JSON5.parse(source)

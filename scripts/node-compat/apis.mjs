@@ -145,7 +145,9 @@ export const APIS = [
         api: 'RegExp.escape', pattern: /\bRegExp\.escape\(|\bError\.isError\(|\bFloat16Array\b|\bMath\.sumPrecise\(|\bUint8Array\.from(Base64|Hex)\(|\.to(Base64|Hex)\(\)/, added: ['v24.0.0'], source: 'ecmascript', allow: [
             {file: 'packages/orm/vendor/typeorm/util/Uint8ArrayUtils.ts', reason: 'checks for Uint8Array.prototype.toHex, else falls back'},
             {file: 'packages/crypto-compat/src/vendor/noble-ciphers/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'},
-            {file: 'packages/crypto-compat/src/vendor/noble-hashes/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'}
+            {file: 'packages/crypto-compat/src/vendor/noble-hashes/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'},
+            {file: 'packages/crypto-compat/src/vendor/noble-curves/abstract/edwards.ts', reason: 'toHex() of its points, a method of their own class'},
+            {file: 'packages/crypto-compat/src/vendor/noble-curves/abstract/weierstrass.ts', reason: 'toHex() of its points, a method of their own class'}
         ]
     }
 ]
