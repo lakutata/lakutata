@@ -3,7 +3,8 @@ import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {materialOf} from '../lib/keys/JsKeys.js'
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
-import {type SignatureNatives, type SignatureOptions, signData, verifyData} from '../lib/keys/Signatures.js'
+import {nativeSignDigest, type NativeSigningKey, nativeVerifyDigest, type SignatureNatives, type SignatureOptions, signData, verifyData, verifyDigest} from '../lib/keys/Signatures.js'
+import {oaepDecrypt, oaepEncrypt} from '../lib/keys/RsaEncryption.js'
 import {generateKeyPairSync, type GenerationNatives} from '../lib/keys/KeyGeneration.js'
 
 /**
@@ -117,6 +118,19 @@ describe('the signatures implemented in JavaScript', (): void => {
         }
     })
 
+    it('give the error of a Verify object for an IEEE P1363 signature of another length, false for crypto.verify()', (): void => {
+        for (const curve of ['secp256k1', 'brainpoolP384r1']) {
+            const pair: crypto.KeyPairKeyObjectResult = crypto.generateKeyPairSync('ec', {namedCurve: curve})
+            const publicKey: KeyMaterial = material(pair.publicKey)
+            const hash: Buffer = crypto.createHash('sha256').update('m').digest()
+            for (const length of [0, 63, 65]) {
+                const signature: Buffer = Buffer.alloc(length, 1)
+                assert.deepStrictEqual(outcome((): unknown => verifyDigest(NATIVES, publicKey, hash, signature, {dsaEncoding: 'ieee-p1363'}, 'sha256')), outcome((): unknown => crypto.createVerify('sha256').update('m').verify({key: pair.publicKey, dsaEncoding: 'ieee-p1363'}, signature)), `${curve} ${length}`)
+                assert.deepStrictEqual(outcome((): unknown => verifyData(NATIVES, 'sha256', Buffer.from('m'), publicKey, signature, {dsaEncoding: 'ieee-p1363'})), outcome((): unknown => crypto.verify('sha256', Buffer.from('m'), {key: pair.publicKey, dsaEncoding: 'ieee-p1363'}, signature)), `${curve} ${length} one-shot`)
+            }
+        }
+    })
+
     it('are made by the key pairs it generates, which Node.js reads', (): void => {
         for (const [type, options] of [['ed448', undefined], ['ec', {namedCurve: 'brainpoolP384r1'}], ['ec', {namedCurve: 'secp256k1'}], ['rsa-pss', {modulusLength: 1024, hashAlgorithm: 'sha384'}]] as [string, object | undefined][]) {
             const pair = generateKeyPairSync(type, {...options, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}}, NATIVES, (): unknown => undefined)
@@ -126,6 +140,63 @@ describe('the signatures implemented in JavaScript', (): void => {
             const algorithm: string | null = type === 'ed448' ? null : 'sha384'
             assert.ok(crypto.verify(algorithm, Buffer.from('m'), publicKey, signData(NATIVES, algorithm, Buffer.from('m'), material(privateKey), {dsaEncoding: 'der'})), type)
             assert.deepStrictEqual(publicKey.asymmetricKeyDetails, crypto.createPublicKey(pair.publicKey as string).asymmetricKeyDetails)
+        }
+    })
+
+    it('sign and check with SM3 by the keys of the runtime as Node.js: RSA, ECDSA on the curves of NIST, the errors of the others', (): void => {
+        let seed: number = 20261229
+        const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
+        const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]
+        const P = crypto.constants
+        const pairs: [string, crypto.KeyPairKeyObjectResult][] = [
+            ['rsa 1024', crypto.generateKeyPairSync('rsa', {modulusLength: 1024})], ['rsa 1025', crypto.generateKeyPairSync('rsa', {modulusLength: 1025})],
+            ...['P-224', 'P-256', 'P-384', 'P-521'].map((curve: string): [string, crypto.KeyPairKeyObjectResult] => [curve, crypto.generateKeyPairSync('ec', {namedCurve: curve})]),
+            ['ed25519', crypto.generateKeyPairSync('ed25519')], ['x25519', crypto.generateKeyPairSync('x25519')]
+        ]
+        let compared: number = 0
+        //The OpenSSL of Node.js 18 and 22 (3.0) refuses RSA on SM3, and Node.js 18 signs by an Ed25519 key in a Sign object:
+        //there the curves of NIST alone are compared
+        for (const [name, pair] of pairs.filter(([name]: [string, unknown]): boolean => ERRORS_COMPARED || name.startsWith('P-'))) {
+            for (let index: number = 0; index < 40; index++) {
+                const data: Buffer = crypto.randomBytes(Math.floor(random() * 100))
+                const options: Record<string, unknown> = {}
+                if (random() < 0.5) options.padding = pick([P.RSA_PKCS1_PADDING, P.RSA_PKCS1_PSS_PADDING, P.RSA_PKCS1_PSS_PADDING, P.RSA_NO_PADDING, P.RSA_PKCS1_OAEP_PADDING, 5, 99])
+                if (random() < 0.4) options.saltLength = pick([-1, -2, -3, 0, 20, 32, 94, 95, 1000])
+                if (random() < 0.4) options.dsaEncoding = pick(['der', 'ieee-p1363'])
+                const signatureOptions: SignatureOptions = {dsaEncoding: (options.dsaEncoding ?? 'der') as 'der', saltLength: options.saltLength as number, padding: options.padding as number}
+                const hash: Buffer = crypto.createHash('sm3').update(data).digest()
+                const oneShot: boolean = random() < 0.6
+                const ours = outcome((): unknown => nativeSignDigest(NATIVES, pair.privateKey as unknown as NativeSigningKey, hash, signatureOptions, oneShot))
+                const theirs = outcome((): unknown => oneShot ? crypto.sign('sm3', data, {key: pair.privateKey, ...options} as crypto.SignKeyObjectInput) : crypto.createSign('sm3').update(data).sign({key: pair.privateKey, ...options} as crypto.SignKeyObjectInput))
+                compared++
+                assert.strictEqual(ours.error, theirs.error, `${name} ${oneShot} ${JSON.stringify(options)}`)
+                const checked = (signature: Buffer): { value?: unknown, error?: string } => outcome((): unknown => nativeVerifyDigest(NATIVES, pair.publicKey as unknown as NativeSigningKey, hash, signature, signatureOptions, oneShot))
+                const nodeChecked = (signature: Buffer): { value?: unknown, error?: string } => outcome((): unknown => oneShot ? crypto.verify('sm3', data, {key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, signature) : crypto.createVerify('sm3').update(data).verify({key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, signature))
+                if (ours.error) {
+                    assert.deepStrictEqual(checked(Buffer.alloc(64)), nodeChecked(Buffer.alloc(64)), `${name} verify ${JSON.stringify(options)}`)
+                    continue
+                }
+                assert.deepStrictEqual(nodeChecked(ours.value as Buffer), {value: true}, `${name} ${JSON.stringify(options)}: Node.js checks ours`)
+                assert.deepStrictEqual(checked(theirs.value as Buffer), {value: true}, `${name} ${JSON.stringify(options)}: ours checks Node.js'`)
+                const changed: Buffer = Buffer.from(theirs.value as Buffer)
+                changed[Math.floor(random() * changed.length)] ^= 1 << Math.floor(random() * 8)
+                for (const signature of [changed, changed.subarray(1), Buffer.alloc(changed.length, 0xff)]) assert.deepStrictEqual(checked(signature), nodeChecked(signature), `${name} ${JSON.stringify(options)} altered`)
+            }
+        }
+        assert.ok(compared > (ERRORS_COMPARED ? 250 : 150))
+        //OAEP on SM3: each one decrypts the other's, with and without a label; the errors of OpenSSL
+        const rsa: crypto.KeyPairKeyObjectResult = pairs[0][1]
+        for (let index: number = 0; index < 30; index++) {
+            const label: Buffer = random() < 0.5 ? Buffer.alloc(0) : crypto.randomBytes(Math.floor(random() * 20))
+            const data: Buffer = crypto.randomBytes(pick([0, 1, 30, 62, 63, 100]))
+            const ours = outcome((): unknown => oaepEncrypt(NATIVES, rsa.publicKey, data, label, 'sm3'))
+            const theirs = outcome((): unknown => crypto.publicEncrypt({key: rsa.publicKey, oaepHash: 'sm3', oaepLabel: label}, data))
+            assert.strictEqual(ours.error, theirs.error, `oaep ${data.length}`)
+            if (ours.error) continue
+            assert.ok(crypto.privateDecrypt({key: rsa.privateKey, oaepHash: 'sm3', oaepLabel: label}, ours.value as Buffer).equals(data))
+            assert.ok(oaepDecrypt(NATIVES, rsa.privateKey, theirs.value as Buffer, label, 'sm3').equals(data))
+            const wrong: Buffer = Buffer.concat([label, Buffer.of(1)])
+            assert.deepStrictEqual(outcome((): unknown => oaepDecrypt(NATIVES, rsa.privateKey, theirs.value as Buffer, wrong, 'sm3')), outcome((): unknown => crypto.privateDecrypt({key: rsa.privateKey, oaepHash: 'sm3', oaepLabel: wrong}, theirs.value as Buffer)))
         }
     })
 
