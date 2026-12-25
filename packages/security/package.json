@@ -26,6 +26,7 @@
   "author": "alex.ma",
   "license": "MIT",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/cjs/exports/Security.js",
   "types": "./dist/cjs/exports/Security.d.ts",
   "exports": {
@@ -67,5 +68,8 @@
   },
   "peerDependencies": {
     "@lakutata/core": "~3.3.2"
+  },
+  "devDependencies": {
+    "cookie": "2.0.2"
   }
 }

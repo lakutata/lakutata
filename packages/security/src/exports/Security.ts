@@ -11,6 +11,8 @@ export * from '../functions/TimingSafeEqual.js'
 export * from '../functions/GenerateSecret.js'
 export * from '../functions/HMAC.js'
 export * from '../functions/Encryption.js'
+export * from '../functions/CSRF.js'
+export * from '../functions/Cookie.js'
 /**
  * Exceptions
  */

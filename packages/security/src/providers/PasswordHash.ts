@@ -111,7 +111,7 @@ function argon2String(hash: Argon2Hash): string {
  *         id: 'auth.app',
  *         name: 'Auth',
  *         providers: {
- *             //The minimum costs OWASP recommends: 19 MiB, 2 passes, 1 lane
+ *             //One of the minimum configurations OWASP lists: 19 MiB, 2 passes, 1 lane
  *             passwordHash: {class: PasswordHash, algorithm: 'argon2id'}
  *         }
  *     }))
@@ -212,7 +212,7 @@ export class PasswordHash extends Provider {
      * @param hash The stored hash. A value which is not one of these hashes gives `false`, and so does an Argon2 hash
      * whose costs exceed the bounds of the configuration (1 GiB of memory, 100 passes, 16 lanes), a salt of fewer than 8
      * or more than 64 bytes, or a key of fewer than 4 or more than 64 bytes: a stored value never makes the check throw,
-     * nor take the memory or the time it would set.
+     * and its costs are capped (1 GiB of memory, 100 passes).
      * @returns `true` when the password matches the hash.
      */
     public async validate(password: string, hash: string): Promise<boolean> {

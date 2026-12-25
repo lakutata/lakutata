@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-Lakutata 框架的安全工具包，基于 `node:crypto` 构建，提供基于 bcrypt 的密码哈希（`PasswordHash`）、基于 HMAC 的消息签名（`Mac`）和基于 AES-256-GCM 的认证加密（`Crypt`），后两者都支持密钥轮换；此外还提供更底层的函数（HMAC 签名、随机密钥、恒定时间比较、用密钥或口令加密）。`lakutata` 包通过 `lakutata/security` 重新导出本包，并通过 `lakutata/provider/passwordHash` 单独导出 `PasswordHash`。
+Lakutata 框架的安全工具包，基于 `node:crypto` 构建，提供基于 bcrypt 或 Argon2id 的密码哈希（`PasswordHash`）、基于 HMAC 的消息签名（`Mac`）和基于 AES-256-GCM 的认证加密（`Crypt`），后两者都支持密钥轮换；此外还提供更底层的函数（HMAC 签名、随机密钥、恒定时间比较、用密钥或口令加密、CSRF 令牌、Cookie）。`lakutata` 包通过 `lakutata/security` 重新导出本包，并通过 `lakutata/provider/passwordHash` 单独导出 `PasswordHash`。
 
 ## 安装
 
@@ -10,7 +10,7 @@ Lakutata 框架的安全工具包，基于 `node:crypto` 构建，提供基于 b
 npm install lakutata
 ```
 
-本包没有可选依赖，bcrypt 以 JavaScript 实现，其余部分使用 `node:crypto`。
+本包没有可选依赖。bcrypt 以 JavaScript 实现。Argon2id 在运行时带有 `crypto.argon2` 时（Node.js 24.7 及以上版本、Bun）使用原生实现，否则在 worker 线程中以 JavaScript 计算（`@lakutata/crypto-compat`，随本包安装）。其余部分使用 `node:crypto`。
 
 ## 用法
 
@@ -51,14 +51,17 @@ Application
 
 | 需求 | 使用 | 是否适合密码 | 输出 |
 |---|---|---|---|
-| 保存用户密码，登录时校验 | `PasswordHash`（bcrypt） | 适合：慢且加盐 | 60 个字符的 bcrypt 哈希（`$2b$10$...`） |
+| 保存用户密码，登录时校验 | `PasswordHash`（bcrypt 或 Argon2id） | 适合：慢且加盐 | 60 个字符的 bcrypt 哈希（`$2b$10$...`），或 Argon2id 的 PHC 字符串（`$argon2id$v=19$...`） |
 | 检测篡改（Cookie、链接、webhook） | `Mac`、`hmac()` / `verifyHMAC()` | 不适合：速度快，需要随机密钥 | base64url 格式的 HMAC（使用 SHA-256 时为 43 个字符） |
 | 隐藏和保护数据，之后仍可读取 | `Crypt`、`encryptByKey()` / `decryptByKey()` | 不适合：需要随机密钥 | base64url：版本、盐、IV、标签、密文 |
 | 根据用户输入的口令加密 | `encryptByPassword()` / `decryptByPassword()` | 适合，用于加密（scrypt） | 格式相同，版本不同 |
 | 生成密钥或令牌 | `generateSecret()` | — | base64url 格式的随机字节（默认 32 个） |
 | 将收到的秘密与预期值比较 | `constantTimeEqual()` | 不适合：请使用 `PasswordHash.validate()` | 布尔值 |
+| 防止会话中的请求遭到跨站请求伪造 | `generateCSRFToken()` / `verifyCSRFToken()` | — | `v1.`、一个随机值及其与会话绑定的 HMAC |
+| 读取请求的 Cookie，写出 Cookie | `parseCookie()` / `serializeCookie()` | — | 以名称为键的 Cookie，一个 `Set-Cookie` 头 |
 
-- **密码**：`PasswordHash.hash()` 拒绝 UTF-8 编码超过 72 字节的密码（bcrypt 会忽略前 72 字节之后的内容）并抛出 `PasswordTooLongException`；对于这类密码，`validate()` 返回 `false`。每个哈希都包含其自身的随机盐和计算成本（`saltRounds`，4 到 31，默认 10；每增加一轮，耗时翻倍）。请原样保存哈希值，并使用 `validate()` 校验，切勿使用 `===` 比较。值不是 bcrypt 哈希时，`validate()` 返回 `false`。
+- **密码**：每个哈希都包含它的算法、它自己的随机盐和计算成本。请原样保存哈希值，并使用 `validate()` 校验，切勿使用 `===` 比较。`validate()` 按哈希的前缀判断算法，与配置的算法无关；值不是它能校验的哈希时返回 `false`。使用 bcrypt（默认）时，`PasswordHash.hash()` 拒绝 UTF-8 编码超过 72 字节的密码（bcrypt 会忽略前 72 字节之后的内容）并抛出 `PasswordTooLongException`，计算成本为 `saltRounds`（4 到 31，默认 10；每增加一轮，耗时翻倍）。设置 `algorithm: 'argon2id'` 时，任意长度的密码都可以哈希，成本为 `memoryCost`、`timeCost` 和 `parallelism`（默认 19 MiB、2 轮、并行度 1，是 OWASP 列出的几组最低配置之一）。
+- **改用 Argon2id**：设置 `algorithm: 'argon2id'` 后，原有的 bcrypt 哈希仍可校验；在 `validate()` 成功之后，`needsRehash()` 会指出该哈希是否需要按新的算法或成本重新生成。
 - **密钥**：`Mac` 和 `Crypt` 的密钥是长度至少为 16 个字符的字符串，按 UTF-8 字节使用。请使用 `generateSecret()` 生成密钥（32 个随机字节），因为 `Mac`、`Crypt` 和 `encryptByKey()` 处理密钥很快，不做慢速的密钥拉伸，将密码用作密钥容易遭到暴力破解。这些函数遇到空密钥会抛出 `RangeError`，除此之外不检查密钥的长度。
 - **密钥轮换**：将新密钥放在最前面；只要仍需读取以旧密钥签名或加密的数据，就应保留旧密钥。第一个密钥用于签名和加密，所有密钥都可用于验证和解密。
 - **格式**：签名和加密数据都是不带填充的 base64url 字符串，可以安全地用于 URL 和 Cookie。加密数据经过认证：数据有任何改动，解密都会失败，而不是返回被改过的数据。
@@ -96,11 +99,30 @@ console.log((await decryptByPassword(backup, 'a long passphrase')).toString('utf
 console.log(constantTimeEqual('presented-token', process.env.API_TOKEN ?? ''))
 ```
 
+### CSRF 令牌与 Cookie
+
+`generateCSRFToken()` 按 OWASP 推荐的签名双重提交 Cookie 模式生成令牌：一个随机值及其与用户会话绑定的 HMAC。客户端在会修改数据的请求中，通过请求头或表单字段把令牌发回，`verifyCSRFToken()` 根据该请求的会话进行校验（没有会话的请求得到 `false`）。令牌本身没有有效期，在会话有效期间一直有效。`parseCookie()` 和 `serializeCookie()` 读取和写出 Cookie 的方式与 `cookie` 包相同。
+
+```typescript
+import {generateCSRFToken, generateSecret, parseCookie, serializeCookie, verifyCSRFToken} from 'lakutata/security'
+
+const csrfSecret: string = process.env.CSRF_SECRET ?? generateSecret()
+
+//会话开始时：令牌放在页面可读取的 Cookie 中，页面通过 X-CSRF-Token 请求头把它发回
+const sessionId: string = generateSecret()
+const token: string = generateCSRFToken(csrfSecret, sessionId)
+console.log(serializeCookie('csrf', token, {secure: true, sameSite: 'strict', path: '/'}))
+
+//请求要修改数据时：取请求头中的令牌和 Cookie 中的会话
+const cookies: Record<string, string | undefined> = parseCookie(`session=${sessionId}; csrf=${token}`)
+console.log(verifyCSRFToken(token, csrfSecret, cookies.session))
+```
+
 ## API
 
 | 导出 | 说明 |
 |---|---|
-| `PasswordHash` | 用 bcrypt 哈希密码的提供者：`hash()`、`validate()`；选项 `saltRounds`（默认 10） |
+| `PasswordHash` | 用 bcrypt 或 Argon2id 哈希密码的提供者：`hash()`、`validate()`、`needsRehash()`；选项 `algorithm`（默认 `'bcrypt'`）、`saltRounds`（默认 10）、`memoryCost`、`timeCost`、`parallelism`（默认 19456 KiB、2、1） |
 | `Mac` | 用 HMAC 签名并支持密钥轮换的提供者：`sign()`、`verify()`、`signMessage()`、`unsignMessage()`；选项 `keys`、`algorithm`（默认 `'sha256'`） |
 | `Crypt` | 用 AES-256-GCM 加密并支持密钥轮换的提供者：`encrypt()`、`decrypt()`、`decryptString()`；选项 `keys` |
 | `hmac`、`verifyHMAC` | 用密钥签名数据；以恒定时间校验签名 |
@@ -109,6 +131,9 @@ console.log(constantTimeEqual('presented-token', process.env.API_TOKEN ?? ''))
 | `encryptByPassword`、`decryptByPassword` | 用口令做认证加密（scrypt） |
 | `generateSecret` | 随机密钥或令牌，base64url 格式 |
 | `constantTimeEqual` | 以恒定时间比较两个秘密，无论二者的长度是否相同 |
+| `generateCSRFToken`、`verifyCSRFToken` | 与会话绑定的 CSRF 令牌（签名双重提交 Cookie 模式） |
+| `parseCookie`、`serializeCookie` | 解析 `Cookie` 请求头，写出 `Set-Cookie` 响应头 |
+| `CookieParseOptions`、`CookieSerializeOptions` | 二者的选项：值的解码方式、Cookie 的属性 |
 | `PasswordTooLongException`、`InvalidSignatureException`、`DecryptionFailedException` | 异常 |
 
 以上各项均由 `lakutata/security` 和 `@lakutata/security` 导出。类型声明中的每一项都附有说明和示例。
