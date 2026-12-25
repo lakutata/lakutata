@@ -709,7 +709,7 @@ void (async () => {
         assert.match((await runNative(path.join(installed, `natapp${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), EXPECTED_BUN)
     })
 
-    it('compiles the packages finding their addons by bindings, node-gyp-build, node-pre-gyp, tables of texts and names known at run time, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
+    it('compiles the packages finding their addons by bindings, node-gyp-build, node-pre-gyp, tables of texts, names known at run time and paths from their modules, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
         const project: string = path.join(path.dirname(native), 'loaders')
         const file = (name: string, content: string | Buffer): void => {
             mkdirSync(path.dirname(path.join(project, name)), {recursive: true})
@@ -718,7 +718,7 @@ void (async () => {
         const addon: Buffer = readFileSync(ADDON!)
         const manifest: Record<string, unknown> = {name: 'loaders', version: '1.0.0', main: 'index.js'}
         file('package.json', JSON.stringify(manifest))
-        file('index.js', `const loaded = {gyp: require('gyp-pkg'), bound: require('bound-pkg'), computed: require('computed-pkg'), pregyp: require('pregyp-pkg'), named: require('named-pkg'), table: require('table-pkg')}
+        file('index.js', `const loaded = {gyp: require('gyp-pkg'), bound: require('bound-pkg'), computed: require('computed-pkg'), pregyp: require('pregyp-pkg'), named: require('named-pkg'), table: require('table-pkg'), joined: require('joined-pkg'), platform: require('platform-pkg')}
 console.log(Object.entries(loaded).map(([name, addon]) => name + ' ' + typeof addon.getCPUInfo().arch).join(' | '))
 try {
     require('shim-pkg')
@@ -764,6 +764,13 @@ if (!loaded) {
 module.exports = loaded
 `)
         file('node_modules/table-pkg/second/addon.node', addon)
+        //A path from the directory of the module: joined from texts, from the platform
+        file('node_modules/joined-pkg/package.json', JSON.stringify({name: 'joined-pkg', version: '1.0.0', main: 'index.js'}))
+        file('node_modules/joined-pkg/index.js', 'module.exports = require(require(\'node:path\').join(__dirname, \'build\', \'Release\', \'joined.node\'))\n')
+        file('node_modules/joined-pkg/build/Release/joined.node', addon)
+        file('node_modules/platform-pkg/package.json', JSON.stringify({name: 'platform-pkg', version: '1.0.0', main: 'index.js'}))
+        file('node_modules/platform-pkg/index.js', 'const path = require(\'node:path\')\nmodule.exports = require(path.join(__dirname, \'prebuilds\', `${process.platform}-${process.arch}`, \'platform.node\'))\n')
+        file(`node_modules/platform-pkg/prebuilds/${process.platform}-${process.arch}/platform.node`, addon)
         //The addon of a platform package by a name known at run time only; the script of another one, which the tree does not hold
         file('node_modules/named-pkg/package.json', JSON.stringify({name: 'named-pkg', version: '1.0.0', main: 'index.js', dependencies: {'named-platform': '*'}}))
         file('node_modules/named-pkg/index.js', 'module.exports = require([\'named-platform\', \'addon.node\'].join(\'/\'))\n')
@@ -789,7 +796,7 @@ module.exports = loaded
         cpSync(path.join(project, 'compiled', 'loaders'), installed, {recursive: true})
         rmSync(project, {recursive: true, force: true})
         assert.deepStrictEqual(listFiles(installed).filter((name: string): boolean => /\.[cm]?js$/.test(name)), [])
-        assert.strictEqual((await runNative(path.join(installed, `loaders${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), 'gyp string | bound string | computed string | pregyp string | named string | table string\nshim refused')
+        assert.strictEqual((await runNative(path.join(installed, `loaders${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), 'gyp string | bound string | computed string | pregyp string | named string | table string | joined string | platform string\nshim refused')
     })
 
     it('tells to await in a function instead of at the top level', async (): Promise<void> => {

@@ -5,7 +5,7 @@ import {createRequire, isBuiltin} from 'node:module'
 import path from 'node:path'
 import {gzipSync} from 'node:zlib'
 import type {BuildResult, Message, Plugin, PluginBuild} from 'esbuild'
-import {computedRequiresAt, isFromModule, parseModule, stringsOf, UnparsedModuleError, walk} from './Files.js'
+import {computedRequiresAt, isFromModule, isPackageFileOfTree, parseModule, stringsOf, UnparsedModuleError, walk} from './Files.js'
 import {rewriteLoaders, rewriteModuleRequires} from './Loaders.js'
 
 /**
@@ -325,7 +325,8 @@ export class NativeCollector {
      * The requires esbuild cannot follow in the packages holding addons, in an application compiled by Bun: what they
      * load is known at run time only, from the directory of their module, which the executable is not in. In a package
      * whose dependencies hold the addons, the ones of a file of the package by its path (its requires by the names of
-     * the packages load their native files from the tree)
+     * the packages load their native files from the tree). The paths from the module the builder rewrote to the files of
+     * the tree are followed
      * @param warnings the warnings of the bundles (unsupported-require-call)
      * @returns the errors, one by require
      */
@@ -342,7 +343,11 @@ export class NativeCollector {
             if (!info.addons && !this.dependencies(root).some(({root: dependency}): boolean => !!this.package(dependency)?.addons)) continue
             //The requires of the line, in the source esbuild was given (the module as it was rewritten)
             const source: string = this.sources.get(file) ?? readFileSync(file, 'utf8')
-            const calls: any[] = computedRequiresAt(parseModule(source, file), warning.location.line)
+            const found: any[] = computedRequiresAt(parseModule(source, file), warning.location.line)
+            //The paths of the files of the package from its module, rewritten to their paths in the tree
+            //(require(path.join(__dirname, 'build', 'Release', 'addon.node'))): the requires load them from there
+            const calls: any[] = found.filter((call: any): boolean => !isPackageFileOfTree(call.arguments[0]))
+            if (found.length && !calls.length) continue
             //A package without addons whose dependencies have some: the loads of its own files only
             const loads: any[] = info.addons ? calls : calls.filter((call: any): boolean => call.arguments.some(isFromModule))
             if (!info.addons && calls.length && !loads.length) continue

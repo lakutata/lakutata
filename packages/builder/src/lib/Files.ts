@@ -381,6 +381,20 @@ export function isFromModule(node: any): boolean {
 }
 
 /**
+ * Whether an expression is the path the builder rewrote a path of a file of a package to, the package's native files in
+ * the tree of an executable compiled by Bun (require.lakutataFile("@package/<key>/<directory>", <path>)): the file is in
+ * the tree, not a script
+ * @param node
+ */
+export function isPackageFileOfTree(node: any): boolean {
+    if (node?.type !== 'CallExpression' || node.arguments.length !== 2) return false
+    const callee: any = node.callee
+    const key: any = node.arguments[0]
+    return callee.type === 'MemberExpression' && !callee.computed && callee.object.type === 'Identifier' && callee.object.name === 'require' &&
+        callee.property.name === 'lakutataFile' && key.type === 'Literal' && typeof key.value === 'string' && key.value.startsWith('@package/')
+}
+
+/**
  * The calls of require with an argument which is not a constant string, whose require is on a line (the ones esbuild
  * cannot follow, which it reports by their lines)
  * @param program
