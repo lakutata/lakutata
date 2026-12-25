@@ -277,10 +277,12 @@ export function exportKey(material: KeyMaterial, options: unknown, natives: KeyE
         return exportJwk(material)
     }
     const keyType: string | undefined = asymmetricKeyType(material)
+    const unencodable: boolean = !!material.pss?.unencodable
     if (material.type === 'public') {
         const encoding: KeyEncoding = parsePublicKeyEncoding(options, keyType)
         //The PKCS #1 encoder of OpenSSL, given a key of its type SM2
         if (encoding.type === 'pkcs1' && material.sm2) throw nodeError(Error, 'ERR_OSSL_EVP_EXPECTING_AN_RSA_KEY', 'error:0300007F:digital envelope routines::expecting an rsa key')
+        if (unencodable) throw new Error('Failed to encode public key')
         const der: Uint8Array = writeSpki(material)
         return encoding.format === 'pem' ? writePem('PUBLIC KEY', der) : Buffer.from(der)
     }
@@ -294,6 +296,7 @@ export function exportKey(material: KeyMaterial, options: unknown, natives: KeyE
         const encrypted = encryptLegacy(natives, der, encoding.cipher, encoding.passphrase!)
         return writePem('EC PRIVATE KEY', encrypted.body, encrypted.headers)
     }
+    if (unencodable) throw new Error('Failed to encode private key')
     let der: Uint8Array = writePkcs8(material)
     if (encoding.cipher !== undefined) der = encryptPkcs8(natives, der, encoding.cipher, encoding.passphrase!)
     if (encoding.format === 'der') return Buffer.from(der)
@@ -313,7 +316,10 @@ export function keyDetails(material: KeyMaterial): Record<string, unknown> {
             modulusLength: modulus.length * 8 - Math.clz32(modulus[0]) + 24,
             publicExponent: BigInt(`0x${Buffer.from(exponent).toString('hex')}`)
         }
-        if (material.pss) Object.assign(details, material.pss)
+        if (material.pss) {
+            const {unencodable, ...shown} = material.pss
+            Object.assign(details, shown)
+        }
         return details
     }
     return {}

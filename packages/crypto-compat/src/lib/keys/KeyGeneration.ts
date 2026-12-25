@@ -88,12 +88,15 @@ function pssRestrictions(natives: KeyEncryptionNatives, hashAlgorithm: string | 
     if (hashAlgorithm !== undefined) digestLength(hashAlgorithm)
     if (mgf1HashAlgorithm !== undefined) digestLength(mgf1HashAlgorithm)
     if (hashAlgorithm === undefined && mgf1HashAlgorithm === undefined && saltLength === undefined) return undefined
-    const recorded = (name: string | undefined): string => name !== undefined && PSS_DIGESTS.has(digestName(name)) ? digestName(name) : 'sha1'
-    return {
+    const identified = (name: string | undefined): boolean => name === undefined || PSS_DIGESTS.has(digestName(name))
+    const recorded = (name: string | undefined): string => name !== undefined && identified(name) ? digestName(name) : 'sha1'
+    const restrictions: PssParameters = {
         hashAlgorithm: recorded(hashAlgorithm),
         mgf1HashAlgorithm: recorded(mgf1HashAlgorithm ?? hashAlgorithm),
         saltLength: saltLength ?? (hashAlgorithm === undefined ? 20 : digestLength(hashAlgorithm))
     }
+    if (!identified(hashAlgorithm) || !identified(mgf1HashAlgorithm)) restrictions.unencodable = true
+    return restrictions
 }
 
 /**

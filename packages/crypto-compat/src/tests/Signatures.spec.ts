@@ -1,7 +1,7 @@
 import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import crypto from 'node:crypto'
-import {materialOf} from '../lib/keys/JsKeys.js'
+import {exportKey, keyDetails, materialOf} from '../lib/keys/JsKeys.js'
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
 import {nativeSignDigest, type NativeSigningKey, nativeVerifyDigest, type SignatureNatives, type SignatureOptions, signData, verifyData, verifyDigest} from '../lib/keys/Signatures.js'
 import {oaepDecrypt, oaepEncrypt} from '../lib/keys/RsaEncryption.js'
@@ -140,6 +140,25 @@ describe('the signatures implemented in JavaScript', (): void => {
             const algorithm: string | null = type === 'ed448' ? null : 'sha384'
             assert.ok(crypto.verify(algorithm, Buffer.from('m'), publicKey, signData(NATIVES, algorithm, Buffer.from('m'), material(privateKey), {dsaEncoding: 'der'})), type)
             assert.deepStrictEqual(publicKey.asymmetricKeyDetails, crypto.createPublicKey(pair.publicKey as string).asymmetricKeyDetails)
+        }
+    })
+
+    it('make keys of RSA-PSS on a digest RSA-PSS has no identifier for as OpenSSL does: shown with SHA-1, encoded in no format, signing with no digest', (): void => {
+        const data: Buffer = Buffer.from('m')
+        const failure = (call: () => unknown): string | undefined => outcome(call).error
+        for (const options of [{hashAlgorithm: 'sm3'}, {hashAlgorithm: 'md5', saltLength: 16}, {hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha3-256'}, {mgf1HashAlgorithm: 'sm3'}]) {
+            const ours = generateKeyPairSync('rsa-pss', {modulusLength: 1024, ...options}, NATIVES, (key: KeyMaterial): KeyMaterial => key) as unknown as { privateKey: KeyMaterial, publicKey: KeyMaterial }
+            const theirs: crypto.KeyPairKeyObjectResult = crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024, ...options} as crypto.RSAPSSKeyPairKeyObjectOptions)
+            const label: string = JSON.stringify(options)
+            assert.deepStrictEqual(keyDetails(ours.publicKey), theirs.publicKey.asymmetricKeyDetails, label)
+            for (const encoding of [{type: 'spki', format: 'pem'}, {type: 'spki', format: 'der'}]) assert.strictEqual(failure((): unknown => exportKey(ours.publicKey, encoding, NATIVES)), failure((): unknown => theirs.publicKey.export(encoding as crypto.KeyExportOptions<'pem'>)), label)
+            for (const encoding of [{type: 'pkcs8', format: 'der'}, {type: 'pkcs8', format: 'pem', cipher: 'aes-128-cbc', passphrase: 'x'}]) assert.strictEqual(failure((): unknown => exportKey(ours.privateKey, encoding, NATIVES)), failure((): unknown => theirs.privateKey.export(encoding as crypto.KeyExportOptions<'pem'>)), label)
+            const encoded = {modulusLength: 1024, ...options, publicKeyEncoding: {type: 'spki', format: 'pem'}}
+            assert.strictEqual(failure((): unknown => generateKeyPairSync('rsa-pss', encoded, NATIVES, (key: KeyMaterial): KeyMaterial => key)), failure((): unknown => crypto.generateKeyPairSync('rsa-pss', encoded as crypto.RSAPSSKeyPairOptions<'pem', 'pem'>)), label)
+            for (const algorithm of [null, 'sha256', 'sha1', 'sm3']) {
+                assert.strictEqual(failure((): unknown => signData(NATIVES, algorithm, data, ours.privateKey, {dsaEncoding: 'der'})), failure((): unknown => crypto.sign(algorithm, data, theirs.privateKey)), `${label} ${algorithm}`)
+                assert.strictEqual(failure((): unknown => verifyData(NATIVES, algorithm, data, ours.publicKey, new Uint8Array(128), {dsaEncoding: 'der'})), failure((): unknown => crypto.verify(algorithm, data, theirs.publicKey, Buffer.alloc(128))), `${label} ${algorithm}`)
+            }
         }
     })
 

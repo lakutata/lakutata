@@ -149,6 +149,7 @@ function modulusBits(material: KeyMaterial): number {
  * @param algorithm
  */
 function pssDigests(material: KeyMaterial, algorithm: string | null | undefined): { digest: string, mask: string } {
+    if (material.pss?.unencodable) throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
     if (!material.pss) {
         const digest: string = algorithm ?? 'sha256'
         return {digest: digest, mask: digest}

@@ -17,6 +17,11 @@ export interface PssParameters {
     hashAlgorithm: string
     mgf1HashAlgorithm: string
     saltLength: number
+    /**
+     * Generated with a digest RSA-PSS has no identifier for (SM3, SHA-3, MD5…): OpenSSL shows SHA-1, encodes the key
+     * in no format and signs with no digest
+     */
+    unencodable?: true
 }
 
 /**
