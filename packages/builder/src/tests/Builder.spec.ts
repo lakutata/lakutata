@@ -14,6 +14,7 @@ import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
 import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
 import {keysProgram} from './support/KeysProgram.js'
+import {compareKeyScenarios, EVALUATOR, type KeyScenarioResult, keyScenarios} from './support/KeyScenarios.js'
 
 const require: NodeJS.Require = createRequire(import.meta.url)
 
@@ -260,9 +261,31 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             })
             assert.match(out.errors.encrypt, /made in JavaScript in the executables compiled by Bun, which crypto\.publicEncrypt\(\) cannot use/)
             assert.match(out.errors.clone, /cannot be sent to another thread/)
+            for (const guarded of ['workerData', 'port', 'parentPort']) assert.match(out.errors[guarded], /cannot be sent to another thread/, guarded)
+            assert.match(out.errors.toCryptoKey, /made in JavaScript in the executables compiled by Bun, which WebCrypto cannot use/)
             assert.match(out.errors.post, /cannot be sent to another thread/)
             assert.strictEqual(out.errors.jwk, 'error ERR_CRYPTO_JWK_UNSUPPORTED_CURVE Unsupported JWK EC curve: brainpoolP256r1.')
             assert.strictEqual(out.errors.mixed, 'error ERR_CRYPTO_INCOMPATIBLE_KEY Incompatible key types for Diffie-Hellman: ec and ed25519')
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('gives the executables the keys Bun lacks with the results of Node.js, on seeded scenarios run on the natives of Bun', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-key-scenarios-'))
+        try {
+            const {fixtures, scenarios} = keyScenarios(crypto, 20261226, 60)
+            const run: (crypto: unknown, fixtures: unknown, scenarios: unknown) => Promise<KeyScenarioResult[]> = new Function(`return ${EVALUATOR}`)()
+            const expected: KeyScenarioResult[] = await run(crypto, fixtures, scenarios)
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'scenarios', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), `const run = ${EVALUATOR}\nrun(require('node:crypto'), ${JSON.stringify(fixtures)}, ${JSON.stringify(scenarios)}).then((results) => console.log(JSON.stringify(results)))\n`)
+            const result = await buildExecutable({project: application})
+            const actual: KeyScenarioResult[] = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 26}).toString())
+            assert.strictEqual(actual.length, scenarios.length)
+            assert.deepStrictEqual(compareKeyScenarios(crypto, fixtures, scenarios, expected, actual), [])
+            //Each kind of result compared, its errors and its values
+            assert.ok(expected.filter((entry: KeyScenarioResult): boolean => entry.error !== undefined).length > 200 && expected.filter((entry: KeyScenarioResult): boolean => entry.error === undefined).length > 600)
         } finally {
             rmSync(application, {recursive: true, force: true})
         }

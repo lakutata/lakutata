@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {exportKey, keyDetails, keysEqual, materialOf, type KeyContext} from '../lib/keys/JsKeys.js'
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
 import {type KeyEncryptionNatives} from '../lib/keys/KeyEncryption.js'
+import {mayBeJsKey} from '../lib/keys/Routing.js'
 
 /**
  * The natives of the key encryption: those of Node.js
@@ -82,6 +83,8 @@ describe('the keys implemented in JavaScript', (): void => {
             }
             for (const [input, context] of inputs) {
                 const expected: crypto.KeyObject = context === 'createPrivate' ? crypto.createPrivateKey(input as crypto.PrivateKeyInput) : crypto.createPublicKey(input as crypto.PublicKeyInput)
+                //Routed to the implementations by the patch, then read
+                assert.ok(mayBeJsKey(input, (): boolean => false), `${name} ${JSON.stringify(input).slice(0, 60)}`)
                 const read: KeyMaterial | undefined = materialOf(input, context, NATIVES, NONE, isNodeKey)
                 assert.ok(read, `${name} ${JSON.stringify(input).slice(0, 60)}`)
                 const type: string = expected.type === 'private' ? 'pkcs8' : 'spki'
@@ -98,12 +101,16 @@ describe('the keys implemented in JavaScript', (): void => {
             ed25519.privateKey.export({type: 'pkcs8', format: 'pem'}),
             {key: ed25519.publicKey.export({format: 'jwk'}), format: 'jwk'},
             ed25519.privateKey,
-            {key: ed448.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pw'}), passphrase: 'wrong'},
-            {key: ed448.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pw'})},
             {key: ed448.export({type: 'pkcs8', format: 'der'}), format: 'der'},
+            {key: ed25519.privateKey.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pw'}), passphrase: 'pw'},
             'not a key',
             42
         ]) assert.strictEqual(materialOf(input, 'createPrivate', NATIVES, NONE, isNodeKey), undefined, JSON.stringify(input).slice(0, 60))
+        //An encrypted key without its passphrase, whatever its type: the errors of OpenSSL
+        const encrypted: string = ed448.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pw'}) as string
+        for (const input of [{key: encrypted, passphrase: 'wrong'}, {key: encrypted}, encrypted]) {
+            assert.deepStrictEqual(outcome((): unknown => materialOf(input, 'createPrivate', NATIVES, NONE, isNodeKey)).error, outcome((): unknown => crypto.createPrivateKey(input)).error, JSON.stringify(input).slice(0, 60))
+        }
     })
 
     it('export as Node.js does, with its errors, on random options', (): void => {

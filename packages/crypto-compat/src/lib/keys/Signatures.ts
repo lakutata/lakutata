@@ -5,7 +5,7 @@
  */
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {ed448, WEIERSTRASS} from './Curves.js'
-import {CURVES, type JsCurve, type KeyMaterial, rsaNumbers, rsaPkcs8, rsaSpki} from './KeyFormats.js'
+import {CURVES, digestName, type JsCurve, type KeyMaterial, rsaNumbers, rsaPkcs8, rsaSpki} from './KeyFormats.js'
 import {type KeyEncryptionNatives} from './KeyEncryption.js'
 
 /**
@@ -150,7 +150,8 @@ function pssDigests(material: KeyMaterial, algorithm: string | null | undefined)
         const digest: string = algorithm ?? 'sha256'
         return {digest: digest, mask: digest}
     }
-    if (algorithm != null && algorithm.toLowerCase() !== material.pss.hashAlgorithm) throw openssl('ERR_OSSL_DIGEST_NOT_ALLOWED', 'error:1C8000AE:Provider routines::digest not allowed')
+    //Any name OpenSSL takes for the digest of the key (RSA-SHA256, sha2-256…)
+    if (algorithm != null && digestName(algorithm) !== material.pss.hashAlgorithm) throw openssl('ERR_OSSL_DIGEST_NOT_ALLOWED', 'error:1C8000AE:Provider routines::digest not allowed')
     return {digest: material.pss.hashAlgorithm, mask: material.pss.mgf1HashAlgorithm}
 }
 
@@ -313,6 +314,8 @@ export function signDigest(natives: SignatureNatives, material: KeyMaterial, has
         return Buffer.from(signature)
     }
     if (material.kind === 'rsa-pss') return pssSign(natives, material, pssDigests(material, algorithm), hash, options)
+    //The Sign objects: Ed448 signs messages only, X448 does not sign
+    if (material.kind === 'x448') throw notSupportedForKeyType()
     throw nodeError(Error, 'ERR_CRYPTO_UNSUPPORTED_OPERATION', 'Unsupported crypto operation')
 }
 
@@ -364,6 +367,16 @@ export function verifyDigest(natives: SignatureNatives, material: KeyMaterial, h
             return false
         }
     }
-    if (material.kind === 'rsa-pss') return pssVerify(natives, material, pssDigests(material, algorithm), hash, signature, options)
+    if (material.kind === 'rsa-pss') {
+        let digests: { digest: string, mask: string }
+        try {
+            digests = pssDigests(material, algorithm)
+        } catch {
+            //A Verify object of another digest than the key's: false, as OpenSSL gives it
+            return false
+        }
+        return pssVerify(natives, material, digests, hash, signature, options)
+    }
+    if (material.kind === 'x448') throw notSupportedForKeyType()
     throw nodeError(Error, 'ERR_CRYPTO_UNSUPPORTED_OPERATION', 'Unsupported crypto operation')
 }

@@ -83,15 +83,19 @@ out.objects = {
 out.errors = {
     encrypt: tryIt(() => crypto.publicEncrypt(crypto.createPublicKey(fixtures.keys['rsa-pss'].spki), Buffer.from('x'))),
     clone: tryIt(() => structuredClone({key: k1})),
+    workerData: tryIt(() => new Worker('1', {eval: true, workerData: {nested: [k1]}})),
+    port: tryIt(() => new (require('node:worker_threads').MessageChannel)().port1.postMessage(new Map([['key', k1]]))),
+    toCryptoKey: tryIt(() => k1.toCryptoKey({name: 'ECDSA', namedCurve: 'K-256'}, true, ['sign'])),
     jwk: tryIt(() => crypto.createPrivateKey(fixtures.keys.brainpoolP256r1.pkcs8).export({format: 'jwk'})),
     mixed: tryIt(() => crypto.diffieHellman({privateKey: k1, publicKey: ed25519.publicKey}))
 }
 util.promisify(crypto.generateKeyPair)('ec', {namedCurve: 'brainpoolP512r1'}).then((pair) => {
     out.generated.promisified = {pkcs8: pair.privateKey.export({type: 'pkcs8', format: 'pem'}), spki: pair.publicKey.export({type: 'spki', format: 'pem'})}
     //A key made in a worker thread, sent as its export
-    const worker = new Worker("const crypto = require('node:crypto'); const pair = crypto.generateKeyPairSync('x448'); require('node:worker_threads').parentPort.postMessage([pair.privateKey.export({type: 'pkcs8', format: 'pem'}), pair.publicKey.export({type: 'spki', format: 'pem'})])", {eval: true})
+    const worker = new Worker("const crypto = require('node:crypto'); const {parentPort} = require('node:worker_threads'); const pair = crypto.generateKeyPairSync('x448'); let refused; try { parentPort.postMessage(pair) } catch (error) { refused = error.message } parentPort.postMessage([pair.privateKey.export({type: 'pkcs8', format: 'pem'}), pair.publicKey.export({type: 'spki', format: 'pem'}), refused])", {eval: true})
     worker.once('message', (exported) => {
         out.generated.worker = {pkcs8: exported[0], spki: exported[1]}
+        out.errors.parentPort = exported[2]
         out.errors.post = tryIt(() => worker.postMessage({key: k1}))
         worker.terminate().then(() => console.log(JSON.stringify(out)))
     })

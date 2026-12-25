@@ -16,6 +16,11 @@ export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP2
 const IDENTIFIERS: Buffer[] = ['06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a', '06092b2403030208010107', '06092b240303020801010b', '06092b240303020801010d'].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
 
 /**
+ * The DER of the object identifier of PBES2: an encrypted key, whose type is known once decrypted
+ */
+const PBES2: Buffer = Buffer.from('06092a864886f70d01050d', 'hex')
+
+/**
  * Whether bytes hold one of the identifiers
  * @param bytes
  */
@@ -44,14 +49,17 @@ function bufferOf(value: unknown): Buffer | undefined {
 function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
     const bytes: Buffer | undefined = typeof data === 'string' && typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8' && encoding !== 'latin1' ? Buffer.from(data, encoding as BufferEncoding) : bufferOf(data)
     if (!bytes) return false
-    if (holdsIdentifier(bytes)) return true
+    if (holdsIdentifier(bytes) || bytes.subarray(0, 32).includes(PBES2)) return true
+    //Each PEM block: one holding an identifier, or an encrypted key
     const text: string = bytes.subarray(0, 64 * 1024).toString('latin1')
-    const begin: RegExpExecArray | null = /-----BEGIN ([A-Z0-9 ]+)-----/.exec(text)
-    if (!begin) return false
-    if (begin[1] === 'ENCRYPTED PRIVATE KEY' || (begin[1] === 'EC PRIVATE KEY' && text.includes('DEK-Info'))) return true
-    const end: number = text.indexOf('-----END', begin.index)
-    const body: Buffer = Buffer.from(text.slice(begin.index + begin[0].length, end < 0 ? undefined : end).replace(/^[\w-]+:.*$/gm, ''), 'base64')
-    return holdsIdentifier(body)
+    const pattern: RegExp = /-----BEGIN ([A-Z0-9 ]+)-----/g
+    for (let begin: RegExpExecArray | null = pattern.exec(text); begin; begin = pattern.exec(text)) {
+        const end: number = text.indexOf('-----END', begin.index)
+        const body: string = text.slice(begin.index + begin[0].length, end < 0 ? undefined : end)
+        if (begin[1] === 'ENCRYPTED PRIVATE KEY' || (begin[1] === 'EC PRIVATE KEY' && body.includes('DEK-Info'))) return true
+        if (holdsIdentifier(Buffer.from(body.replace(/^[\w-]+:.*$/gm, ''), 'base64'))) return true
+    }
+    return false
 }
 
 /**

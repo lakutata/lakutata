@@ -4,11 +4,12 @@
  */
 
 /**
- * A DER element: its tag, its content, and where it ends in the bytes read
+ * A DER element: its tag, its content, and where it starts and ends in the bytes read
  */
 export interface DerElement {
     tag: number
     content: Uint8Array
+    start: number
     end: number
 }
 
@@ -55,7 +56,7 @@ export function readElement(bytes: Uint8Array, offset: number = 0): DerElement {
     }
     const end: number = start + length
     if (end > bytes.length) throw new DerError('Truncated DER')
-    return {tag: tag, content: bytes.subarray(start, end), end: end}
+    return {tag: tag, content: bytes.subarray(start, end), start: offset, end: end}
 }
 
 /**

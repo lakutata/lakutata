@@ -6,8 +6,8 @@
  */
 import {invalidArgType, nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
-import {CURVES, type JsCurve, type KeyMaterial, pkcs8Algorithm, readPkcs8, readSec1, readSpki, rsaNumbers, sec1Curve, spkiAlgorithm, writePkcs8, writeSec1, writeSpki} from './KeyFormats.js'
-import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, type KeyEncryptionNatives, legacyEncryption} from './KeyEncryption.js'
+import {certificateSpki, CURVES, type JsCurve, type KeyMaterial, pkcs8Algorithm, readPkcs8, readSec1, readSpki, rsaNumbers, sec1Curve, spkiAlgorithm, writePkcs8, writeSec1, writeSpki} from './KeyFormats.js'
+import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, type KeyEncryptionNatives, legacyEncryption, missingPassphrase} from './KeyEncryption.js'
 import {bytesOfInput, incompatibleKeyOptions, isStringOrBuffer, type KeyEncoding, parseKeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {type PemBlock, readPem, writePem} from './Pem.js'
 
@@ -131,18 +131,17 @@ function jwkMaterial(jwk: Record<string, unknown>, isPublic: boolean): KeyMateri
  * @param passphrase
  */
 function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
-    if (type === 'spki') return !isPrivate && spkiAlgorithm(der) ? readSpki(der, CURVE_OPERATIONS) : undefined
+    //A public key where a private one is needed is read too: the caller gives the error of OpenSSL
+    if (type === 'spki') return spkiAlgorithm(der) ? readSpki(der, CURVE_OPERATIONS) : undefined
     if (type === 'sec1') return sec1Curve(der) ? readSec1(der, CURVE_OPERATIONS) : undefined
     if (type === 'pkcs8') {
         if (pkcs8Algorithm(der)) return readPkcs8(der, CURVE_OPERATIONS)
-        //An encrypted one: decrypted to see its type; with no or a wrong passphrase, the runtime gives its error
-        if (isPbes2(der) && passphrase) {
-            try {
-                const decrypted: Uint8Array = decryptPkcs8(natives, der, passphrase)
-                if (pkcs8Algorithm(decrypted)) return readPkcs8(decrypted, CURVE_OPERATIONS)
-            } catch {
-                return undefined
-            }
+        //An encrypted one, decrypted to see its type: the errors of OpenSSL for no passphrase or a wrong one, whatever
+        //its type
+        if (isPbes2(der)) {
+            if (!passphrase) throw missingPassphrase()
+            const decrypted: Uint8Array = decryptPkcs8(natives, der, passphrase)
+            if (pkcs8Algorithm(decrypted)) return readPkcs8(decrypted, CURVE_OPERATIONS)
         }
     }
     return undefined
@@ -157,6 +156,11 @@ function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boole
  */
 function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
     if (block.label === 'PUBLIC KEY') return derMaterial(block.body, 'spki', isPrivate, natives, passphrase)
+    //The public key of a certificate
+    if (block.label === 'CERTIFICATE') {
+        const spki: Uint8Array | undefined = isPrivate ? undefined : certificateSpki(block.body)
+        return spki ? derMaterial(spki, 'spki', isPrivate, natives, passphrase) : undefined
+    }
     if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase)
     if (block.label === 'EC PRIVATE KEY') {
         let encryption: { cipher: string, iv: Uint8Array } | undefined
@@ -166,13 +170,9 @@ function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryption
             return undefined
         }
         if (!encryption) return derMaterial(block.body, 'sec1', isPrivate, natives, passphrase)
-        if (!passphrase) return undefined
-        try {
-            const decrypted: Uint8Array = decryptLegacy(natives, block.body, encryption, passphrase)
-            return sec1Curve(decrypted) ? readSec1(decrypted, CURVE_OPERATIONS) : undefined
-        } catch {
-            return undefined
-        }
+        if (!passphrase) throw missingPassphrase()
+        const decrypted: Uint8Array = decryptLegacy(natives, block.body, encryption, passphrase)
+        return sec1Curve(decrypted) ? readSec1(decrypted, CURVE_OPERATIONS) : undefined
     }
     return undefined
 }

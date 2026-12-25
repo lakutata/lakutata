@@ -80,6 +80,34 @@ const DIGESTS: Record<string, string> = {
 }
 
 /**
+ * The name of a digest under the name Node.js gives it, from any name OpenSSL takes for it (`RSA-SHA256`, `sha2-256`,
+ * `SHA-256`…); another name in lower case
+ * @param name
+ */
+export function digestName(name: string): string {
+    let lower: string = name.toLowerCase()
+    if (lower.startsWith('rsa-')) lower = lower.slice(4)
+    const match: RegExpExecArray | null = /^sha(?:2)?-?(224|256|384|512)(?:[/-](224|256))?$/.exec(lower)
+    if (match) return match[2] ? `sha512-${match[2]}` : `sha${match[1]}`
+    return lower === 'sha-1' ? 'sha1' : lower
+}
+
+/**
+ * The SubjectPublicKeyInfo of a certificate (X.509), undefined for bytes which are not one
+ * @param der
+ */
+export function certificateSpki(der: Uint8Array): Uint8Array | undefined {
+    try {
+        const [tbs] = sequenceOf(readOnly(der, TAG.SEQUENCE), [TAG.SEQUENCE, TAG.SEQUENCE, TAG.BIT_STRING])
+        const fields: DerElement[] = readChildren(tbs.content)
+        const spki: DerElement | undefined = fields[fields[0]?.tag === 0xA0 ? 6 : 5]
+        return spki?.tag === TAG.SEQUENCE ? tbs.content.subarray(spki.start, spki.end) : undefined
+    } catch {
+        return undefined
+    }
+}
+
+/**
  * The lengths of the raw Ed448 and X448 keys
  */
 const RAW_LENGTHS: Record<'ed448' | 'x448', number> = {ed448: 57, x448: 56}

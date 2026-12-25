@@ -13,14 +13,31 @@ export interface PemBlock {
 }
 
 /**
- * The first PEM block of a text, or undefined when it has none
+ * The labels of the PEM blocks of keys (and of the certificates, whose public key is read)
+ */
+const KEY_LABELS: ReadonlySet<string> = new Set(['PUBLIC KEY', 'PRIVATE KEY', 'ENCRYPTED PRIVATE KEY', 'EC PRIVATE KEY', 'RSA PRIVATE KEY', 'RSA PUBLIC KEY', 'CERTIFICATE'])
+
+/**
+ * The first PEM block of a key in a text, the others skipped as OpenSSL skips them (the `EC PARAMETERS` before the key
+ * `openssl ecparam -genkey` writes), or undefined when it has none
  * @param text
  */
 export function readPem(text: string): PemBlock | undefined {
-    const begin: RegExpExecArray | null = /-----BEGIN ([A-Z0-9 ]+)-----\r?\n/.exec(text)
-    if (!begin) return undefined
-    const label: string = begin[1]
-    const start: number = begin.index + begin[0].length
+    const pattern: RegExp = /-----BEGIN ([A-Z0-9 ]+)-----\r?\n/g
+    for (let begin: RegExpExecArray | null = pattern.exec(text); begin; begin = pattern.exec(text)) {
+        if (!KEY_LABELS.has(begin[1])) continue
+        return blockOf(text, begin[1], begin.index + begin[0].length)
+    }
+    return undefined
+}
+
+/**
+ * A PEM block, from its label and the start of its body
+ * @param text
+ * @param label
+ * @param start
+ */
+function blockOf(text: string, label: string, start: number): PemBlock | undefined {
     const end: number = text.indexOf(`-----END ${label}-----`, start)
     if (end < 0) return undefined
     const lines: string[] = text.slice(start, end).split(/\r?\n/)

@@ -6,7 +6,7 @@
  */
 import {invalidArgType, invalidArgValue, nodeError, validateInteger} from '../internal/NodeErrors.js'
 import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
-import {type JsCurve, type KeyMaterial, type PssParameters, readRsaPkcs8} from './KeyFormats.js'
+import {digestName, type JsCurve, type KeyMaterial, type PssParameters, readRsaPkcs8} from './KeyFormats.js'
 import {type KeyEncryptionNatives} from './KeyEncryption.js'
 import {type KeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {exportKey} from './JsKeys.js'
@@ -26,14 +26,9 @@ export interface GenerationNatives extends KeyEncryptionNatives {
 export type GeneratedKey = unknown
 
 /**
- * The digests of the restrictions of RSA-PSS keys, under the names OpenSSL gives them
+ * The digests the restrictions of RSA-PSS keys may name (the others are recorded as SHA-1, as OpenSSL does)
  */
-const PSS_DIGESTS: Record<string, string> = {
-    'sha1': 'sha1', 'rsa-sha1': 'sha1', 'sha224': 'sha224', 'rsa-sha224': 'sha224', 'sha2-224': 'sha224',
-    'sha256': 'sha256', 'rsa-sha256': 'sha256', 'sha2-256': 'sha256', 'sha384': 'sha384', 'rsa-sha384': 'sha384',
-    'sha2-384': 'sha384', 'sha512': 'sha512', 'rsa-sha512': 'sha512', 'sha2-512': 'sha512', 'sha512-224': 'sha512-224',
-    'sha2-512/224': 'sha512-224', 'sha512-256': 'sha512-256', 'sha2-512/256': 'sha512-256'
-}
+const PSS_DIGESTS: ReadonlySet<string> = new Set(['sha1', 'sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256'])
 
 /**
  * The encodings of the pair asked (parseKeyEncoding of keygen.js)
@@ -93,7 +88,7 @@ function pssRestrictions(natives: KeyEncryptionNatives, hashAlgorithm: string | 
     if (hashAlgorithm !== undefined) digestLength(hashAlgorithm)
     if (mgf1HashAlgorithm !== undefined) digestLength(mgf1HashAlgorithm)
     if (hashAlgorithm === undefined && mgf1HashAlgorithm === undefined && saltLength === undefined) return undefined
-    const recorded = (name: string | undefined): string => name === undefined ? 'sha1' : PSS_DIGESTS[name.toLowerCase()] ?? 'sha1'
+    const recorded = (name: string | undefined): string => name !== undefined && PSS_DIGESTS.has(digestName(name)) ? digestName(name) : 'sha1'
     return {
         hashAlgorithm: recorded(hashAlgorithm),
         mgf1HashAlgorithm: recorded(mgf1HashAlgorithm ?? hashAlgorithm),
