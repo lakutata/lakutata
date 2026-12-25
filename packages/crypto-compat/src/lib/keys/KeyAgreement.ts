@@ -40,16 +40,17 @@ function incompatibleKey(name: string, reason: string): NodeError {
 export function sharedSecret(privateKey: KeyMaterial | undefined, publicKey: KeyMaterial | undefined, types: [string | undefined, string | undefined]): Buffer {
     const [privateType, publicType] = types
     if (privateType !== publicType || !['dh', 'ec', 'x448', 'x25519'].includes(privateType as string)) throw incompatibleKey('key types for Diffie-Hellman', `${privateType} and ${publicType}`)
-    //The same type: both implemented here
-    if (privateKey!.kind === 'x448') {
+    //The same type, one of them a native key (an EC key on another curve)
+    if (!privateKey || !publicKey) throw nodeError(Error, 'ERR_OSSL_MISMATCHING_DOMAIN_PARAMETERS', 'error:1C8000CB:Provider routines::mismatching domain parameters')
+    if (privateKey.kind === 'x448') {
         try {
-            return Buffer.from(x448.getSharedSecret(privateKey!.privateKey!, publicKey!.publicKey))
+            return Buffer.from(x448.getSharedSecret(privateKey.privateKey!, publicKey.publicKey))
         } catch {
             throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Failed to derive the shared secret')
         }
     }
-    if (privateKey!.curve !== publicKey!.curve) throw nodeError(Error, 'ERR_OSSL_MISMATCHING_DOMAIN_PARAMETERS', 'error:1C8000CB:Provider routines::mismatching domain parameters')
-    return ecdhX(privateKey!.curve!, privateKey!.privateKey!, publicKey!.publicKey)
+    if (privateKey.curve !== publicKey.curve) throw nodeError(Error, 'ERR_OSSL_MISMATCHING_DOMAIN_PARAMETERS', 'error:1C8000CB:Provider routines::mismatching domain parameters')
+    return ecdhX(privateKey.curve!, privateKey.privateKey!, publicKey.publicKey)
 }
 
 /**
@@ -107,9 +108,10 @@ function encodePoint(uncompressed: Uint8Array, format: PointFormat): Buffer {
 /**
  * Generate the keys of an ECDH object, as `ecdh.generateKeys()` does
  * @param state
+ * @param random The random bytes of the runtime
  */
-export function generateEcdhKeys(state: EcdhState): void {
-    state.privateKey = WEIERSTRASS[state.curve].utils.randomSecretKey()
+export function generateEcdhKeys(state: EcdhState, random: (size: number) => Uint8Array): void {
+    state.privateKey = WEIERSTRASS[state.curve].utils.randomSecretKey(random(WEIERSTRASS[state.curve].lengths.seed!))
     state.publicKey = CURVE_OPERATIONS.publicKeyOf('ec', state.privateKey, state.curve)
 }
 

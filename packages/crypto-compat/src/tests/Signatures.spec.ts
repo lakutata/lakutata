@@ -7,6 +7,12 @@ import {type SignatureNatives, type SignatureOptions, signData, verifyData} from
 import {generateKeyPairSync, type GenerationNatives} from '../lib/keys/KeyGeneration.js'
 
 /**
+ * Whether the errors are compared: those of Node.js 24 (its OpenSSL 3.5), which the implementations follow; the
+ * OpenSSL of Node.js 18 and 22 refuses a digest for Ed448 with a context too, and words some errors otherwise
+ */
+const ERRORS_COMPARED: boolean = Number(process.versions.node.split('.')[0]) >= 24
+
+/**
  * The natives: those of Node.js
  */
 const NATIVES: SignatureNatives & GenerationNatives = crypto as unknown as SignatureNatives & GenerationNatives
@@ -66,13 +72,14 @@ describe('the signatures implemented in JavaScript', (): void => {
                 if (random() < 0.5) options.dsaEncoding = pick(['der', 'ieee-p1363'])
                 if (random() < 0.3) options.saltLength = pick([-1, -2, -3, 0, 16, 20, 32, 40, 64, 100, 200])
                 if (random() < 0.15) options.padding = pick([crypto.constants.RSA_PKCS1_PSS_PADDING, crypto.constants.RSA_PKCS1_PADDING])
-                if (random() < 0.15) options.context = crypto.randomBytes(Math.floor(random() * 8))
+                //The context of Ed448: applied by the OpenSSL of Node.js 24, not by the one of Node.js 18 and 22
+                if (random() < 0.15 && ERRORS_COMPARED) options.context = crypto.randomBytes(Math.floor(random() * 8))
                 const signatureOptions: SignatureOptions = {dsaEncoding: (options.dsaEncoding ?? 'der') as 'der', saltLength: options.saltLength as number, padding: options.padding as number, context: options.context as Uint8Array}
                 const ours = outcome((): unknown => signData(NATIVES, algorithm, data, privateKey, signatureOptions))
                 const theirs = outcome((): unknown => crypto.sign(algorithm, data, {key: pair.privateKey, ...options} as crypto.SignKeyObjectInput))
                 compared++
-                assert.strictEqual(ours.error, theirs.error, `${name} sign ${algorithm} ${JSON.stringify(options)}`)
-                if (ours.error) continue
+                if (ERRORS_COMPARED) assert.strictEqual(ours.error, theirs.error, `${name} sign ${algorithm} ${JSON.stringify(options)}`)
+                if (ours.error || theirs.error) continue
                 //Each one checks the other's signature, with the same options
                 assert.ok(crypto.verify(algorithm, data, {key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, ours.value as Buffer), `${name} ${algorithm} ${JSON.stringify(options)}: Node.js checks ours`)
                 assert.ok(verifyData(NATIVES, algorithm, data, publicKey, theirs.value as Buffer, signatureOptions), `${name} ${algorithm} ${JSON.stringify(options)}: ours checks Node.js'`)
@@ -82,7 +89,8 @@ describe('the signatures implemented in JavaScript', (): void => {
                 const otherData: Buffer = Buffer.concat([data, Buffer.of(1)])
                 for (const [message, signature] of [[data, changed], [otherData, theirs.value as Buffer]] as [Buffer, Buffer][]) {
                     const expected = outcome((): unknown => crypto.verify(algorithm, message, {key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, signature))
-                    assert.deepStrictEqual(outcome((): unknown => verifyData(NATIVES, algorithm, message, publicKey, signature, signatureOptions)), expected, `${name} ${algorithm} ${JSON.stringify(options)}`)
+                    const actual = outcome((): unknown => verifyData(NATIVES, algorithm, message, publicKey, signature, signatureOptions))
+                    if (ERRORS_COMPARED || (expected.error === undefined && actual.error === undefined)) assert.deepStrictEqual(actual, expected, `${name} ${algorithm} ${JSON.stringify(options)}`)
                 }
             }
         }

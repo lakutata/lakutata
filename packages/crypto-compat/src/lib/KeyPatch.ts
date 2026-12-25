@@ -1,0 +1,435 @@
+/**
+ * The patch of node:crypto with the keys the runtime lacks (Ed448, X448, EC on secp256k1 and brainpool r1, RSA-PSS):
+ * their key objects, their generation, their signatures, their key agreements. The inputs which cannot be such keys go
+ * to the runtime at once; the implementations are loaded when an input may be one. Their key objects are made from the
+ * prototypes of the runtime's key objects, whose accessors and methods are patched (a brand check first) when the
+ * first one is made, with `util.types.isKeyObject` and the checks of the messages sent to other threads. The checks of
+ * the arguments of sign, verify and diffieHellman are ported from lib/internal/crypto/sig.js and diffiehellman.js of
+ * Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md).
+ */
+import {shaped} from './Patch.js'
+import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/NodeErrors.js'
+import {generatesInJavaScript, JS_CURVES, mayBeJsKey} from './keys/Routing.js'
+import type * as Implementations from './keys/KeyImplementations.js'
+
+/**
+ * The implementations, loaded when an input is first one of their keys
+ */
+export type KeyImplementations = typeof Implementations
+
+type KeyMaterial = Implementations.KeyMaterial
+type EcdhState = Implementations.EcdhState
+type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives
+type AnyFunction = (...args: any[]) => any
+
+/**
+ * The node:crypto functions the patch replaces or uses
+ */
+export interface PatchedKeyCrypto {
+    createPrivateKey: AnyFunction
+    createPublicKey: AnyFunction
+    generateKeyPair: AnyFunction
+    generateKeyPairSync: AnyFunction
+    sign: AnyFunction
+    verify: AnyFunction
+    createSign: AnyFunction
+    createVerify: AnyFunction
+    createECDH: AnyFunction
+    ECDH: AnyFunction & { convertKey: AnyFunction, prototype: object }
+    getCurves: () => string[]
+    diffieHellman: AnyFunction
+    publicEncrypt: AnyFunction
+    privateDecrypt: AnyFunction
+    privateEncrypt: AnyFunction
+    publicDecrypt: AnyFunction
+    KeyObject: AnyFunction
+    createHash: AnyFunction
+    randomBytes: AnyFunction
+    pbkdf2Sync: AnyFunction
+    createCipheriv: AnyFunction
+    createDecipheriv: AnyFunction
+    constants: { RSA_NO_PADDING: number, RSA_PKCS1_PSS_PADDING: number }
+}
+
+/**
+ * The mark of node:crypto patched with the keys
+ */
+const PATCHED: unique symbol = Symbol.for('lakutata.cryptoCompat.keys')
+
+/**
+ * The error of a key made in JavaScript given to an interface of the runtime which cannot use it
+ * @param where
+ */
+function jsKeyRefused(where: string): Error {
+    return nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `The key of this type is made in JavaScript in the executables compiled by Bun, which ${where} cannot use: it serves node:crypto's signatures, verifications, key agreements, exports and imports`)
+}
+
+/**
+ * The option of a signature which must be a 32-bit integer (getIntOption of Node.js)
+ * @param name
+ * @param options
+ */
+function intOption(name: string, options: unknown): number | undefined {
+    const value: unknown = options === null || options === undefined ? undefined : (options as Record<string, unknown>)[name]
+    if (value === undefined) return undefined
+    if (value === (value as number) >> 0) return value as number
+    throw invalidArgValue(`options.${name}`, value)
+}
+
+/**
+ * The options of a signature, read from its key argument as Node.js reads them
+ * @param key
+ */
+function signatureOptions(key: unknown): Implementations.SignatureOptions {
+    const padding: number | undefined = intOption('padding', key)
+    const saltLength: number | undefined = intOption('saltLength', key)
+    let dsaEncoding: 'der' | 'ieee-p1363' = 'der'
+    if (typeof key === 'object' && key !== null) {
+        const {dsaEncoding: given = 'der'} = key as { dsaEncoding?: unknown }
+        if (given !== 'der' && given !== 'ieee-p1363') throw invalidArgValue('options.dsaEncoding', given)
+        dsaEncoding = given
+    }
+    const context: unknown = (key as { context?: unknown } | null | undefined)?.context
+    if (context !== undefined && !ArrayBuffer.isView(context)) throw invalidArgType('options.context', 'an instance of Buffer, TypedArray, or DataView', context)
+    return {padding: padding, saltLength: saltLength, dsaEncoding: dsaEncoding, context: context === undefined ? undefined : new Uint8Array((context as ArrayBufferView).buffer, (context as ArrayBufferView).byteOffset, (context as ArrayBufferView).byteLength)}
+}
+
+/**
+ * Bytes in an encoding (the outputs of the ECDH objects and of sign)
+ * @param buffer
+ * @param encoding
+ */
+function encoded(buffer: Buffer, encoding: unknown): Buffer | string {
+    return encoding && encoding !== 'buffer' ? buffer.toString(encoding as BufferEncoding) : buffer
+}
+
+/**
+ * Replace an accessor of a prototype with one which serves the objects of a map first
+ * @param prototype
+ * @param name
+ * @param own The value of an object of the map
+ * @param map
+ */
+function patchGetter<T>(prototype: object, name: string, map: WeakMap<object, T>, own: (state: T) => unknown): void {
+    const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(prototype, name)
+    if (!descriptor?.get) return
+    const original: () => unknown = descriptor.get
+    Object.defineProperty(prototype, name, {
+        ...descriptor,
+        get: Object.defineProperty(function (this: object): unknown {
+            const state: T | undefined = map.get(this)
+            return state === undefined ? original.call(this) : own(state)
+        }, 'name', {value: original.name})
+    })
+}
+
+/**
+ * Replace a method of a prototype with one which serves the objects of a map first
+ * @param prototype
+ * @param name
+ * @param own The call for an object of the map, or undefined for the native method
+ * @param map
+ */
+function patchMethod<T>(prototype: object, name: string, map: WeakMap<object, T>, own: (self: object, state: T | undefined, args: any[]) => { value: unknown } | undefined): void {
+    const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(prototype, name)
+    if (typeof descriptor?.value !== 'function') return
+    const original: AnyFunction = descriptor.value
+    Object.defineProperty(prototype, name, {
+        ...descriptor,
+        value: shaped(original, (self: unknown, args: any[]): unknown => {
+            const result: { value: unknown } | undefined = own(self as object, map.get(self as object), args)
+            return result ? result.value : Reflect.apply(original, self, args)
+        })
+    })
+}
+
+/**
+ * Patch node:crypto (its module object, shared by every import and require in the thread) with the keys its runtime
+ * lacks. It runs at the start of executables compiled by Bun (@lakutata/builder), in each thread, before the
+ * application code; a second run does nothing.
+ * @param crypto The node:crypto module object
+ * @param util The node:util module object (its `types.isKeyObject`)
+ * @param threads The node:worker_threads module object (the messages sent to other threads)
+ * @param load Loads the implementations; called when an input is first one of their keys
+ */
+export function patchKeys(crypto: PatchedKeyCrypto, util: { types: { isKeyObject: AnyFunction } }, threads: { Worker?: { prototype: object }, MessagePort?: { prototype: object }, BroadcastChannel?: { prototype: object } }, load: () => KeyImplementations): void {
+    if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
+    const native = {...crypto}
+    const keys: WeakMap<object, KeyMaterial> = new WeakMap()
+    const ecdhs: WeakMap<object, EcdhState> = new WeakMap()
+    const signs: WeakMap<object, { algorithm: string, hash?: { update(data: unknown, encoding?: unknown): unknown, digest(): Buffer } }> = new WeakMap()
+    let implementations: KeyImplementations | undefined
+    let keysMade: boolean = false
+    let prototypes: { private: object, public: object } | undefined
+    let ecdhPrototypePatched: boolean = false
+    const implementation = (): KeyImplementations => implementations ??= load()
+    const natives: Natives = {
+        createHash: (...args: any[]) => crypto.createHash(...args),
+        randomBytes: (size: number) => crypto.randomBytes(size),
+        pbkdf2Sync: (...args: any[]) => crypto.pbkdf2Sync(...args),
+        createCipheriv: (...args: any[]) => crypto.createCipheriv(...args),
+        createDecipheriv: (...args: any[]) => crypto.createDecipheriv(...args),
+        createPrivateKey: (input: unknown) => Reflect.apply(native.createPrivateKey, crypto, [input]),
+        createPublicKey: (input: unknown) => Reflect.apply(native.createPublicKey, crypto, [input]),
+        privateDecrypt: (key: unknown, data: Uint8Array) => Reflect.apply(native.privateDecrypt, crypto, [key, data]),
+        publicEncrypt: (key: unknown, data: Uint8Array) => Reflect.apply(native.publicEncrypt, crypto, [key, data]),
+        generateKeyPairSync: (type: 'rsa', options: object) => Reflect.apply(native.generateKeyPairSync, crypto, [type, options]),
+        generateKeyPair: (type: 'rsa', options: object, callback: AnyFunction) => Reflect.apply(native.generateKeyPair, crypto, [type, options, callback]),
+        constants: crypto.constants
+    } as unknown as Natives
+    const lookup = (value: unknown): KeyMaterial | undefined => value !== null && typeof value === 'object' ? keys.get(value) : undefined
+    const isJsKey = (value: unknown): boolean => lookup(value) !== undefined
+    const CryptoKeyClass: AnyFunction | undefined = (globalThis as { CryptoKey?: AnyFunction }).CryptoKey
+    const isNativeKey = (value: unknown): boolean => (value instanceof crypto.KeyObject && !isJsKey(value)) || (!!CryptoKeyClass && value instanceof CryptoKeyClass)
+    const materialOf = (input: unknown, context: Implementations.KeyContext): KeyMaterial | undefined => mayBeJsKey(input, isJsKey) ? implementation().materialOf(input, context, natives, lookup, isNativeKey) : undefined
+
+    /**
+     * The checks of the messages sent to other threads: a key object made here would arrive empty
+     * @param message
+     */
+    const checkMessage = (message: unknown): void => {
+        const seen: Set<object> = new Set()
+        const visit = (value: unknown): void => {
+            if (value === null || typeof value !== 'object' || seen.has(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return
+            seen.add(value)
+            if (keys.has(value)) throw new DOMException('A key made in JavaScript in the executables compiled by Bun cannot be sent to another thread: export it (key.export()) and create it there from the export', 'DataCloneError')
+            if (value instanceof Map) value.forEach((entry: unknown, key: unknown): void => { visit(key); visit(entry) })
+            else if (value instanceof Set) value.forEach(visit)
+            else for (const key of Object.keys(value)) visit((value as Record<string, unknown>)[key])
+        }
+        visit(message)
+    }
+
+    /**
+     * Patch the prototypes of the key objects, util.types.isKeyObject and the messages to other threads, when the
+     * first key object is made
+     */
+    const installKeyObjects = (): { private: object, public: object } => {
+        const pair = Reflect.apply(native.generateKeyPairSync, crypto, ['ed25519']) as { privateKey: object, publicKey: object }
+        const privatePrototype: object = Object.getPrototypeOf(pair.privateKey)
+        const publicPrototype: object = Object.getPrototypeOf(pair.publicKey)
+        const asymmetricPrototypes: Set<object> = new Set([Object.getPrototypeOf(privatePrototype), Object.getPrototypeOf(publicPrototype)])
+        const basePrototype: object = crypto.KeyObject.prototype as object
+        const impl: KeyImplementations = implementation()
+        patchGetter(basePrototype, 'type', keys, (material: KeyMaterial): string => material.type)
+        patchMethod(basePrototype, 'equals', keys, (self: object, material: KeyMaterial | undefined, [other]: any[]): { value: unknown } | undefined => {
+            const theirs: KeyMaterial | undefined = lookup(other)
+            if (!material && !theirs) return undefined
+            if (!(other instanceof crypto.KeyObject)) throw invalidArgType('otherKeyObject', 'an instance of KeyObject', other)
+            return {value: !!material && !!theirs && impl.keysEqual(material, theirs)}
+        })
+        for (const prototype of asymmetricPrototypes) {
+            patchGetter(prototype, 'asymmetricKeyType', keys, (material: KeyMaterial): string => impl.asymmetricKeyType(material))
+            patchGetter(prototype, 'asymmetricKeyDetails', keys, (material: KeyMaterial): unknown => impl.keyDetails(material))
+            patchMethod(prototype, 'toCryptoKey', keys, (self: object, material: KeyMaterial | undefined): { value: unknown } | undefined => {
+                if (!material) return undefined
+                throw jsKeyRefused('WebCrypto')
+            })
+        }
+        for (const prototype of new Set([privatePrototype, publicPrototype])) {
+            patchMethod(prototype, 'export', keys, (self: object, material: KeyMaterial | undefined, [options]: any[]): { value: unknown } | undefined => material ? {value: impl.exportKey(material, options, natives)} : undefined)
+        }
+        const isKeyObject: AnyFunction = util.types.isKeyObject
+        util.types.isKeyObject = shaped(isKeyObject, (self: unknown, [value]: any[]): boolean => isJsKey(value) || Reflect.apply(isKeyObject, self, [value]))
+        for (const owner of [threads.Worker, threads.MessagePort, threads.BroadcastChannel]) {
+            const descriptor: PropertyDescriptor | undefined = owner && Object.getOwnPropertyDescriptor(owner.prototype, 'postMessage')
+            if (typeof descriptor?.value !== 'function') continue
+            const postMessage: AnyFunction = descriptor.value
+            Object.defineProperty(owner!.prototype, 'postMessage', {...descriptor, value: shaped(postMessage, (self: unknown, args: any[]): unknown => (checkMessage(args[0]), Reflect.apply(postMessage, self, args)))})
+        }
+        const structuredClone: AnyFunction | undefined = (globalThis as { structuredClone?: AnyFunction }).structuredClone
+        if (structuredClone) (globalThis as { structuredClone?: AnyFunction }).structuredClone = shaped(structuredClone, (self: unknown, args: any[]): unknown => (checkMessage(args[0]), Reflect.apply(structuredClone, self, args)))
+        keysMade = true
+        return {private: privatePrototype, public: publicPrototype}
+    }
+    const keyObject = (material: KeyMaterial): object => {
+        prototypes ??= installKeyObjects()
+        const key: object = Object.create(material.type === 'private' ? prototypes.private : prototypes.public)
+        keys.set(key, material)
+        return key
+    }
+
+    crypto.createPrivateKey = shaped(native.createPrivateKey, (self: unknown, args: any[]): unknown => {
+        const material: KeyMaterial | undefined = materialOf(args[0], 'createPrivate')
+        return material ? keyObject(material) : Reflect.apply(native.createPrivateKey, self, args)
+    })
+    crypto.createPublicKey = shaped(native.createPublicKey, (self: unknown, args: any[]): unknown => {
+        const material: KeyMaterial | undefined = materialOf(args[0], 'createPublic')
+        return material ? keyObject(material) : Reflect.apply(native.createPublicKey, self, args)
+    })
+    crypto.generateKeyPairSync = shaped(native.generateKeyPairSync, (self: unknown, args: any[]): unknown => {
+        if (!generatesInJavaScript(args[0], args[1])) return Reflect.apply(native.generateKeyPairSync, self, args)
+        return implementation().generateKeyPairSync(args[0], args[1], natives, keyObject)
+    })
+    crypto.generateKeyPair = shaped(native.generateKeyPair, (self: unknown, args: any[]): unknown => {
+        if (!generatesInJavaScript(args[0], typeof args[1] === 'function' ? undefined : args[1])) return Reflect.apply(native.generateKeyPair, self, args)
+        return implementation().generateKeyPair(args[0], args[1], args[2], natives, keyObject)
+    })
+
+    /**
+     * The result of a one-shot operation, given to its callback later when it has one (as the jobs of Node.js are):
+     * the errors of its digest thrown at once, as Node.js checks the digest when it creates the job
+     * @param callback
+     * @param run
+     */
+    const deliver = (callback: AnyFunction | undefined, run: () => unknown): unknown => {
+        if (!callback) return run()
+        let value: unknown
+        try {
+            value = run()
+        } catch (error) {
+            if ((error as { code?: string }).code === 'ERR_CRYPTO_INVALID_DIGEST') throw error
+            setImmediate((): void => callback(error))
+            return undefined
+        }
+        setImmediate((): void => callback(null, value))
+        return undefined
+    }
+    crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => {
+        const [algorithm, data, key, callback] = args
+        if (!mayBeJsKey(key, isJsKey)) return Reflect.apply(native.sign, self, args)
+        if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
+        if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+        const bytes: Uint8Array = bytesOf(data, 'data')
+        if (!key) throw nodeError(TypeError, 'ERR_CRYPTO_SIGN_KEY_REQUIRED', 'No key provided to sign')
+        const options: Implementations.SignatureOptions = signatureOptions(key)
+        const material: KeyMaterial | undefined = materialOf(key, 'consumePrivate')
+        if (!material) return Reflect.apply(native.sign, self, args)
+        return deliver(callback, (): Buffer => implementation().signData(natives, algorithm, bytes, material, options))
+    })
+    crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => {
+        const [algorithm, data, key, signature, callback] = args
+        if (!mayBeJsKey(key, isJsKey)) return Reflect.apply(native.verify, self, args)
+        if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
+        if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+        const bytes: Uint8Array = bytesOf(data, 'data')
+        const options: Implementations.SignatureOptions = signatureOptions(key)
+        if (!ArrayBuffer.isView(signature)) throw invalidArgType('signature', 'an instance of Buffer, TypedArray, or DataView', signature)
+        const material: KeyMaterial | undefined = materialOf(key, 'consumePublic')
+        if (!material) return Reflect.apply(native.verify, self, args)
+        const signatureBytes: Uint8Array = new Uint8Array(signature.buffer, signature.byteOffset, signature.byteLength)
+        return deliver(callback, (): boolean => implementation().verifyData(natives, algorithm, bytes, material, signatureBytes, options))
+    })
+
+    //The Sign and Verify objects: a hash of what they are given, for the keys made here, once some are
+    const signPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createSign, crypto, ['sha256']))
+    const verifyPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createVerify, crypto, ['sha256']))
+    for (const name of ['createSign', 'createVerify'] as const) {
+        const create: AnyFunction = native[name]
+        crypto[name] = shaped(create, (self: unknown, args: any[]): unknown => {
+            const object: object = Reflect.apply(create, self, args)
+            if (keysMade) {
+                let hash: { update(data: unknown, encoding?: unknown): unknown, digest(): Buffer } | undefined
+                try {
+                    hash = crypto.createHash(args[0])
+                } catch {
+                    //A name the hashes do not take: no key made here signs with it
+                }
+                signs.set(object, {algorithm: args[0], hash: hash})
+            }
+            return object
+        })
+    }
+    for (const prototype of new Set([signPrototype, verifyPrototype])) {
+        patchMethod(prototype, 'update', signs, (self: object, entry, args: any[]): undefined => {
+            if (entry?.hash && (typeof args[0] === 'string' || ArrayBuffer.isView(args[0]))) entry.hash.update(args[0], args[1])
+            return undefined
+        })
+    }
+    const hashOf = (entry: { algorithm: string, hash?: { digest(): Buffer } } | undefined): Uint8Array => {
+        if (!entry?.hash) throw jsKeyRefused('a Sign or Verify object created before the first key made in JavaScript')
+        return entry.hash.digest()
+    }
+    patchMethod(signPrototype, 'sign', signs, (self: object, entry, [options, encoding]: any[]): { value: unknown } | undefined => {
+        if (!options || !mayBeJsKey(options, isJsKey)) return undefined
+        const material: KeyMaterial | undefined = materialOf(options, 'consumePrivate')
+        if (!material) return undefined
+        const signature: Buffer = implementation().signDigest(natives, material, hashOf(entry), signatureOptions(options), entry?.algorithm)
+        return {value: encoded(signature, encoding)}
+    })
+    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry, [options, signature, encoding]: any[]): { value: unknown } | undefined => {
+        if (!mayBeJsKey(options, isJsKey)) return undefined
+        const material: KeyMaterial | undefined = materialOf(options, 'consumePublic')
+        if (!material) return undefined
+        const signatureOptionsOf: Implementations.SignatureOptions = signatureOptions(options)
+        return {value: implementation().verifyDigest(natives, material, hashOf(entry), bytesOf(signature, 'signature', encoding), signatureOptionsOf, entry?.algorithm)}
+    })
+
+    //The ECDH objects on the curves of the package
+    const ecdhPrototype: object = crypto.ECDH.prototype
+    const installEcdh = (): void => {
+        ecdhPrototypePatched = true
+        const impl: KeyImplementations = implementation()
+        patchMethod(ecdhPrototype, 'generateKeys', ecdhs, (self: object, state: EcdhState | undefined, [encoding, format]: any[]): { value: unknown } | undefined => {
+            if (!state) return undefined
+            const pointFormat = impl.pointFormat(format)
+            impl.generateEcdhKeys(state, natives.randomBytes)
+            return {value: encoded(impl.ecdhPublicKey(state, pointFormat), encoding)}
+        })
+        patchMethod(ecdhPrototype, 'getPublicKey', ecdhs, (self: object, state: EcdhState | undefined, [encoding, format]: any[]): { value: unknown } | undefined => state ? {value: encoded(impl.ecdhPublicKey(state, impl.pointFormat(format)), encoding)} : undefined)
+        patchMethod(ecdhPrototype, 'getPrivateKey', ecdhs, (self: object, state: EcdhState | undefined, [encoding]: any[]): { value: unknown } | undefined => state ? {value: encoded(impl.ecdhPrivateKey(state), encoding)} : undefined)
+        patchMethod(ecdhPrototype, 'computeSecret', ecdhs, (self: object, state: EcdhState | undefined, [key, inputEncoding, outputEncoding]: any[]): { value: unknown } | undefined => state ? {value: encoded(impl.computeEcdhSecret(state, bytesOf(key, 'key', inputEncoding)), outputEncoding)} : undefined)
+        patchMethod(ecdhPrototype, 'setPrivateKey', ecdhs, (self: object, state: EcdhState | undefined, [key, encoding]: any[]): { value: unknown } | undefined => {
+            if (!state) return undefined
+            impl.setEcdhPrivateKey(state, bytesOf(key, 'key', encoding))
+            return {value: self}
+        })
+        patchMethod(ecdhPrototype, 'setPublicKey', ecdhs, (self: object, state: EcdhState | undefined, [key, encoding]: any[]): { value: unknown } | undefined => {
+            if (!state) return undefined
+            impl.setEcdhPublicKey(state, bytesOf(key, 'key', encoding))
+            return {value: self}
+        })
+    }
+    const ecdhObject = (curve: string): object => {
+        if (!ecdhPrototypePatched) installEcdh()
+        const ecdh: object = Object.create(ecdhPrototype)
+        ecdhs.set(ecdh, {curve: curve as EcdhState['curve']})
+        return ecdh
+    }
+    crypto.createECDH = shaped(native.createECDH, (self: unknown, args: any[]): unknown => typeof args[0] === 'string' && JS_CURVES.has(args[0]) ? ecdhObject(args[0]) : Reflect.apply(native.createECDH, self, args))
+    const convertKey: AnyFunction = native.ECDH.convertKey
+    const ECDH: PatchedKeyCrypto['ECDH'] = new Proxy(native.ECDH, {
+        construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => typeof args[0] === 'string' && JS_CURVES.has(args[0]) ? ecdhObject(args[0]) : Reflect.construct(target, args, newTarget),
+        apply: (target: AnyFunction, self: unknown, args: any[]): unknown => typeof args[0] === 'string' && JS_CURVES.has(args[0]) ? ecdhObject(args[0]) : Reflect.apply(target, self, args)
+    }) as PatchedKeyCrypto['ECDH']
+    Object.defineProperty(native.ECDH, 'convertKey', {
+        ...Object.getOwnPropertyDescriptor(native.ECDH, 'convertKey'),
+        value: shaped(convertKey, (self: unknown, args: any[]): unknown => {
+            const [key, curve, inputEncoding, outputEncoding, format] = args
+            if (typeof curve !== 'string' || !JS_CURVES.has(curve)) return Reflect.apply(convertKey, self, args)
+            const impl: KeyImplementations = implementation()
+            const bytes: Uint8Array = bytesOf(key, 'key', inputEncoding)
+            return encoded(impl.convertEcdhKey(curve as EcdhState['curve'], bytes, impl.pointFormat(format)), outputEncoding)
+        })
+    })
+    crypto.ECDH = ECDH
+    crypto.getCurves = shaped(native.getCurves, (self: unknown, args: any[]): string[] => {
+        const curves: string[] = Reflect.apply(native.getCurves, self, args)
+        return [...curves, ...[...JS_CURVES].filter((curve: string): boolean => !curves.includes(curve))].sort()
+    })
+
+    crypto.diffieHellman = shaped(native.diffieHellman, (self: unknown, args: any[]): unknown => {
+        const [options, callback] = args
+        if (!options || typeof options !== 'object' || (!isJsKey(options.privateKey) && !isJsKey(options.publicKey))) return Reflect.apply(native.diffieHellman, self, args)
+        if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+        const {privateKey, publicKey} = options
+        if (!(privateKey instanceof crypto.KeyObject)) throw invalidArgValue('options.privateKey', privateKey)
+        if (!(publicKey instanceof crypto.KeyObject)) throw invalidArgValue('options.publicKey', publicKey)
+        const privateType: string = (privateKey as { type: string }).type
+        const publicType: string = (publicKey as { type: string }).type
+        if (privateType !== 'private') throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${privateType}, expected private.`)
+        if (publicType !== 'public' && publicType !== 'private') throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${publicType}, expected private or public.`)
+        const types: [string | undefined, string | undefined] = [(privateKey as { asymmetricKeyType?: string }).asymmetricKeyType, (publicKey as { asymmetricKeyType?: string }).asymmetricKeyType]
+        return deliver(callback, (): Buffer => implementation().sharedSecret(lookup(privateKey), lookup(publicKey), types))
+    })
+
+    //The RSA encryption of the runtime cannot use the keys made here
+    for (const name of ['publicEncrypt', 'privateDecrypt', 'privateEncrypt', 'publicDecrypt'] as const) {
+        const operation: AnyFunction = native[name]
+        crypto[name] = shaped(operation, (self: unknown, args: any[]): unknown => {
+            if (isJsKey(args[0]) || isJsKey((args[0] as { key?: unknown } | null)?.key)) throw jsKeyRefused(`crypto.${name}()`)
+            return Reflect.apply(operation, self, args)
+        })
+    }
+    Object.defineProperty(crypto, PATCHED, {value: true})
+}

@@ -5,8 +5,8 @@
  * with the restrictions OpenSSL gives them
  */
 import {invalidArgType, invalidArgValue, nodeError, validateInteger} from '../internal/NodeErrors.js'
-import {CURVE_OPERATIONS, ed448, WEIERSTRASS, x448} from './Curves.js'
-import {CURVES, type JsCurve, type KeyMaterial, type PssParameters, readRsaPkcs8} from './KeyFormats.js'
+import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
+import {type JsCurve, type KeyMaterial, type PssParameters, readRsaPkcs8} from './KeyFormats.js'
 import {type KeyEncryptionNatives} from './KeyEncryption.js'
 import {type KeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {exportKey} from './JsKeys.js'
@@ -33,18 +33,6 @@ const PSS_DIGESTS: Record<string, string> = {
     'sha256': 'sha256', 'rsa-sha256': 'sha256', 'sha2-256': 'sha256', 'sha384': 'sha384', 'rsa-sha384': 'sha384',
     'sha2-384': 'sha384', 'sha512': 'sha512', 'rsa-sha512': 'sha512', 'sha2-512': 'sha512', 'sha512-224': 'sha512-224',
     'sha2-512/224': 'sha512-224', 'sha512-256': 'sha512-256', 'sha2-512/256': 'sha512-256'
-}
-
-/**
- * Whether the generation of a type of key (with its options) is implemented here: Ed448, X448, RSA-PSS, EC on the
- * curves of the package
- * @param type
- * @param options
- */
-export function generatesInJavaScript(type: unknown, options: unknown): boolean {
-    if (type === 'ed448' || type === 'x448' || type === 'rsa-pss') return true
-    if (type !== 'ec' || options === null || typeof options !== 'object') return false
-    return Object.hasOwn(CURVES, (options as { namedCurve?: unknown }).namedCurve as string)
 }
 
 /**
@@ -132,6 +120,8 @@ interface GenerationJob {
  * @param natives
  */
 function createJob(type: string, options: unknown, natives: KeyEncryptionNatives): GenerationJob {
+    //The random bytes of the runtime (noble's need crypto.getRandomValues, which Node.js 18 does not have globally)
+    const random = (size: number): Uint8Array => natives.randomBytes(size)
     const encodings = encodingsOf(type, options as Record<string, unknown> | undefined)
     if (options !== undefined) validateObject(options, 'options')
     if (type === 'ed448' || type === 'x448') {
@@ -139,7 +129,8 @@ function createJob(type: string, options: unknown, natives: KeyEncryptionNatives
         return {
             encodings: encodings,
             generate: (): KeyMaterial => {
-                const privateKey: Uint8Array = kind === 'ed448' ? ed448.utils.randomSecretKey() : x448.utils.randomSecretKey()
+                //Any 57 or 56 bytes are a key
+                const privateKey: Uint8Array = random(kind === 'ed448' ? 57 : 56)
                 return {kind: kind, type: 'private', privateKey: privateKey, publicKey: CURVE_OPERATIONS.publicKeyOf(kind, privateKey)}
             }
         }
@@ -153,7 +144,7 @@ function createJob(type: string, options: unknown, natives: KeyEncryptionNatives
         return {
             encodings: encodings,
             generate: (): KeyMaterial => {
-                const privateKey: Uint8Array = WEIERSTRASS[curve].utils.randomSecretKey()
+                const privateKey: Uint8Array = WEIERSTRASS[curve].utils.randomSecretKey(random(WEIERSTRASS[curve].lengths.seed!))
                 return {kind: 'ec', type: 'private', curve: curve, privateKey: privateKey, publicKey: CURVE_OPERATIONS.publicKeyOf('ec', privateKey, curve)}
             }
         }

@@ -308,7 +308,8 @@ export function signData(natives: SignatureNatives, algorithm: string | null | u
  */
 export function signDigest(natives: SignatureNatives, material: KeyMaterial, hash: Uint8Array, options: SignatureOptions, algorithm?: string): Buffer {
     if (material.kind === 'ec') {
-        const signature: Uint8Array = curveOf(material).sign(hash, material.privateKey!, {prehash: false, extraEntropy: true, format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
+        //Hedged with random bytes of the runtime (RFC 6979, 3.6)
+        const signature: Uint8Array = curveOf(material).sign(hash, material.privateKey!, {prehash: false, extraEntropy: natives.randomBytes(32), format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
         return Buffer.from(signature)
     }
     if (material.kind === 'rsa-pss') return pssSign(natives, material, pssDigests(material, algorithm), hash, options)

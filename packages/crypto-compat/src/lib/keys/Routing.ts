@@ -1,0 +1,85 @@
+/**
+ * Whether an input of node:crypto may be a key of a type implemented in JavaScript, told without loading the
+ * implementations: the patch gives the other inputs to the runtime at once, and loads the implementations (the curves
+ * of noble) only for the inputs which may be such keys, which they then read precisely
+ */
+
+/**
+ * The curves implemented in JavaScript
+ */
+export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'])
+
+/**
+ * The DER of the object identifiers of the types and the curves implemented in JavaScript: Ed448, X448, RSASSA-PSS,
+ * secp256k1, brainpoolP256r1, brainpoolP384r1, brainpoolP512r1
+ */
+const IDENTIFIERS: Buffer[] = ['06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a', '06092b2403030208010107', '06092b240303020801010b', '06092b240303020801010d'].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
+
+/**
+ * Whether bytes hold one of the identifiers
+ * @param bytes
+ */
+function holdsIdentifier(bytes: Buffer): boolean {
+    return IDENTIFIERS.some((identifier: Buffer): boolean => bytes.includes(identifier))
+}
+
+/**
+ * The bytes of a string (latin1, as PEM is read) or of bytes, without a copy for a Buffer
+ * @param value
+ */
+function bufferOf(value: unknown): Buffer | undefined {
+    if (typeof value === 'string') return Buffer.from(value, 'latin1')
+    if (Buffer.isBuffer(value)) return value
+    if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+    if (value instanceof ArrayBuffer) return Buffer.from(value)
+    return undefined
+}
+
+/**
+ * Whether key data (PEM, or DER in an encoding) may be of a type implemented in JavaScript: a PEM block or DER holding
+ * one of the identifiers, or an encrypted key (its type unknown until decrypted)
+ * @param data
+ * @param encoding The encoding of DER given as a string
+ */
+function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
+    const bytes: Buffer | undefined = typeof data === 'string' && typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8' && encoding !== 'latin1' ? Buffer.from(data, encoding as BufferEncoding) : bufferOf(data)
+    if (!bytes) return false
+    if (holdsIdentifier(bytes)) return true
+    const text: string = bytes.subarray(0, 64 * 1024).toString('latin1')
+    const begin: RegExpExecArray | null = /-----BEGIN ([A-Z0-9 ]+)-----/.exec(text)
+    if (!begin) return false
+    if (begin[1] === 'ENCRYPTED PRIVATE KEY' || (begin[1] === 'EC PRIVATE KEY' && text.includes('DEK-Info'))) return true
+    const end: number = text.indexOf('-----END', begin.index)
+    const body: Buffer = Buffer.from(text.slice(begin.index + begin[0].length, end < 0 ? undefined : end).replace(/^[\w-]+:.*$/gm, ''), 'base64')
+    return holdsIdentifier(body)
+}
+
+/**
+ * Whether an input of a key (to createPrivateKey, createPublicKey, sign, verify…) may be of a type implemented in
+ * JavaScript: a key object of the package, or data which may be such a key, or a JWK of Ed448, X448 or secp256k1
+ * @param input
+ * @param isJsKey Whether a value is a key object of the package
+ */
+export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean): boolean {
+    if (isJsKey(input)) return true
+    if (input === null || input === undefined) return false
+    if (typeof input !== 'object' || ArrayBuffer.isView(input) || input instanceof ArrayBuffer) return mayBeJsKeyData(input)
+    const options: Record<string, unknown> = input as Record<string, unknown>
+    if (isJsKey(options.key)) return true
+    if (options.format === 'jwk') {
+        const jwk: Record<string, unknown> | undefined = options.key && typeof options.key === 'object' ? options.key as Record<string, unknown> : undefined
+        return !!jwk && ((jwk.kty === 'OKP' && (jwk.crv === 'Ed448' || jwk.crv === 'X448')) || (jwk.kty === 'EC' && jwk.crv === 'secp256k1'))
+    }
+    return mayBeJsKeyData(options.key, options.format === 'der' ? options.encoding : undefined)
+}
+
+/**
+ * Whether the generation of a key pair is implemented in JavaScript: Ed448, X448, RSA-PSS, EC on the curves of the
+ * package
+ * @param type
+ * @param options
+ */
+export function generatesInJavaScript(type: unknown, options: unknown): boolean {
+    if (type === 'ed448' || type === 'x448' || type === 'rsa-pss') return true
+    return type === 'ec' && !!options && typeof options === 'object' && JS_CURVES.has((options as { namedCurve?: unknown }).namedCurve as string)
+}

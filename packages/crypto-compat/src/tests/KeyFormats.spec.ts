@@ -53,8 +53,10 @@ describe('the key formats', (): void => {
     })
 
     it('refuse the keys Node.js refuses, with its error', (): void => {
+        //The message of Node.js 24 (older ones give the one of their OpenSSL)
+        const reference: boolean = Number(process.versions.node.split('.')[0]) >= 24
         const unreadable = (der: Uint8Array, read: (der: Uint8Array) => unknown): void => {
-            assert.throws((): unknown => crypto.createPublicKey({key: Buffer.from(der), format: 'der', type: 'spki'}), {message: 'Failed to read asymmetric key'})
+            if (reference) assert.throws((): unknown => crypto.createPublicKey({key: Buffer.from(der), format: 'der', type: 'spki'}), {message: 'Failed to read asymmetric key'})
             assert.throws((): unknown => read(der), {message: 'Failed to read asymmetric key'})
         }
         const ed: Buffer = crypto.generateKeyPairSync('ed448').publicKey.export({type: 'spki', format: 'der'})

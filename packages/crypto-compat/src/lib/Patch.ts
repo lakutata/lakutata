@@ -48,17 +48,19 @@ function unsupportedCipher(name: string): NodeError {
 
 /**
  * A function with the shape of the native one it replaces, so that the patch is not seen: its name and its length,
- * and no prototype (a method, as the native functions of Bun have none)
+ * its own symbols (the arguments util.promisify resolves to), and no prototype (a method, as the native functions of
+ * Bun have none)
  * @param native The native function
  * @param call The implementation, given the receiver and the arguments
  */
-function shaped(native: (...args: any[]) => any, call: (self: unknown, args: any[]) => any): (...args: any[]) => any {
+export function shaped(native: (...args: any[]) => any, call: (self: unknown, args: any[]) => any): (...args: any[]) => any {
     const name: string = native.name
     const wrapper: (...args: any[]) => any = {
         [name](this: unknown, ...args: any[]): any {
             return call(this, args)
         }
     }[name]
+    for (const symbol of Object.getOwnPropertySymbols(native)) Object.defineProperty(wrapper, symbol, Object.getOwnPropertyDescriptor(native, symbol)!)
     return Object.defineProperty(wrapper, 'length', {value: native.length})
 }
 

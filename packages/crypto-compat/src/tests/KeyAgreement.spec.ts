@@ -57,9 +57,10 @@ describe('the key agreements implemented in JavaScript', (): void => {
                 assert.deepStrictEqual(computeEcdhSecret(state, peer.getPublicKey(null, format)), node.computeSecret(peer.getPublicKey(null, format)), `${curve} ${format}`)
                 assert.deepStrictEqual(convertEcdhKey(curve, peer.getPublicKey(null, 'compressed'), format), crypto.ECDH.convertKey(peer.getPublicKey(null, 'compressed'), curve, undefined, undefined, format), `${curve} ${format}`)
             }
-            assert.deepStrictEqual(ecdhPrivateKey(state), node.getPrivateKey())
+            //The length of the order, as Node.js 24 gives it (Node.js 18 leaves out the leading zeros)
+            const size: number = ecdhPublicKey(state, 'compressed').length - 1
+            assert.deepStrictEqual(ecdhPrivateKey(state), Buffer.concat([Buffer.alloc(size - node.getPrivateKey().length), node.getPrivateKey()]))
             //Invalid points and scalars
-            const size: number = node.getPrivateKey().length
             for (const point of [Buffer.alloc(1 + 2 * size, 1), Buffer.alloc(3), Buffer.from(peer.getPublicKey()).fill(0, 1, 5)]) {
                 assert.deepStrictEqual(outcome((): unknown => computeEcdhSecret(state, point)), outcome((): unknown => node.computeSecret(point)), curve)
                 assert.deepStrictEqual(outcome((): unknown => convertEcdhKey(curve, point, 'compressed')), outcome((): unknown => crypto.ECDH.convertKey(point, curve, undefined, undefined, 'compressed')), curve)
@@ -75,7 +76,7 @@ describe('the key agreements implemented in JavaScript', (): void => {
             assert.deepStrictEqual(outcome((): unknown => pointFormat('weird')), outcome((): unknown => node.getPublicKey(null, 'weird' as 'compressed')))
             //Generated keys agree with Node.js
             const generated: EcdhState = {curve: curve}
-            generateEcdhKeys(generated)
+            generateEcdhKeys(generated, crypto.randomBytes)
             assert.deepStrictEqual(computeEcdhSecret(generated, node.getPublicKey()), node.computeSecret(ecdhPublicKey(generated, 'compressed')))
         }
     })

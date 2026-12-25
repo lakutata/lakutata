@@ -1,6 +1,7 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
 import {execFileSync} from 'node:child_process'
+import crypto from 'node:crypto'
 import {lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -12,6 +13,7 @@ import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, res
 import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
 import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
+import {keysProgram} from './support/KeysProgram.js'
 
 const require: NodeJS.Require = createRequire(import.meta.url)
 
@@ -166,6 +168,101 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.strictEqual(report.counts.randomUUIDv7, 0)
             assert.strictEqual(report.counts.which, 0)
             assert.ok(report.kept, 'a native called for an input kept to the JavaScript')
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('gives the executables the keys Bun lacks (Ed448, X448, EC on secp256k1 and brainpool r1, RSA-PSS), as Node.js has them', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-keys-'))
+        try {
+            const message: Buffer = crypto.randomBytes(40)
+            const ec = (curve: string): crypto.KeyPairKeyObjectResult => crypto.generateKeyPairSync('ec', {namedCurve: curve})
+            //saltLength is a number, which the typings of Node.js declare a string
+            const pss = (options: object): crypto.KeyPairKeyObjectResult => crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024, ...options} as unknown as crypto.RSAPSSKeyPairKeyObjectOptions)
+            const specs: { name: string, pair: crypto.KeyPairKeyObjectResult, algorithm?: string | null, options?: Record<string, unknown>, peer?: crypto.KeyObject }[] = [
+                {name: 'ed448', pair: crypto.generateKeyPairSync('ed448'), algorithm: null, options: {}},
+                {name: 'x448', pair: crypto.generateKeyPairSync('x448'), peer: crypto.generateKeyPairSync('x448').publicKey},
+                {name: 'secp256k1', pair: ec('secp256k1'), algorithm: 'sha256', options: {dsaEncoding: 'ieee-p1363'}, peer: ec('secp256k1').publicKey},
+                {name: 'brainpoolP256r1', pair: ec('brainpoolP256r1'), algorithm: 'sha384', options: {}},
+                {name: 'brainpoolP384r1', pair: ec('brainpoolP384r1'), algorithm: 'sha512', options: {}, peer: ec('brainpoolP384r1').publicKey},
+                {name: 'brainpoolP512r1', pair: ec('brainpoolP512r1'), algorithm: 'sha256', options: {}},
+                {name: 'rsa-pss', pair: pss({}), algorithm: 'sha256', options: {saltLength: 32}},
+                {name: 'rsa-pss restricted', pair: pss({hashAlgorithm: 'sha384', saltLength: 40}), algorithm: 'sha384', options: {}}
+            ]
+            const keys: Record<string, Record<string, unknown>> = {}
+            for (const {name, pair, algorithm, options, peer} of specs) {
+                const fixture: Record<string, unknown> = {
+                    pkcs8: pair.privateKey.export({type: 'pkcs8', format: 'pem'}),
+                    pkcs8der: pair.privateKey.export({type: 'pkcs8', format: 'der'}).toString('base64'),
+                    spki: pair.publicKey.export({type: 'spki', format: 'pem'}),
+                    encrypted: pair.privateKey.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'secret'})
+                }
+                if (['ed448', 'x448', 'secp256k1'].includes(name)) fixture.jwk = pair.privateKey.export({format: 'jwk'})
+                if (pair.privateKey.asymmetricKeyType === 'ec') fixture.sec1 = pair.privateKey.export({type: 'sec1', format: 'pem'})
+                if (options) Object.assign(fixture, {algorithm: algorithm, options: options, signature: crypto.sign(algorithm!, message, {key: pair.privateKey, ...options} as crypto.SignKeyObjectInput).toString('hex')})
+                if (peer) fixture.peer = peer.export({type: 'spki', format: 'pem'})
+                keys[name] = fixture
+            }
+            const ecdhFixtures: Record<string, { privateKey: string, peer: string }> = {}
+            const ecdhNode: Record<string, { node: crypto.ECDH, peer: crypto.ECDH }> = {}
+            for (const curve of ['secp256k1', 'brainpoolP256r1']) {
+                const node: crypto.ECDH = crypto.createECDH(curve)
+                node.generateKeys()
+                const peer: crypto.ECDH = crypto.createECDH(curve)
+                peer.generateKeys()
+                ecdhNode[curve] = {node: node, peer: peer}
+                ecdhFixtures[curve] = {privateKey: node.getPrivateKey('hex'), peer: peer.getPublicKey('hex')}
+            }
+            const generate: [string, object | undefined][] = [['ed448', undefined], ['x448', undefined], ['ec', {namedCurve: 'secp256k1'}], ['ec', {namedCurve: 'brainpoolP384r1'}], ['rsa-pss', {modulusLength: 1024, hashAlgorithm: 'sha256', saltLength: 32}]]
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'keys', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), keysProgram(JSON.stringify({message: message.toString('hex'), keys: keys, ecdh: ecdhFixtures, generate: generate})))
+            const result = await buildExecutable({project: application})
+            const out = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 26}).toString())
+            for (const {name, pair, algorithm, options, peer} of specs) {
+                const imports: Record<string, unknown> = out.imports[name]
+                assert.deepStrictEqual(imports, {
+                    pkcs8: true, spki: true, der: true, encrypted: true, derived: true, reexported: true,
+                    jwk: keys[name].jwk ? true : null, sec1: keys[name].sec1 ? true : null,
+                    type: pair.privateKey.asymmetricKeyType,
+                    details: JSON.stringify(pair.publicKey.asymmetricKeyDetails, (key: string, value: unknown): unknown => typeof value === 'bigint' ? value.toString() : value)
+                }, name)
+                if (options) {
+                    assert.deepStrictEqual(out.verified[name], [true, false, true], name)
+                    assert.ok(crypto.verify(algorithm!, message, {key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, Buffer.from(out.signatures[name], 'hex')), name)
+                    if (algorithm) {
+                        assert.ok(crypto.verify(algorithm, message, {key: pair.publicKey, ...options} as crypto.VerifyKeyObjectInput, Buffer.from(out.signatures[`${name} stream`][0], 'hex')), name)
+                        assert.strictEqual(out.signatures[`${name} stream`][1], true, name)
+                    }
+                }
+                if (peer) assert.strictEqual(out.secrets[name], crypto.diffieHellman({privateKey: pair.privateKey, publicKey: peer}).toString('hex'), name)
+            }
+            //The pairs it generates are pairs Node.js reads, signs with and checks
+            for (const [label, exported] of Object.entries(out.generated) as [string, { pkcs8: string, spki: string, publicKey?: string, privateKey?: string }][]) {
+                const privateKey: crypto.KeyObject = crypto.createPrivateKey(exported.privateKey ? {key: exported.privateKey, passphrase: 'pw'} : exported.pkcs8)
+                const publicKey: crypto.KeyObject = crypto.createPublicKey(exported.publicKey ?? exported.spki)
+                assert.ok(crypto.createPublicKey(privateKey).equals(publicKey), label)
+                const type: string = privateKey.asymmetricKeyType!
+                if (type === 'x448') continue
+                const algorithm: string | null = type === 'ed448' ? null : 'sha256'
+                assert.ok(crypto.verify(algorithm, message, publicKey, crypto.sign(algorithm, message, privateKey)), label)
+            }
+            assert.strictEqual(crypto.createPrivateKey(out.generated['rsa-pss {"modulusLength":1024,"hashAlgorithm":"sha256","saltLength":32}'].pkcs8).asymmetricKeyDetails!.saltLength, 32)
+            for (const [curve, {node, peer}] of Object.entries(ecdhNode)) {
+                const ecdh = out.ecdh[curve]
+                assert.deepStrictEqual([ecdh.publicKey, ecdh.secret, ecdh.converted, ecdh.prototype], [node.getPublicKey('hex', 'compressed'), node.computeSecret(peer.getPublicKey()).toString('hex'), peer.getPublicKey('hex', 'hybrid'), true], curve)
+                assert.strictEqual(ecdh.generated[1], peer.computeSecret(Buffer.from(ecdh.generated[0], 'hex')).toString('hex'), curve)
+            }
+            assert.deepStrictEqual(out.objects, {
+                instance: true, tag: '[object KeyObject]', isKeyObject: [true, true, false], equals: [true, false, false, true], type: ['private', 'public'],
+                native: true, curves: [true, true, true, true, true], shape: ['createPrivateKey', 1, false, 3]
+            })
+            assert.match(out.errors.encrypt, /made in JavaScript in the executables compiled by Bun, which crypto\.publicEncrypt\(\) cannot use/)
+            assert.match(out.errors.clone, /cannot be sent to another thread/)
+            assert.match(out.errors.post, /cannot be sent to another thread/)
+            assert.strictEqual(out.errors.jwk, 'error ERR_CRYPTO_JWK_UNSUPPORTED_CURVE Unsupported JWK EC curve: brainpoolP256r1.')
+            assert.strictEqual(out.errors.mixed, 'error ERR_CRYPTO_INCOMPATIBLE_KEY Incompatible key types for Diffie-Hellman: ec and ed25519')
         } finally {
             rmSync(application, {recursive: true, force: true})
         }
