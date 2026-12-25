@@ -482,7 +482,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             case 'ECDH': {
                 const allowed: string[] = name === 'ECDH' ? (isPublic ? [] : ['deriveKey', 'deriveBits']) : (isPublic ? ['verify'] : ['sign'])
                 if (hasAnyNotIn(usageSet, allowed)) throw domException(`Unsupported key usage for a ${name} key`, 'SyntaxError')
-                if (material.kind !== 'ec') throw domException('Invalid key type', 'DataError')
+                //A key of OpenSSL's type SM2 is not an EC key to Node.js
+                if (material.kind !== 'ec' || material.sm2) throw domException('Invalid key type', 'DataError')
                 //The curves of the EC keys made here are not those of WebCrypto
                 throw domException('Named curve mismatch', 'DataError')
             }

@@ -8,7 +8,7 @@ export type JsKeyKind = 'ed448' | 'x448' | 'ec' | 'rsa-pss'
 /**
  * The curves implemented in JavaScript
  */
-export type JsCurve = 'secp256k1' | 'brainpoolP256r1' | 'brainpoolP384r1' | 'brainpoolP512r1'
+export type JsCurve = 'secp256k1' | 'brainpoolP256r1' | 'brainpoolP384r1' | 'brainpoolP512r1' | 'SM2'
 
 /**
  * The restrictions of an RSASSA-PSS key (RFC 4055), as Node.js gives them in `asymmetricKeyDetails`
@@ -42,6 +42,11 @@ export interface KeyMaterial {
      * The restrictions of an RSA-PSS key, when it has some
      */
     pss?: PssParameters
+    /**
+     * An EC key on SM2 read from its encoding: OpenSSL makes it a key of its type SM2, which Node.js names no type
+     * (SM2 signatures, no key agreement); the keys Node.js generates on SM2 are EC keys
+     */
+    sm2?: boolean
 }
 
 /**
@@ -63,7 +68,8 @@ export const CURVES: Record<JsCurve, { oid: string, size: number }> = {
     secp256k1: {oid: '1.3.132.0.10', size: 32},
     brainpoolP256r1: {oid: '1.3.36.3.3.2.8.1.1.7', size: 32},
     brainpoolP384r1: {oid: '1.3.36.3.3.2.8.1.1.11', size: 48},
-    brainpoolP512r1: {oid: '1.3.36.3.3.2.8.1.1.13', size: 64}
+    brainpoolP512r1: {oid: '1.3.36.3.3.2.8.1.1.13', size: 64},
+    SM2: {oid: '1.2.156.10197.1.301', size: 32}
 }
 
 /**
@@ -208,6 +214,8 @@ function algorithmOf(element: DerElement): Algorithm {
         return curve ? {kind: 'ec', curve: curve} : undefined
     }
     if (text === OID.rsassaPss) return {kind: 'rsa-pss', pss: parameters ? pssParametersOf(parameters) : undefined}
+    //The algorithm SM2 of OpenSSL 3.0 (Node.js 18 writes the public keys of its type SM2 so), the curve its parameter
+    if (text === CURVES.SM2.oid && parameters?.tag === TAG.OID && oidText(parameters.content) === CURVES.SM2.oid) return {kind: 'ec', curve: 'SM2'}
     return undefined
 }
 
@@ -321,7 +329,10 @@ export function readSpki(der: Uint8Array, operations: CurveOperations): KeyMater
         } else {
             rsaPublicOf(publicKey)
         }
-        return {kind: algorithm.kind, type: 'public', curve: algorithm.curve, publicKey: publicKey, pss: algorithm.pss}
+        const material: KeyMaterial = {kind: algorithm.kind, type: 'public', curve: algorithm.curve, publicKey: publicKey, pss: algorithm.pss}
+        //Read from its encoding: a key of OpenSSL's type SM2
+        if (algorithm.curve === 'SM2') material.sm2 = true
+        return material
     } catch (error) {
         if (error instanceof DerError) throw unreadableKey()
         throw error
@@ -391,7 +402,10 @@ function ecMaterial(curve: JsCurve, scalar: Uint8Array, publicKey: Uint8Array | 
     if (!operations.validScalar(curve, fixed)) throw new DerError('Invalid scalar')
     const derived: Uint8Array = operations.publicKeyOf('ec', fixed, curve)
     if (publicKey && !operations.validPoint(curve, publicKey)) throw new DerError('Invalid point')
-    return {kind: 'ec', type: 'private', curve: curve, privateKey: fixed, publicKey: publicKey ? new Uint8Array(publicKey) : derived}
+    const material: KeyMaterial = {kind: 'ec', type: 'private', curve: curve, privateKey: fixed, publicKey: publicKey ? new Uint8Array(publicKey) : derived}
+    //Read from its encoding: a key of OpenSSL's type SM2
+    if (curve === 'SM2') material.sm2 = true
+    return material
 }
 
 /**

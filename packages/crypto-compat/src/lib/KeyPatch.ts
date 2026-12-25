@@ -397,7 +397,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
                 return {value: !!material && !!theirs && impl.keysEqual(material, theirs)}
             })
         }
-        for (const owner of owners('asymmetricKeyType')) patchGetter(owner, 'asymmetricKeyType', keys, (material: KeyMaterial): string => impl.asymmetricKeyType(material))
+        for (const owner of owners('asymmetricKeyType')) patchGetter(owner, 'asymmetricKeyType', keys, (material: KeyMaterial): string | undefined => impl.asymmetricKeyType(material))
         for (const owner of owners('asymmetricKeyDetails')) patchGetter(owner, 'asymmetricKeyDetails', keys, (material: KeyMaterial): unknown => impl.keyDetails(material))
         for (const owner of owners('toCryptoKey')) {
             patchMethod(owner, 'toCryptoKey', keys, (self: object, material: KeyMaterial | undefined, args: any[]): { value: unknown } | undefined => material ? {value: toCryptoKey(self, material, args)} : undefined)

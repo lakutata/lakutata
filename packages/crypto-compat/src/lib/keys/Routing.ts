@@ -7,13 +7,13 @@
 /**
  * The curves implemented in JavaScript
  */
-export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'])
+export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1', 'SM2'])
 
 /**
  * The DER of the object identifiers of the types and the curves implemented in JavaScript: Ed448, X448, RSASSA-PSS,
- * secp256k1, brainpoolP256r1, brainpoolP384r1, brainpoolP512r1
+ * secp256k1, brainpoolP256r1, brainpoolP384r1, brainpoolP512r1, SM2
  */
-const IDENTIFIERS: Buffer[] = ['06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a', '06092b2403030208010107', '06092b240303020801010b', '06092b240303020801010d'].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
+const IDENTIFIERS: Buffer[] = ['06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a', '06092b2403030208010107', '06092b240303020801010b', '06092b240303020801010d', '06082a811ccf5501822d'].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
 
 /**
  * The DER of the object identifier of PBES2: an encrypted key, whose type is known once decrypted
@@ -64,7 +64,8 @@ function mayBeJsKeyData(data: unknown, encoding?: unknown): boolean {
 
 /**
  * Whether an input of a key (to createPrivateKey, createPublicKey, sign, verify…) may be of a type implemented in
- * JavaScript: a key object of the package, or data which may be such a key, or a JWK of Ed448, X448 or secp256k1
+ * JavaScript: a key object of the package, or data which may be such a key, or a JWK of Ed448, X448 or EC on a curve
+ * the runtime lacks (secp256k1, or one Node.js refuses with its error)
  * @param input
  * @param isJsKey Whether a value is a key object of the package
  */
@@ -76,7 +77,8 @@ export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean)
     if (isJsKey(options.key)) return true
     if (options.format === 'jwk') {
         const jwk: Record<string, unknown> | undefined = options.key && typeof options.key === 'object' ? options.key as Record<string, unknown> : undefined
-        return !!jwk && ((jwk.kty === 'OKP' && (jwk.crv === 'Ed448' || jwk.crv === 'X448')) || (jwk.kty === 'EC' && jwk.crv === 'secp256k1'))
+        //EC on the other curves too: their errors are those of Node.js
+        return !!jwk && ((jwk.kty === 'OKP' && (jwk.crv === 'Ed448' || jwk.crv === 'X448')) || (jwk.kty === 'EC' && typeof jwk.crv === 'string' && !['P-256', 'P-384', 'P-521'].includes(jwk.crv)))
     }
     return mayBeJsKeyData(options.key, options.format === 'der' ? options.encoding : undefined)
 }

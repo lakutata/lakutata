@@ -4,6 +4,8 @@
  * JavaScript on the native RSA operation, with the restrictions of the key)
  */
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
+import {invert, mod} from '../../vendor/noble-curves/abstract/modular.js'
+import {jsDigest} from '../hashes/HashTable.js'
 import {ed448, WEIERSTRASS} from './Curves.js'
 import {CURVES, digestName, type JsCurve, type KeyMaterial, rsaNumbers, rsaPkcs8, rsaSpki} from './KeyFormats.js'
 import {type KeyEncryptionNatives} from './KeyEncryption.js'
@@ -278,6 +280,71 @@ function curveOf(material: KeyMaterial): (typeof WEIERSTRASS)[JsCurve] {
 }
 
 /**
+ * The digest of a key of OpenSSL's type SM2: SM3 only (null for SM3)
+ * @param algorithm
+ */
+function checkSm2Digest(algorithm: string | null | undefined): void {
+    if (algorithm != null && jsDigest(algorithm) !== 'sm3') throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
+}
+
+/**
+ * The identity Z of a public key of SM2 (GB/T 32918.2-2016, 5.5), with the empty identifier OpenSSL takes by default:
+ * SM3 of the length of the identifier in bits, the identifier, the parameters a, b, the base point and the key
+ * @param natives
+ * @param material
+ */
+function sm2Identity(natives: KeyEncryptionNatives, material: KeyMaterial): Uint8Array {
+    const curve = WEIERSTRASS.SM2
+    const bytes = (value: bigint): Buffer => Buffer.from(value.toString(16).padStart(64, '0'), 'hex')
+    const {a, b, Gx, Gy} = curve.Point.CURVE()
+    const point = curve.Point.fromBytes(material.publicKey).toAffine()
+    return digestOf(natives, 'sm3', Buffer.concat([Buffer.alloc(2), bytes(a), bytes(b), bytes(Gx), bytes(Gy), bytes(point.x), bytes(point.y)]))
+}
+
+/**
+ * The SM2 signature of a digest e (GB/T 32918.2-2016, 6.1), in DER as OpenSSL writes it
+ * @param natives
+ * @param material
+ * @param e
+ */
+function sm2Sign(natives: SignatureNatives, material: KeyMaterial, e: Uint8Array): Buffer {
+    const curve = WEIERSTRASS.SM2
+    const n: bigint = curve.Point.Fn.ORDER
+    const d: bigint = BigInt(`0x${Buffer.from(material.privateKey!).toString('hex')}`)
+    const digest: bigint = BigInt(`0x${Buffer.from(e).toString('hex') || '0'}`)
+    while (true) {
+        const k: bigint = mod(BigInt(`0x${Buffer.from(natives.randomBytes(48)).toString('hex')}`), n - BigInt(1)) + BigInt(1)
+        const x: bigint = curve.Point.BASE.multiply(k).toAffine().x
+        const r: bigint = mod(digest + x, n)
+        if (r === BigInt(0) || r + k === n) continue
+        const s: bigint = mod(invert(BigInt(1) + d, n) * (k - r * d), n)
+        if (s === BigInt(0)) continue
+        return Buffer.from(new curve.Signature(r, s).toBytes('der'))
+    }
+}
+
+/**
+ * Check the SM2 signature of a digest e (GB/T 32918.2-2016, 7.1): DER, false for one which is not a signature
+ * @param material
+ * @param e
+ * @param signature
+ */
+function sm2Verify(material: KeyMaterial, e: Uint8Array, signature: Uint8Array): boolean {
+    const curve = WEIERSTRASS.SM2
+    const n: bigint = curve.Point.Fn.ORDER
+    try {
+        const {r, s} = curve.Signature.fromBytes(signature, 'der')
+        const t: bigint = mod(r + s, n)
+        if (t === BigInt(0)) return false
+        const point = curve.Point.BASE.multiply(s).add(curve.Point.fromBytes(material.publicKey).multiply(t))
+        if (point.is0()) return false
+        return mod(BigInt(`0x${Buffer.from(e).toString('hex') || '0'}`) + point.toAffine().x, n) === r
+    } catch {
+        return false
+    }
+}
+
+/**
  * The length of a context, at most 255 bytes, checked by Node.js for every type of key when the job is created (an
  * error thrown at once, even with a callback)
  * @param options
@@ -304,6 +371,11 @@ export function signData(natives: SignatureNatives, algorithm: string | null | u
         if (algorithm != null && !options.context?.length) throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
         return Buffer.from(ed448.sign(data, material.privateKey!, options.context ? {context: options.context} : {}))
     }
+    //A key of OpenSSL's type SM2: SM3 of its identity and the message
+    if (material.sm2) {
+        checkSm2Digest(algorithm)
+        return sm2Sign(natives, material, digestOf(natives, 'sm3', Buffer.concat([sm2Identity(natives, material), data])))
+    }
     if (material.kind === 'ec') return signDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), options)
     const digests = pssDigests(material, algorithm)
     return pssSign(natives, material, digests, digestOf(natives, digests.digest, data), options)
@@ -318,6 +390,11 @@ export function signData(natives: SignatureNatives, algorithm: string | null | u
  * @param algorithm The digest, for an RSA-PSS key
  */
 export function signDigest(natives: SignatureNatives, material: KeyMaterial, hash: Uint8Array, options: SignatureOptions, algorithm?: string): Buffer {
+    //A key of OpenSSL's type SM2 signs the digest of a Sign object as it is (no identity), in DER whatever the encoding
+    if (material.sm2) {
+        checkSm2Digest(algorithm)
+        return sm2Sign(natives, material, hash)
+    }
     if (material.kind === 'ec') {
         //Hedged with random bytes of the runtime (RFC 6979, 3.6)
         const signature: Uint8Array = curveOf(material).sign(hash, material.privateKey!, {prehash: false, extraEntropy: natives.randomBytes(32), format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
@@ -353,6 +430,10 @@ export function verifyData(natives: SignatureNatives, algorithm: string | null |
             return false
         }
     }
+    if (material.sm2) {
+        checkSm2Digest(algorithm)
+        return sm2Verify(material, digestOf(natives, 'sm3', Buffer.concat([sm2Identity(natives, material), data])), signature)
+    }
     if (material.kind === 'ec') return verifyDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), signature, options)
     const digests = pssDigests(material, algorithm)
     return pssVerify(natives, material, digests, digestOf(natives, digests.digest, data), signature, options)
@@ -368,6 +449,8 @@ export function verifyData(natives: SignatureNatives, algorithm: string | null |
  * @param algorithm The digest, for an RSA-PSS key
  */
 export function verifyDigest(natives: SignatureNatives, material: KeyMaterial, hash: Uint8Array, signature: Uint8Array, options: SignatureOptions, algorithm?: string): boolean {
+    //A Verify object of another digest than SM3: false, as OpenSSL gives it
+    if (material.sm2) return (algorithm == null || jsDigest(algorithm) === 'sm3') && sm2Verify(material, hash, signature)
     if (material.kind === 'ec') {
         const size: number = CURVES[material.curve as JsCurve].size
         if (options.dsaEncoding === 'ieee-p1363' && signature.length !== size * 2) return false
