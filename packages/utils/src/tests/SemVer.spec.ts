@@ -2,6 +2,7 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import semver from 'semver'
 import {SemVer, type SemVerParts} from '../lib/helpers/SemVer.js'
+import {isStrictRange, isStrictVersion} from '../lib/helpers/internal/StrictSemVer.js'
 
 //The reference is semver 7.8.5 (npm's), in its strict mode. Outside the API of SemVer, so not compared: the SemVer,
 //Range and Comparator objects semver also takes, and its loose mode. The one difference, on values outside the types
@@ -370,5 +371,40 @@ describe('SemVer', (): void => {
         assert.strictEqual(SemVer.maxSatisfying(['1.2.3', '1.2.4'], '>=2'), null)
         assert.strictEqual(SemVer.minSatisfying(['1.2.3', '1.2.4', '1.3.0', '2.0.0'], '^1.2.4'), '1.2.4')
         assert.strictEqual(SemVer.minSatisfying(['2.0.0-rc.1', '2.0.0'], '>=2.0.0-rc.0'), '2.0.0-rc.1')
+    })
+
+    it('gives the natives of Bun only the versions and ranges semver takes', (): void => {
+        //The gates of the executables compiled by Bun (BunNatives.spec compares the results): random versions and ranges
+        //of their grammar, the same with a character inserted, removed or replaced, and long ones
+        let seed: number = 20261226
+        const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
+        const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]
+        const number = (): string => pick(['0', '1', '2', '10', '999999999999999', '9999999999999999', '01'])
+        const prerelease = (): string => random() < 0.4 ? '-' + Array.from({length: 1 + Math.floor(random() * 3)}, (): string => pick(['alpha', '0', '1', '01', '1a', '-', 'x', 'a'.repeat(250)])).join('.') : ''
+        const version = (): string => [number(), number(), number()].join('.') + prerelease() + (random() < 0.1 ? '+' + pick(['b', '0a', '']) : '')
+        const partial = (): string => Array.from({length: pick([1, 2, 3])}, (): string => random() < 0.2 ? pick(['x', 'X', '*']) : number()).join('.') + (random() < 0.3 ? prerelease() : '')
+        const comparator = (): string => pick(['', '=', '<', '<=', '>', '>=', '^', '~']) + partial()
+        const alternative = (): string => random() < 0.15 ? partial() + ' - ' + partial() : Array.from({length: 1 + Math.floor(random() * 3)}, comparator).join(' ')
+        const range = (): string => Array.from({length: 1 + Math.floor(random() * 3)}, alternative).join(' || ')
+        const characters: string[] = ['0', '1', '9', '.', '-', '+', 'x', '*', '^', '~', '<', '>', '=', ' ', '|', 'a', 'v', '\t']
+        const mutate = (text: string): string => {
+            const at: number = Math.floor(random() * (text.length + 1))
+            const kind: number = Math.floor(random() * 3)
+            return kind === 0 ? text.slice(0, at) + pick(characters) + text.slice(at) : kind === 1 ? text.slice(0, at) + text.slice(at + 1) : text.slice(0, at) + pick(characters) + text.slice(at + 1)
+        }
+        const counts: Record<string, number> = {versions: 0, ranges: 0}
+        for (let index: number = 0; index < 40000; index++) {
+            for (const text of [version(), mutate(version()), mutate(mutate(version()))]) {
+                if (!isStrictVersion(text)) continue
+                counts.versions++
+                assert.ok(semver.valid(text) !== null && SemVer.parse(text) !== null, `version ${JSON.stringify(text)}`)
+            }
+            for (const text of [range(), mutate(range()), mutate(mutate(range()))]) {
+                if (!isStrictRange(text)) continue
+                counts.ranges++
+                assert.ok(semver.validRange(text) !== null, `range ${JSON.stringify(text)}`)
+            }
+        }
+        assert.ok(counts.versions > 10000 && counts.ranges > 5000, JSON.stringify(counts))
     })
 })

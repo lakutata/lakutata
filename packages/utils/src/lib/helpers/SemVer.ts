@@ -1,5 +1,5 @@
 import {compiledBun} from './internal/BunNative.js'
-import {isStrictRange, isStrictVersion} from './internal/StrictSemVer.js'
+import {isStrictTest, isStrictVersion} from './internal/StrictSemVer.js'
 
 /**
  * Derived from classes/semver.js, classes/comparator.js, classes/range.js, internal/re.js and internal/identifiers.js
@@ -588,7 +588,7 @@ export class SemVer {
      * ```
      */
     public static satisfies(version: string, range: string, options?: SemVerRangeOptions): boolean {
-        if (compiledBun && !options?.includePrerelease && isStrictVersion(version) && isStrictRange(range)) return compiledBun.semver.satisfies(version, range)
+        if (compiledBun && !options?.includePrerelease && isStrictTest(version, range)) return compiledBun.semver.satisfies(version, range)
         const includePrerelease: boolean = !!options?.includePrerelease
         const alternatives: Comparator[][] | null = parseRange(range, includePrerelease)
         const parts: SemVerParts | null = tryParseVersion(version)

@@ -120,7 +120,9 @@ class JSON5Parser extends JSONTextParser {
             this.read()
             if (!isHexDigit(source.charCodeAt(this.pos))) throw this.invalidChar(this.read())
             while (isHexDigit(source.charCodeAt(this.pos))) this.read()
-            return Number(source.slice(start, this.pos))
+            //Through a BigInt above 2^52: JavaScriptCore (Bun) rounds Number('0x…') of more digits inexactly
+            const digits: string = source.slice(start + 2, this.pos)
+            return digits.length > 13 ? Number(BigInt(`0x${digits}`)) : Number(`0x${digits}`)
         }
         if (first === 0x2E) {
             this.readDigits()

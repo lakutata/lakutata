@@ -4,7 +4,6 @@
  */
 export interface BunNatives {
     escapeHTML(text: string): string
-    randomUUIDv7(): string
     hash: {
         xxHash32(data: string | Uint8Array, seed?: number): number
         xxHash64(data: string | Uint8Array, seed?: bigint): bigint

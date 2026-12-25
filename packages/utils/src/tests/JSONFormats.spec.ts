@@ -353,6 +353,12 @@ describe('JSON5', (): void => {
         assert.deepStrictEqual(Object.keys(JSON5.parse('{a: 1, b: 2, a: 3}')), ['a', 'b'])
     })
 
+    it('rounds the hexadecimal numbers above 2^53 exactly, as their literals', (): void => {
+        //JavaScriptCore (Bun) rounds Number('0x…') of more than 13 digits inexactly
+        assert.deepStrictEqual(JSON5.parse('[0xd7B0F5bd5E79bBEE, -0x7BbdffED17F1cdCFccc7, +0X1FFFFFFFFFFFFF, 0x20000000000001, 0xFFFFFFFFFFFFFFFFFFFF]'),
+            [0xd7B0F5bd5E79bBEEn, -0x7BbdffED17F1cdCFccc7n, 0x1FFFFFFFFFFFFFn, 0x20000000000001n, 0xFFFFFFFFFFFFFFFFFFFFn].map(Number))
+    })
+
     it('defines __proto__ as an own property', (): void => {
         const value: any = JSON5.parse('{__proto__: {polluted: true}, "a": 1}')
         assert.strictEqual(Object.getPrototypeOf(value), Object.prototype)
