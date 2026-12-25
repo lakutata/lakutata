@@ -86,7 +86,7 @@ Application.run(() => ({
 | [`@lakutata/mutex`](packages/mutex) | Locks shared between processes and instances | yes |
 | [`@lakutata/queue`](packages/queue) | Message queues over memory, Redis, NATS, RabbitMQ or Kafka | yes |
 | [`@lakutata/i18n`](packages/i18n) | Messages in several languages (ICU MessageFormat) | yes |
-| [`@lakutata/security`](packages/security) | Password hashing, signatures, encryption | yes |
+| [`@lakutata/security`](packages/security) | Password hashing, signatures, encryption, CSRF tokens and cookies | yes |
 | [`@lakutata/monitor`](packages/monitor) | CPU, memory, event loop and HTTP request monitors | yes |
 | [`@lakutata/docker`](packages/docker) | Docker images, containers and networks | yes |
 | [`@lakutata/containerd`](packages/containerd) | containerd without Docker, for embedded Linux devices | yes |

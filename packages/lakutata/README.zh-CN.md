@@ -108,8 +108,8 @@ Application
 | `lakutata/com/docker` | `@lakutata/docker` | `Docker` 组件 |
 | `lakutata/com/containerd` | `@lakutata/containerd` | `Containerd` 组件（不依赖 Docker 的 containerd，使用 BuildKit 构建镜像） |
 | `lakutata/com/monitor` | `@lakutata/monitor` | CPU、内存、事件循环和 HTTP 监控器 |
-| `lakutata/security`、`lakutata/provider/passwordHash` | `@lakutata/security` | 哈希、加解密、签名、`PasswordHash` 提供者 |
-| `lakutata/utils` | `@lakutata/utils` | 辅助函数（字符串、对象、数组、时间、文件、glob、编码、类型守卫） |
+| `lakutata/security`、`lakutata/provider/passwordHash` | `@lakutata/security` | 哈希、加解密、签名、CSRF 令牌和 Cookie、`PasswordHash` 提供者 |
+| `lakutata/utils` | `@lakutata/utils` | 辅助函数（字符串、对象、数组、时间、文件、glob、编码、校验和、版本号和数据格式、压缩、类型守卫） |
 | `lakutata/tsconfig.json` | | 应用的编译选项 |
 
 以下包不包含在本包中：`@lakutata/cli`（`lakutata` 命令，用于创建项目，制作单文件包、可执行文件和安装包，以及执行迁移）、`@lakutata/grpc`（gRPC 客户端、服务端和服务适配器）、`@lakutata/nats`（NATS 组件和服务适配器）、`@lakutata/dbus`（D-Bus）和 `@lakutata/mcp`（模型上下文协议）。

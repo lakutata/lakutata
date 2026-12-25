@@ -102,12 +102,15 @@ website.
 | A 3.3 project to bring to a later 3.x release (`--runtime bun`, `--external`; the resources of the web-next and web-nuxt templates of 3.3) | `https://lakutata.com/doc/en/UpgradingFrom3.3.md` (the installed 3.3 packages do not have it) |
 
 **Use what the framework provides before another library.** Read its guide first, and do not import the library
-yourself, even when the task names it (a driver named in a task is the `type` of the database):
+yourself, even when the task names it (a driver named in a task is the `type` of the database). A row holds when the
+installed guide it names describes the feature: an older release may not have it yet.
 
 | Need | Use | Not |
 |---|---|---|
 | A database, SQLite included | `buildDatabaseOptions()` with the entities and repositories of `lakutata/orm` (`Database.md`) | `better-sqlite3`, `pg` or `mysql2` imported in a component |
-| Password hashes | `PasswordHash` from `lakutata/provider/passwordHash` (`Security.md`) | `bcrypt`, `crypto.scrypt` |
+| Password hashes (bcrypt or Argon2id) | `PasswordHash` from `lakutata/provider/passwordHash` (`Security.md`) | `bcrypt`, `argon2`, `crypto.scrypt` |
+| CSRF tokens; cookies | `generateCSRFToken()`/`verifyCSRFToken()`; `parseCookie()`/`serializeCookie()` from `lakutata/security` (`Security.md`) | `csurf`, `csrf-csrf`; `cookie` |
+| Comparing versions and testing ranges; parsing JSON5, JSONC and JSON Lines; zstd; UUID v7 | `SemVer`; `JSON5`, `JSONC`, `JSONL`; `zstdCompress()`/`zstdDecompress()`; `UUID.v7()` from `lakutata/utils` (`HelperFunctions.md`) | `semver`; `json5`, `jsonc-parser`; another package; `uuid` |
 | Jobs; locks; caches; queues | `@Schedule`; `lakutata/com/mutex`; `lakutata/com/cacher`; `lakutata/com/queue` | `setInterval`, another package |
 | Logs; HTTP errors | `@Inject('log')`; an `Exception` subclass | `console.log`; a status set by hand |
 

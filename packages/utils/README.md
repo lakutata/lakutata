@@ -4,9 +4,11 @@ English | [中文](README.zh-CN.md)
 
 The utilities of the Lakutata framework. `Time` is a date and time in an IANA time zone, with a moment-style API
 (formatting, calendar arithmetic across daylight saving time changes, comparisons). The helpers, shared by the framework
-and its applications, cover strings, objects, arrays and sets, hashes and encodings, UUIDs, IP addresses, globs and
-statistics. They are plain functions and classes that can be used anywhere, inside an application or not. The umbrella
-package `lakutata` re-exports them as `lakutata/utils`, and also exports `Time` from `lakutata` itself.
+and its applications, cover strings and terminal text, objects, arrays and sets, hashes, checksums and encodings, UUIDs,
+versions and data formats (SemVer, JSON5, JSONC, JSON Lines, `.env` files), Zstandard compression, IP addresses, globs
+and statistics. They are plain functions and classes that can be used anywhere, inside an application or not, and
+are available on every runtime lakutata supports. The umbrella package `lakutata` re-exports them as
+`lakutata/utils`, and also exports `Time` from `lakutata` itself.
 
 ## Installation
 
@@ -81,10 +83,30 @@ console.log([...mergeMap(new Map([['a', 1]]), new Map([['a', 2], ['b', 3]]))])
 //[['a', 2], ['b', 3]]
 ```
 
-### Hashes, encodings and identifiers
+### HTML, regular expressions, terminals and colors
 
 ```typescript
-import {md5, MessagePack, objectHash, sha256, signedToHex, hexToSigned, UUID} from 'lakutata/utils'
+import {convertColor, deepMatch, escapeHTML, escapeRegExp, sliceAnsi, stringWidth, styleText, wrapAnsi} from 'lakutata/utils'
+
+console.log(escapeHTML('<b>Tom & Jerry</b>'))
+//&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;
+console.log(new RegExp(`^${escapeRegExp('$5.00 (tax)')}$`).test('$5.00 (tax)'))
+//true
+//Chinese, Japanese and Korean characters take two columns, the escape sequences none
+console.log(stringWidth('古池や'), stringWidth(styleText('red', 'error', {validateStream: false})))
+//6 5
+console.log(JSON.stringify(wrapAnsi('The quick brown fox', 10)), sliceAnsi('hello world', 6))
+//"The quick\nbrown fox" world
+console.log(convertColor('rebeccapurple', 'hex'), convertColor('hsl(120 100% 25%)', 'rgb'))
+//#663399 rgb(0, 128, 0)
+console.log(deepMatch({customer: {country: 'GB'}}, {id: 7, customer: {name: 'Ada', country: 'GB'}}))
+//true
+```
+
+### Hashes, checksums, encodings and identifiers
+
+```typescript
+import {crc32, md5, MessagePack, objectHash, sha256, signedToHex, hexToSigned, UUID, xxHash64} from 'lakutata/utils'
 
 console.log(sha256('hello').toString('hex').slice(0, 16), md5('hello').length)
 //2cf24dba5fb0a30e 16
@@ -99,17 +121,57 @@ console.log(signedToHex(-2, 16), hexToSigned('FFFE'))
 const DNS: string = '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
 console.log(UUID.validate(UUID.v4()), UUID.v5('example.com', DNS))
 //true cfbff0d1-9375-5685-968c-48ce8b15ae17
+//Version 7 UUIDs sort by their creation time
+const first: string = UUID.v7()
+console.log(first < UUID.v7())
+//true
+//The checksum of a long input can be computed incrementally
+console.log(crc32('6789', crc32('12345')).toString(16), xxHash64('abc').toString(16))
+//cbf43926 44bc2cf5ad770999
 ```
 
-### Files, async and statistics
+### Versions and data formats
 
 ```typescript
-import {delay, Glob, pathExists, Statistics} from 'lakutata/utils'
+import {JSON5, JSONC, JSONL, type JSONLParser, parseEnv, SemVer} from 'lakutata/utils'
+
+console.log(SemVer.satisfies('1.4.0', '^1.2.0'), SemVer.maxSatisfying(['1.2.3', '1.3.0', '2.0.0'], '~1.2 || ~1.3'))
+//true 1.3.0
+console.log(SemVer.sort(['1.10.0', '1.2.0', '1.2.0-rc.1']))
+//['1.2.0-rc.1', '1.2.0', '1.10.0']
+console.log(JSON5.parse("{port: 8080, hosts: ['a', 'b',], /* local */ debug: false}"))
+//{port: 8080, hosts: ['a', 'b'], debug: false}
+console.log(JSONC.parse('{"compilerOptions": {"strict": true,}} //tsconfig.json').compilerOptions.strict)
+//true
+//JSON Lines text in chunks: each push returns the values of the lines it completes
+const parser: JSONLParser = JSONL.parser()
+console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
+//[{id: 1}] [{id: 2}] []
+console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
+//{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+### Compression
+
+```typescript
+import {zstdCompress, zstdDecompress} from 'lakutata/utils'
+
+const text: string = 'All work and no play makes Jack a dull boy. '.repeat(100)
+const compressed: Buffer = await zstdCompress(text, {level: 19})
+console.log(compressed.length < text.length, (await zstdDecompress(compressed)).toString() === text)
+//true true
+```
+
+### Files, programs, async and statistics
+
+```typescript
+import {delay, Glob, pathExists, Statistics, which} from 'lakutata/utils'
 
 if (await pathExists('./src')) {
     const sources: string[] = await Glob('src/**/*.ts')
     console.log(`${sources.length} TypeScript files`)
 }
+console.log(which('git') ?? 'git is not installed')
 await delay(100)
 const latencies: number[] = [12, 15, 11, 90, 14, 13]
 console.log(Statistics.median(latencies), Statistics.quantile(latencies, 0.9))
@@ -223,6 +285,18 @@ document every declaration, with examples.
 | `templating`, `TemplatingOptions`, `MissingValueError` | Fill a template's `{key}` and `{{key}}` (HTML-escaped) placeholders |
 | `randomString` | A random string of a specified length, from a named or custom character set |
 | `nonceString` | A random string of 32 letters and digits |
+| `escapeHTML` | Escape `&`, `<`, `>`, `"` and `'` for the content of an element or a quoted attribute |
+| `escapeRegExp` | Escape text so that a regular expression built from it matches the text literally, as `RegExp.escape` does |
+
+### Terminal text and colors
+
+| Export | What it is |
+|---|---|
+| `stringWidth` | The number of columns text occupies in a terminal (two for wide characters and emoji, none for combining marks and ANSI escape sequences) |
+| `wrapAnsi`, `WrapAnsiOptions` | Wrap text to a given width, carrying ANSI styles and hyperlinks over to the next line |
+| `sliceAnsi` | The part of a string between two columns, with its styles |
+| `styleText`, `StyleTextFormat`, `StyleTextOptions` | Style text for a terminal as Node.js's `util.styleText` does, hexadecimal colors included; unstyled when the stream does not support colors |
+| `convertColor`, `ColorInput`, `ColorObject`, `ColorArray`, `ColorFormat`, `ColorFormatOutput` | Convert a CSS color, a number or channels into a CSS string, a number, channels or a terminal escape sequence |
 
 ### Objects and classes
 
@@ -235,6 +309,7 @@ document every declaration, with examples.
 | `getObjectNestingDepth` | Measure how deeply an object nests |
 | `isEmptyObject` | Whether a value is empty: `null`, `undefined`, an empty `Map` or `Set`, an object without own properties |
 | `objectHash`, `ObjectHashOptions` | Hash a value based on its content, regardless of key order |
+| `deepMatch` | Whether a value contains a subset: each field of the subset in the value with a matching value, at every depth |
 | `sortKeys`, `SortKeysOptions` | Copy a plain object with its keys sorted by a comparison function |
 | `sortObject`, `SortObjectOptions` | Copy a plain object with its keys in alphabetical order |
 | `objectToMap` | Convert an object into a map of its properties |
@@ -267,19 +342,33 @@ document every declaration, with examples.
 | `isPath` | Whether a string has the form of a file system path |
 | `Glob`, `GlobSync`, `GlobOptions` | List the files matching glob patterns |
 | `isGlobString` | Whether a string is a glob pattern |
+| `which`, `WhichOptions` | The path of a program found in the directories of `PATH` (with the extensions of `PATHEXT` on Windows), or `null` |
 
 ### Encodings, hashes and identifiers
 
 | Export | What it is |
 |---|---|
 | `md5`, `sha1`, `sha256` | A string's digest, as a `Buffer` |
+| `crc32`, `crc32c`, `ChecksumInput` | The CRC-32 (zlib, gzip, ZIP, PNG) and CRC-32C (iSCSI, ext4, Kafka) checksums of a string or bytes; both can be computed incrementally |
+| `xxHash32`, `xxHash64` | The 32-bit and 64-bit xxHash: fast non-cryptographic hashes for cache keys, sharding and checksums |
 | `MessagePack` | Serialize values to and from MessagePack bytes or strings (a `Map` decodes as an object, a `Set` as an array) |
-| `UUID`, `UUIDTypes`, `UUIDVersion1Options`, `UUIDVersion4Options`, `UUIDVersion6Options` | Generate (v1, v3, v4, v5, v6), validate, parse and stringify UUIDs |
+| `UUID`, `UUIDTypes`, `UUIDVersion1Options`, `UUIDVersion4Options`, `UUIDVersion6Options`, `UUIDVersion7Options` | Generate (v1, v3, v4, v5, v6, v7), validate, parse and stringify UUIDs |
 | `URLBuilder`, `URLAttributes` | Parse a URL of any scheme into its attributes, or build one from them |
 | `hexToUnsigned`, `unsignedToHex` | Convert between hexadecimal and unsigned integers |
 | `hexToSigned`, `signedToHex` | Convert between hexadecimal and signed integers (two's complement) |
 | `hexToIEEE754`, `ieee754ToHex` | Convert between hexadecimal and IEEE 754 floating-point numbers |
 | `IP`, `IPv4`, `IPv6`, `IPBinHex`, `IPv4Subnet`, `IPv6Subnet`, `IPv6Result` | Validate, convert and compare IP addresses and CIDR blocks |
+
+### Versions, data formats and compression
+
+| Export | What it is |
+|---|---|
+| `SemVer`, `SemVerParts`, `SemVerRangeOptions` | Parse, validate, compare and sort semantic versions, and test them against ranges, by the rules of semver |
+| `JSON5` | Parse and write JSON5 (comments, unquoted keys, single quotes, trailing commas, hexadecimal numbers) |
+| `JSONC` | Parse JSON with comments and trailing commas (`tsconfig.json`) |
+| `JSONL`, `JSONLParser` | Parse and write JSON Lines, also in chunks as they arrive |
+| `parseEnv` | The variables of a `.env` file, parsed as Node.js parses them |
+| `zstdCompress`, `zstdDecompress`, `zstdCompressSync`, `zstdDecompressSync` | Compress data with Zstandard into a single frame that any zstd decoder can read, and decompress zstd data |
 
 ### Type guards
 
@@ -297,11 +386,11 @@ instead of throwing.
 
 | Error | Thrown when |
 |---|---|
-| `RangeError` | `new Time()` (and the `Time` comparisons) with a string that is not a date; the `timezone()` of a `Time` with an unknown time zone; `randomString()` with a negative or fractional length or an empty character set; `signedToHex()`/`unsignedToHex()` with a number that is not an integer or does not fit in the width; `hexToSigned()`/`hexToUnsigned()` with a value beyond `Number.MAX_SAFE_INTEGER`; `hexToIEEE754()` with a number of digits other than 8 or 16; `UUID.v1()`/`UUID.v3()`/`UUID.v4()`/`UUID.v5()`/`UUID.v6()` with a buffer that is too small (nothing is written); `MessagePack.encode()` with a `bigint` outside the 64-bit ranges; `MessagePack.decode()` with empty or truncated bytes |
-| `SyntaxError` | `hexToSigned()`, `hexToUnsigned()`, `hexToIEEE754()` with a character that is not a hexadecimal digit, or with no digits |
-| `TypeError` | `UUID.parse()`, `UUID.version()`, `UUID.v3()`/`UUID.v5()` with an invalid UUID; `sortKeys()`/`sortObject()` with a value that is not a plain object or an array; `sortArray()` by a property, when an item is `null` or `undefined`; `ObjectPath.set()` through a `null` value, or with a path through `__proto__`, `constructor` or `prototype`; `templating()` with a template that is not a string |
+| `RangeError` | `new Time()` (and the `Time` comparisons) with a string that is not a date; the `timezone()` of a `Time` with an unknown time zone; `randomString()` with a negative or fractional length or an empty character set; `signedToHex()`/`unsignedToHex()` with a number that is not an integer or does not fit in the width; `hexToSigned()`/`hexToUnsigned()` with a value beyond `Number.MAX_SAFE_INTEGER`; `hexToIEEE754()` with a number of digits other than 8 or 16; `UUID.v1()`/`UUID.v3()`/`UUID.v4()`/`UUID.v5()`/`UUID.v6()`/`UUID.v7()` with a buffer that is too small (nothing is written); `MessagePack.encode()` with a `bigint` outside the 64-bit ranges; `MessagePack.decode()` with empty or truncated bytes; `crc32()`/`crc32c()` with an initial value that is not a 32-bit unsigned integer; `xxHash32()`/`xxHash64()` with a seed outside its range; `zstdCompress()` with a level that is not an integer |
+| `SyntaxError` | `hexToSigned()`, `hexToUnsigned()`, `hexToIEEE754()` with a character that is not a hexadecimal digit, or with no digits; `JSON5.parse()`, `JSONC.parse()`, `JSONL.parse()` and a `JSONLParser` with text they cannot read (the message gives the position) |
+| `TypeError` | `UUID.parse()`, `UUID.version()`, `UUID.v3()`/`UUID.v5()` with an invalid UUID; `sortKeys()`/`sortObject()` with a value that is not a plain object or an array; `sortArray()` by a property, when an item is `null` or `undefined`; `ObjectPath.set()` through a `null` value, or with a path through `__proto__`, `constructor` or `prototype`; `templating()` with a template that is not a string; `SemVer.compare()` and `SemVer.sort()` with an invalid version; `JSON5.stringify()` with a circular reference; `JSONL.stringify()` with a value that has no JSON form; `escapeRegExp()` with a value that is not a string; `styleText()` with an unknown format; `convertColor()` with an unknown format; the checksums, the hashes and `zstdCompress()` with data that is neither a string nor bytes, `zstdDecompress()` with data that is not bytes |
 | `MissingValueError` | `templating()` with a placeholder that has no value, unless `ignoreMissing` is set |
-| `Error` | `objectHash()` with `undefined`, an unknown algorithm or encoding, or an unsupported type (a `Promise`) without `ignoreUnknown`; `MessagePack.encode()` with a function, a symbol, a `Map` key that is neither a string nor a number, or more than 100 levels of nesting; the `Statistics` methods with an array that is empty or too short |
+| `Error` | `objectHash()` with `undefined`, an unknown algorithm or encoding, or an unsupported type (a `Promise`) without `ignoreUnknown`; `MessagePack.encode()` with a function, a symbol, a `Map` key that is neither a string nor a number, or more than 100 levels of nesting; the `Statistics` methods with an array that is empty or too short; `zstdDecompress()` with data that is not zstd data, is truncated or corrupt, or fails its checksum |
 
 Each helper's typings list the errors it throws.
 

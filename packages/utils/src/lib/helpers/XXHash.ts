@@ -42,6 +42,8 @@ function round32(accumulator: number, lane: number): number {
  * @param data The data: a string is read as UTF-8.
  * @param seed The seed, an unsigned 32-bit integer (0 by default): different seeds give unrelated hashes.
  * @returns The hash, an unsigned 32-bit integer.
+ * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
+ * @throws {RangeError} When the seed is not an integer from 0 to 0xFFFFFFFF.
  * @example
  * ```typescript
  * import {xxHash32} from 'lakutata/utils'
@@ -89,6 +91,8 @@ export function xxHash32(data: ChecksumInput, seed: number = 0): number {
  * @param data The data: a string is read as UTF-8.
  * @param seed The seed, an unsigned 64-bit integer as a `bigint` or a safe integer (0 by default).
  * @returns The hash, an unsigned 64-bit integer as a `bigint`.
+ * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
+ * @throws {RangeError} When the seed is negative, a number that is not a safe integer, or a `bigint` above 2^64 - 1.
  * @example
  * ```typescript
  * import {xxHash64} from 'lakutata/utils'

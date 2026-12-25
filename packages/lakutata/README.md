@@ -119,8 +119,8 @@ Application
 | `lakutata/com/docker` | `@lakutata/docker` | The `Docker` component |
 | `lakutata/com/containerd` | `@lakutata/containerd` | The `Containerd` component (containerd without Docker, BuildKit builds) |
 | `lakutata/com/monitor` | `@lakutata/monitor` | CPU, memory, event loop and HTTP monitors |
-| `lakutata/security`, `lakutata/provider/passwordHash` | `@lakutata/security` | Hashing, ciphers, signatures, the `PasswordHash` provider |
-| `lakutata/utils` | `@lakutata/utils` | The helpers (strings, objects, arrays, time, files, globs, encodings, guards) |
+| `lakutata/security`, `lakutata/provider/passwordHash` | `@lakutata/security` | Hashing, ciphers, signatures, CSRF tokens and cookies, the `PasswordHash` provider |
+| `lakutata/utils` | `@lakutata/utils` | The helpers (strings, objects, arrays, time, files, globs, encodings, checksums, versions and data formats, compression, guards) |
 | `lakutata/tsconfig.json` | | The compiler options for applications |
 
 Not part of this package: `@lakutata/cli` (the `lakutata` command for projects, bundles, executables, installers and

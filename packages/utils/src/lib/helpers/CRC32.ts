@@ -17,6 +17,8 @@ const nativeCrc32: ((data: Uint8Array, value: number) => number) | undefined = t
  * @param data The data: a string is read as UTF-8.
  * @param initial The checksum of the data before this part, 0 for the first part.
  * @returns The checksum, an unsigned 32-bit integer.
+ * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
+ * @throws {RangeError} When `initial` is not an integer from 0 to 0xFFFFFFFF.
  * @example
  * ```typescript
  * import {crc32} from 'lakutata/utils'
@@ -38,6 +40,8 @@ export function crc32(data: ChecksumInput, initial: number = 0): number {
  * @param data The data: a string is read as UTF-8.
  * @param initial The checksum of the data before this part, 0 for the first part.
  * @returns The checksum, an unsigned 32-bit integer.
+ * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
+ * @throws {RangeError} When `initial` is not an integer from 0 to 0xFFFFFFFF.
  * @example
  * ```typescript
  * import {crc32c} from 'lakutata/utils'

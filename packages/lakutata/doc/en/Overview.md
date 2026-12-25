@@ -44,7 +44,7 @@ services, background jobs, an MCP server and a service on a device.
 | `lakutata/com/docker` | The `Docker` component |
 | `lakutata/com/containerd` | The `Containerd` component |
 | `lakutata/com/monitor` | CPU, memory, event loop and HTTP monitors |
-| `lakutata/security`, `lakutata/provider/passwordHash` | Hashing, ciphers, signatures, the `PasswordHash` provider |
+| `lakutata/security`, `lakutata/provider/passwordHash` | Hashing, ciphers, signatures, CSRF tokens and cookies, the `PasswordHash` provider |
 | `lakutata/utils` | Helper functions |
 
 The following packages are not part of `lakutata`: `@lakutata/cli` (the `lakutata` command for creating projects,

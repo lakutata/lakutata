@@ -78,7 +78,7 @@ Application.run(() => ({
 | [`@lakutata/mutex`](packages/mutex) | 在进程和实例之间共享的锁 | 是 |
 | [`@lakutata/queue`](packages/queue) | 消息队列，基于内存、Redis、NATS、RabbitMQ 或 Kafka | 是 |
 | [`@lakutata/i18n`](packages/i18n) | 多语言消息（ICU MessageFormat） | 是 |
-| [`@lakutata/security`](packages/security) | 密码哈希、签名、加密 | 是 |
+| [`@lakutata/security`](packages/security) | 密码哈希、签名、加密、CSRF 令牌和 Cookie | 是 |
 | [`@lakutata/monitor`](packages/monitor) | CPU、内存、事件循环和 HTTP 请求的监控 | 是 |
 | [`@lakutata/docker`](packages/docker) | Docker 的镜像、容器和网络 | 是 |
 | [`@lakutata/containerd`](packages/containerd) | 不依赖 Docker 的 containerd，用于嵌入式 Linux 设备 | 是 |

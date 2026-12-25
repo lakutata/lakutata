@@ -1,10 +1,11 @@
 # Lakutata Helper Functions
 
 `lakutata/utils` (package `@lakutata/utils`) exports the helpers the framework and its applications share: strings,
-objects, arrays and sets, hashes and encodings, UUIDs, IP addresses, globs, statistics, and `Time`
-(see [Time](Time.md)). They are plain functions and classes with no dependencies: import them wherever they are needed,
-inside an application or not; nothing needs to be registered. The `@lakutata/utils` README and each helper's type
-declarations provide the details, including the errors they throw.
+objects, arrays and sets, hashes, checksums and encodings, UUIDs, versions and data formats, compression, IP addresses,
+globs, statistics, and `Time` (see [Time](Time.md)). They are plain functions and classes with no dependencies: import
+them wherever they are needed, inside an application or not; nothing needs to be registered. Each helper is available
+on every runtime lakutata supports. The `@lakutata/utils` README and each helper's type declarations provide the
+details, including the errors they throw.
 
 ```typescript
 import {Application, Component, Time} from 'lakutata'
@@ -46,6 +47,13 @@ Application
 | `templating(template, data, options?)` | Fills the `{key}` placeholders, and the `{{key}}` ones HTML-escaped; `MissingValueError` for a missing value unless `ignoreMissing` |
 | `randomString(length?, charset?)` | A random string, from a named character set (`'alphanumeric'`, `'alphabetic'`, `'numeric'`, `'hex'`, `'binary'`, `'octal'`) or a custom one |
 | `nonceString()` | A random string of 32 letters and digits |
+| `escapeHTML(text)` | Escapes `&`, `<`, `>`, `"` and `'`, for the content of an element or a quoted attribute |
+| `escapeRegExp(text)` | Escapes text so that a regular expression built from it matches the text literally, as `RegExp.escape` does |
+| `stringWidth(text)` | The number of columns text occupies in a terminal: two for wide characters and emoji, none for combining marks and ANSI escape sequences |
+| `wrapAnsi(text, columns, options?)` | Wraps text to a given width, carrying ANSI styles and hyperlinks over to the next line (`hard`, `wordWrap`, `trim`) |
+| `sliceAnsi(text, start, end?)` | The part of a string between two columns, with its styles |
+| `styleText(format, text, options?)` | Styles text for a terminal as Node.js's `util.styleText` does (modifiers, colors, hexadecimal colors); returns the text unstyled when the stream does not support colors |
+| `convertColor(input, format)` | Converts a CSS color, a number or channels into another form: a CSS string (`'hex'`, `'rgb'`, `'rgba'`, `'hsl'`), a number, channels (`'{rgb}'`, `'[rgba]'`…) or a terminal escape sequence (`'ansi-16'`, `'ansi-256'`, `'ansi-16m'`); `null` when the input is not a color |
 
 ## 2. Objects, arrays and sets
 
@@ -54,6 +62,7 @@ Application
 | `ObjectPath.get()`, `.set()`, `.has()` | Reads, sets and tests a nested property by its path (`'a.b[0].c'`) |
 | `cloneDeep(value)` | A deep copy that keeps classes, collections and circular references |
 | `objectHash(value, options?)` | A hash of a value based on its content, regardless of key order |
+| `deepMatch(subset, value)` | Whether a value contains a subset: each field of the subset is in the value with a matching value, at every depth |
 | `sortArray(array, ...options)` | Sorts an array in place, by its items or their properties (`by`, `order`, `customOrders`, `computed`) |
 | `sortKeys(object, options?)` | A copy of a plain object with its keys sorted by a comparison (`deep`, `compare`) |
 | `sortObject(object, options?)` | A copy of a plain object with its keys in alphabetical order (`deep`, `order: 'asc' \| 'desc'`) |
@@ -89,13 +98,29 @@ console.log(uniqueArray([3, 1, 3, 2]), Object.keys(sortObject({b: 1, a: 2})))
 //[3, 1, 2] ['a', 'b']
 ```
 
-## 3. Hashes, encodings and identifiers
+```typescript
+import {convertColor, deepMatch, escapeHTML, stringWidth, wrapAnsi} from 'lakutata/utils'
+
+console.log(escapeHTML('<b>Tom & Jerry</b>'))
+//&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;
+//Chinese, Japanese and Korean characters take two columns
+console.log(stringWidth('古池や'), JSON.stringify(wrapAnsi('The quick brown fox', 10)))
+//6 "The quick\nbrown fox"
+console.log(convertColor('rebeccapurple', 'hex'), convertColor('#f80', '{rgb}'))
+//#663399 {r: 255, g: 136, b: 0}
+console.log(deepMatch({customer: {country: 'GB'}}, {id: 7, customer: {name: 'Ada', country: 'GB'}}))
+//true
+```
+
+## 3. Hashes, checksums, encodings and identifiers
 
 | Helper | What it does |
 |---|---|
 | `md5(text)`, `sha1(text)`, `sha256(text)` | A string's digest, as a `Buffer` (for checksums; for passwords and secrets, see [Security](Security.md)) |
+| `crc32(data, initial?)`, `crc32c(data, initial?)` | The CRC-32 checksum (zlib, gzip, ZIP, PNG) and the CRC-32C checksum (iSCSI, ext4, Kafka); both can be computed incrementally |
+| `xxHash32(data, seed?)`, `xxHash64(data, seed?)` | Fast non-cryptographic hashes for cache keys, sharding and checksums |
 | `MessagePack` | Serializes values to and from MessagePack bytes or strings |
-| `UUID` | Generates (`v1`, `v3`, `v4`, `v5`, `v6`), validates, parses and stringifies UUIDs |
+| `UUID` | Generates (`v1`, `v3`, `v4`, `v5`, `v6`, `v7`), validates, parses and stringifies UUIDs; version 7 UUIDs sort by their creation time, which suits database keys |
 | `URLBuilder` | Parses a URL of any scheme into its attributes, or builds one from them |
 | `hexToUnsigned`, `unsignedToHex(value, bits = 32)` | Converts between hexadecimal and unsigned integers (8 to 128 bits) |
 | `hexToSigned`, `signedToHex(value, bits = 32)` | Converts between hexadecimal and signed integers (two's complement) |
@@ -103,7 +128,7 @@ console.log(uniqueArray([3, 1, 3, 2]), Object.keys(sortObject({b: 1, a: 2})))
 | `IP`, `IPv4`, `IPv6` | Validate, convert and compare IP addresses and CIDR blocks |
 
 ```typescript
-import {hexToSigned, md5, objectHash, sha256, signedToHex, UUID} from 'lakutata/utils'
+import {crc32, hexToSigned, md5, objectHash, sha256, signedToHex, UUID, xxHash64} from 'lakutata/utils'
 
 console.log(sha256('hello').toString('hex').slice(0, 16), md5('hello').length)
 //2cf24dba5fb0a30e 16
@@ -114,15 +139,67 @@ console.log(signedToHex(-2, 16), hexToSigned('FFFE'))
 //FFFE -2
 console.log(UUID.validate(UUID.v4()))
 //true
+console.log(crc32('123456789').toString(16), xxHash64('abc').toString(16))
+//cbf43926 44bc2cf5ad770999
+//Successive version 7 UUIDs sort in creation order
+const first: string = UUID.v7()
+console.log(first < UUID.v7())
+//true
 ```
 
-## 4. Async, process and files
+## 4. Versions and data formats
+
+| Helper | What it does |
+|---|---|
+| `SemVer` | Parses, validates, compares and sorts semantic versions, and tests them against ranges (`satisfies`, `maxSatisfying`, `minSatisfying`) by the rules of npm's semver |
+| `JSON5` | `parse` and `stringify` for JSON5: comments, unquoted keys, single quotes, trailing commas, hexadecimal numbers |
+| `JSONC` | `parse` for JSON with comments and trailing commas, as `tsconfig.json` files are written |
+| `JSONL` | `parse` and `stringify` for JSON Lines, and `parser()` for text that arrives in chunks (from a socket or a child process) |
+| `parseEnv(content)` | The variables of a `.env` file, parsed as Node.js parses them; `process.env` is not changed |
+
+```typescript
+import {JSON5, JSONC, JSONL, type JSONLParser, parseEnv, SemVer} from 'lakutata/utils'
+
+console.log(SemVer.satisfies('1.4.0', '^1.2.0'), SemVer.maxSatisfying(['1.2.3', '1.3.0', '2.0.0'], '~1.2 || ~1.3'))
+//true 1.3.0
+console.log(SemVer.sort(['1.10.0', '1.2.0', '1.2.0-rc.1']))
+//['1.2.0-rc.1', '1.2.0', '1.10.0']
+console.log(JSON5.parse("{port: 8080, hosts: ['a', 'b',], /* local */ debug: false}"))
+//{port: 8080, hosts: ['a', 'b'], debug: false}
+console.log(JSONC.parse('{"compilerOptions": {"strict": true,}} //tsconfig.json').compilerOptions.strict)
+//true
+//Each push returns the values of the lines it completes
+const parser: JSONLParser = JSONL.parser()
+console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
+//[{id: 1}] [{id: 2}] []
+console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
+//{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+## 5. Compression
+
+| Helper | What it does |
+|---|---|
+| `zstdCompress(data, options?)`, `zstdDecompress(data)` | Compresses data with Zstandard into a single frame that any zstd decoder can read (`level`, 3 by default; `checksum`, on by default), and decompresses zstd data, verifying its checksum |
+| `zstdCompressSync(data, options?)`, `zstdDecompressSync(data)` | The same, synchronously |
+
+```typescript
+import {zstdCompress, zstdDecompress} from 'lakutata/utils'
+
+const text: string = 'All work and no play makes Jack a dull boy. '.repeat(100)
+const compressed: Buffer = await zstdCompress(text)
+console.log(compressed.length < text.length, (await zstdDecompress(compressed)).toString() === text)
+//true true
+```
+
+## 6. Async, process and files
 
 | Helper | What it does |
 |---|---|
 | `delay(ms)` | Waits for a number of milliseconds |
 | `gracefulExit` | Exits the process once cleanup functions have run |
 | `pathExists(path)`, `isPath(text)` | Whether a file or directory exists; whether a string looks like a path |
+| `which(command, options?)` | The path of a program found in the directories of `PATH` (trying the extensions of `PATHEXT` on Windows), or `null` |
 | `Glob(patterns, options?)`, `GlobSync`, `isGlobString` | The files matching glob patterns; whether a string is a glob pattern |
 | `isPromise`, `isPromiseLike`, `isAbortError` | Whether a value is a promise or a thenable; whether an error is a Node.js abort error |
 | `isSymbol`, `isNativeFunction`, `isHTML`, `isXML` | Type guards |
@@ -142,4 +219,5 @@ console.log(Statistics.median(latencies), Statistics.quantile(latencies, 0.9))
 ```
 
 The type guards (`is…`) return `false` instead of throwing; the other helpers throw standard JavaScript errors
-(`RangeError`, `TypeError`), and `templating()` throws a `MissingValueError`.
+(`RangeError`, `TypeError`, and `SyntaxError` for text the parsers cannot read), and `templating()` throws a
+`MissingValueError`.

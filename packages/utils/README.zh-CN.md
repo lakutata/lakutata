@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-Lakutata 框架的工具集。`Time` 是带 IANA 时区的日期时间，提供类似 moment 的 API（格式化、跨越夏令时切换的日历运算、比较）。辅助函数由框架及其应用共用，涵盖字符串、对象、数组和集合、哈希和编码、UUID、IP 地址、glob 和统计。这些辅助函数是普通的函数和类，无论是否在应用中，都可以在任何地方使用。`lakutata` 包通过 `lakutata/utils` 重新导出这些工具，`lakutata` 本身也导出 `Time`。
+Lakutata 框架的工具集。`Time` 是带 IANA 时区的日期时间，提供类似 moment 的 API（格式化、跨越夏令时切换的日历运算、比较）。辅助函数由框架及其应用共用，涵盖字符串和终端文本、对象、数组和集合、哈希、校验和与编码、UUID、版本号和数据格式（SemVer、JSON5、JSONC、JSON Lines、`.env` 文件）、Zstandard 压缩、IP 地址、glob 和统计。这些辅助函数是普通的函数和类，无论是否在应用中，都可以在任何地方使用，并且在 lakutata 支持的所有运行时上都可用。`lakutata` 包通过 `lakutata/utils` 重新导出这些工具，`lakutata` 本身也导出 `Time`。
 
 ## 安装
 
@@ -77,10 +77,30 @@ console.log([...mergeMap(new Map([['a', 1]]), new Map([['a', 2], ['b', 3]]))])
 //[['a', 2], ['b', 3]]
 ```
 
-### 哈希、编码和标识符
+### HTML、正则表达式、终端和颜色
 
 ```typescript
-import {md5, MessagePack, objectHash, sha256, signedToHex, hexToSigned, UUID} from 'lakutata/utils'
+import {convertColor, deepMatch, escapeHTML, escapeRegExp, sliceAnsi, stringWidth, styleText, wrapAnsi} from 'lakutata/utils'
+
+console.log(escapeHTML('<b>Tom & Jerry</b>'))
+//&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;
+console.log(new RegExp(`^${escapeRegExp('$5.00 (tax)')}$`).test('$5.00 (tax)'))
+//true
+//中日韩文字占两列，转义序列不占列
+console.log(stringWidth('古池や'), stringWidth(styleText('red', 'error', {validateStream: false})))
+//6 5
+console.log(JSON.stringify(wrapAnsi('The quick brown fox', 10)), sliceAnsi('hello world', 6))
+//"The quick\nbrown fox" world
+console.log(convertColor('rebeccapurple', 'hex'), convertColor('hsl(120 100% 25%)', 'rgb'))
+//#663399 rgb(0, 128, 0)
+console.log(deepMatch({customer: {country: 'GB'}}, {id: 7, customer: {name: 'Ada', country: 'GB'}}))
+//true
+```
+
+### 哈希、校验和、编码和标识符
+
+```typescript
+import {crc32, md5, MessagePack, objectHash, sha256, signedToHex, hexToSigned, UUID, xxHash64} from 'lakutata/utils'
 
 console.log(sha256('hello').toString('hex').slice(0, 16), md5('hello').length)
 //2cf24dba5fb0a30e 16
@@ -95,17 +115,57 @@ console.log(signedToHex(-2, 16), hexToSigned('FFFE'))
 const DNS: string = '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
 console.log(UUID.validate(UUID.v4()), UUID.v5('example.com', DNS))
 //true cfbff0d1-9375-5685-968c-48ce8b15ae17
+//第 7 版 UUID 按生成时间排序
+const first: string = UUID.v7()
+console.log(first < UUID.v7())
+//true
+//长输入的校验和可以分段计算
+console.log(crc32('6789', crc32('12345')).toString(16), xxHash64('abc').toString(16))
+//cbf43926 44bc2cf5ad770999
 ```
 
-### 文件、异步和统计
+### 版本号和数据格式
 
 ```typescript
-import {delay, Glob, pathExists, Statistics} from 'lakutata/utils'
+import {JSON5, JSONC, JSONL, type JSONLParser, parseEnv, SemVer} from 'lakutata/utils'
+
+console.log(SemVer.satisfies('1.4.0', '^1.2.0'), SemVer.maxSatisfying(['1.2.3', '1.3.0', '2.0.0'], '~1.2 || ~1.3'))
+//true 1.3.0
+console.log(SemVer.sort(['1.10.0', '1.2.0', '1.2.0-rc.1']))
+//['1.2.0-rc.1', '1.2.0', '1.10.0']
+console.log(JSON5.parse("{port: 8080, hosts: ['a', 'b',], /* local */ debug: false}"))
+//{port: 8080, hosts: ['a', 'b'], debug: false}
+console.log(JSONC.parse('{"compilerOptions": {"strict": true,}} //tsconfig.json').compilerOptions.strict)
+//true
+//分块到达的 JSON Lines 文本：每次 push 返回该分块补全的各行的值
+const parser: JSONLParser = JSONL.parser()
+console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
+//[{id: 1}] [{id: 2}] []
+console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
+//{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+### 压缩
+
+```typescript
+import {zstdCompress, zstdDecompress} from 'lakutata/utils'
+
+const text: string = 'All work and no play makes Jack a dull boy. '.repeat(100)
+const compressed: Buffer = await zstdCompress(text, {level: 19})
+console.log(compressed.length < text.length, (await zstdDecompress(compressed)).toString() === text)
+//true true
+```
+
+### 文件、程序、异步和统计
+
+```typescript
+import {delay, Glob, pathExists, Statistics, which} from 'lakutata/utils'
 
 if (await pathExists('./src')) {
     const sources: string[] = await Glob('src/**/*.ts')
     console.log(`${sources.length} TypeScript files`)
 }
+console.log(which('git') ?? 'git is not installed')
 await delay(100)
 const latencies: number[] = [12, 15, 11, 90, 14, 13]
 console.log(Statistics.median(latencies), Statistics.quantile(latencies, 0.9))
@@ -206,6 +266,18 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 | `templating`、`TemplatingOptions`、`MissingValueError` | 填充模板中的 `{key}` 和 `{{key}}`（会做 HTML 转义）占位符 |
 | `randomString` | 指定长度的随机字符串，字符取自预设或自定义的字符集 |
 | `nonceString` | 由 32 个字母和数字组成的随机字符串 |
+| `escapeHTML` | 转义 `&`、`<`、`>`、`"` 和 `'`，用于元素内容或带引号的属性值 |
+| `escapeRegExp` | 转义文本，使由其构造的正则表达式按字面匹配该文本，与 `RegExp.escape` 一致 |
+
+### 终端文本和颜色
+
+| 导出 | 说明 |
+|---|---|
+| `stringWidth` | 文本在终端中占的列数（宽字符和 emoji 占两列，组合字符和 ANSI 转义序列不占列） |
+| `wrapAnsi`、`WrapAnsiOptions` | 按列数折行，ANSI 样式和超链接延续到下一行 |
+| `sliceAnsi` | 文本中两列之间的部分，保留样式 |
+| `styleText`、`StyleTextFormat`、`StyleTextOptions` | 与 Node.js 的 `util.styleText` 一样为终端文本加样式，也接受十六进制颜色；输出流不支持颜色时返回原文 |
+| `convertColor`、`ColorInput`、`ColorObject`、`ColorArray`、`ColorFormat`、`ColorFormatOutput` | 将 CSS 颜色、数字或通道值转为 CSS 字符串、数字、通道值或终端的转义序列 |
 
 ### 对象和类
 
@@ -218,6 +290,7 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 | `getObjectNestingDepth` | 计算对象的嵌套深度 |
 | `isEmptyObject` | 值是否为空：`null`、`undefined`、空的 `Map` 或 `Set`、没有自有属性的对象 |
 | `objectHash`、`ObjectHashOptions` | 按内容计算值的哈希，与键的顺序无关 |
+| `deepMatch` | 值是否包含一个子集：子集的每个字段在值中都有匹配的值，逐层比较 |
 | `sortKeys`、`SortKeysOptions` | 复制一个普通对象，并按比较函数给键排序 |
 | `sortObject`、`SortObjectOptions` | 复制一个普通对象，并按字母顺序排列键 |
 | `objectToMap` | 将对象转为由其属性组成的 Map |
@@ -250,19 +323,33 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 | `isPath` | 字符串是否具有文件系统路径的形式 |
 | `Glob`、`GlobSync`、`GlobOptions` | 列出匹配 glob 模式的文件 |
 | `isGlobString` | 字符串是否为 glob 模式 |
+| `which`、`WhichOptions` | 在 `PATH` 的目录中查找程序，返回其路径（Windows 上依次尝试 `PATHEXT` 中的扩展名），找不到时返回 `null` |
 
 ### 编码、哈希和标识符
 
 | 导出 | 说明 |
 |---|---|
 | `md5`、`sha1`、`sha256` | 字符串的摘要，返回 `Buffer` |
+| `crc32`、`crc32c`、`ChecksumInput` | 字符串或字节的 CRC-32（zlib、gzip、ZIP、PNG 使用）和 CRC-32C（iSCSI、ext4、Kafka 使用）校验和，可以分段计算 |
+| `xxHash32`、`xxHash64` | 32 位和 64 位的 xxHash：快速的非加密哈希，用于缓存键、分片和校验和 |
 | `MessagePack` | 在值与 MessagePack 字节或字符串之间序列化和反序列化（`Map` 解码为对象，`Set` 解码为数组） |
-| `UUID`、`UUIDTypes`、`UUIDVersion1Options`、`UUIDVersion4Options`、`UUIDVersion6Options` | 生成（v1、v3、v4、v5、v6）、校验、解析和格式化 UUID |
+| `UUID`、`UUIDTypes`、`UUIDVersion1Options`、`UUIDVersion4Options`、`UUIDVersion6Options`、`UUIDVersion7Options` | 生成（v1、v3、v4、v5、v6、v7）、校验、解析和格式化 UUID |
 | `URLBuilder`、`URLAttributes` | 将任意协议的 URL 解析为各个属性，或由属性构建 URL |
 | `hexToUnsigned`、`unsignedToHex` | 十六进制与无符号整数互转 |
 | `hexToSigned`、`signedToHex` | 十六进制与有符号整数（补码）互转 |
 | `hexToIEEE754`、`ieee754ToHex` | 十六进制与 IEEE 754 浮点数互转 |
 | `IP`、`IPv4`、`IPv6`、`IPBinHex`、`IPv4Subnet`、`IPv6Subnet`、`IPv6Result` | 校验、转换和比较 IP 地址和 CIDR 网段 |
+
+### 版本号、数据格式和压缩
+
+| 导出 | 说明 |
+|---|---|
+| `SemVer`、`SemVerParts`、`SemVerRangeOptions` | 按 semver 的规则解析、校验、比较和排序语义化版本号，并判断版本是否满足范围 |
+| `JSON5` | 解析和写出 JSON5（注释、不加引号的键、单引号、尾随逗号、十六进制数字） |
+| `JSONC` | 解析带注释和尾随逗号的 JSON（`tsconfig.json`） |
+| `JSONL`、`JSONLParser` | 解析和写出 JSON Lines，也可以在分块到达时逐块解析 |
+| `parseEnv` | 按 Node.js 的规则解析 `.env` 文件中的变量 |
+| `zstdCompress`、`zstdDecompress`、`zstdCompressSync`、`zstdDecompressSync` | 用 Zstandard 将数据压缩为任何 zstd 解码器都能读取的帧，以及解压 zstd 数据 |
 
 ### 类型判断
 
@@ -279,11 +366,11 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 
 | 错误 | 抛出时机 |
 |---|---|
-| `RangeError` | `new Time()`（以及 `Time` 的比较方法）收到的字符串不是日期；`Time` 实例的 `timezone()` 收到未知时区；`randomString()` 的长度为负数或小数，或者字符集为空；`signedToHex()`/`unsignedToHex()` 收到的数不是整数，或者超出位宽；`hexToSigned()`/`hexToUnsigned()` 的值超过 `Number.MAX_SAFE_INTEGER`；`hexToIEEE754()` 收到的十六进制位数不是 8 或 16；`UUID.v1()`/`UUID.v3()`/`UUID.v4()`/`UUID.v5()`/`UUID.v6()` 收到的缓冲区过小（此时不会写入任何内容）；`MessagePack.encode()` 收到超出 64 位范围的 `bigint`；`MessagePack.decode()` 收到空的或被截断的字节 |
-| `SyntaxError` | `hexToSigned()`、`hexToUnsigned()`、`hexToIEEE754()` 收到不是十六进制数字的字符，或者不含任何数字 |
-| `TypeError` | `UUID.parse()`、`UUID.version()`、`UUID.v3()`/`UUID.v5()` 收到无效的 UUID；`sortKeys()`/`sortObject()` 收到的值既不是普通对象也不是数组；`sortArray()` 按属性排序时，有元素为 `null` 或 `undefined`；`ObjectPath.set()` 的路径经过 `null` 值，或者经过 `__proto__`、`constructor` 或 `prototype`；`templating()` 的模板不是字符串 |
+| `RangeError` | `new Time()`（以及 `Time` 的比较方法）收到的字符串不是日期；`Time` 实例的 `timezone()` 收到未知时区；`randomString()` 的长度为负数或小数，或者字符集为空；`signedToHex()`/`unsignedToHex()` 收到的数不是整数，或者超出位宽；`hexToSigned()`/`hexToUnsigned()` 的值超过 `Number.MAX_SAFE_INTEGER`；`hexToIEEE754()` 收到的十六进制位数不是 8 或 16；`UUID.v1()`/`UUID.v3()`/`UUID.v4()`/`UUID.v5()`/`UUID.v6()`/`UUID.v7()` 收到的缓冲区过小（此时不会写入任何内容）；`MessagePack.encode()` 收到超出 64 位范围的 `bigint`；`MessagePack.decode()` 收到空的或被截断的字节；`crc32()`/`crc32c()` 的初始值不是 32 位无符号整数；`xxHash32()`/`xxHash64()` 的种子超出范围；`zstdCompress()` 的压缩级别不是整数 |
+| `SyntaxError` | `hexToSigned()`、`hexToUnsigned()`、`hexToIEEE754()` 收到不是十六进制数字的字符，或者不含任何数字；`JSON5.parse()`、`JSONC.parse()`、`JSONL.parse()` 和 `JSONLParser` 遇到无法读取的文本（错误消息给出位置） |
+| `TypeError` | `UUID.parse()`、`UUID.version()`、`UUID.v3()`/`UUID.v5()` 收到无效的 UUID；`sortKeys()`/`sortObject()` 收到的值既不是普通对象也不是数组；`sortArray()` 按属性排序时，有元素为 `null` 或 `undefined`；`ObjectPath.set()` 的路径经过 `null` 值，或者经过 `__proto__`、`constructor` 或 `prototype`；`templating()` 的模板不是字符串；`SemVer.compare()` 和 `SemVer.sort()` 收到无效的版本号；`JSON5.stringify()` 遇到循环引用；`JSONL.stringify()` 收到没有 JSON 形式的值；`escapeRegExp()` 收到的值不是字符串；`styleText()` 收到未知的格式；`convertColor()` 收到未知的格式；校验和、哈希函数和 `zstdCompress()` 收到的数据既不是字符串也不是字节，`zstdDecompress()` 收到的数据不是字节 |
 | `MissingValueError` | `templating()` 的某个占位符没有值，且未设置 `ignoreMissing` |
-| `Error` | `objectHash()` 收到 `undefined`、未知的算法或编码，或者在没有设置 `ignoreUnknown` 时收到不支持的类型（`Promise`）；`MessagePack.encode()` 收到函数、symbol、既不是字符串也不是数字的 `Map` 键，或者嵌套超过 100 层；`Statistics` 的方法收到空数组或过短的数组 |
+| `Error` | `objectHash()` 收到 `undefined`、未知的算法或编码，或者在没有设置 `ignoreUnknown` 时收到不支持的类型（`Promise`）；`MessagePack.encode()` 收到函数、symbol、既不是字符串也不是数字的 `Map` 键，或者嵌套超过 100 层；`Statistics` 的方法收到空数组或过短的数组；`zstdDecompress()` 收到的数据不是 zstd 数据、被截断或损坏，或者校验和不符 |
 
 每个辅助函数的类型声明都列出了该函数会抛出的错误。
 

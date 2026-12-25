@@ -1,12 +1,15 @@
 {
   "name": "@lakutata/security",
   "version": "3.3.2",
-  "description": "Security providers and functions of the lakutata framework (password hashing, signatures, encryption).",
+  "description": "Security providers and functions of the lakutata framework (password hashing with bcrypt or Argon2id, signatures, encryption, CSRF tokens, cookies).",
   "keywords": [
     "lakutata",
     "security",
     "password-hashing",
     "bcrypt",
+    "argon2",
+    "csrf",
+    "cookie",
     "hmac",
     "aes-gcm",
     "encryption",

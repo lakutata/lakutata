@@ -5,8 +5,8 @@ English | [中文](README.zh-CN.md)
 The security toolkit of the Lakutata framework, built on `node:crypto`: password hashing with bcrypt or Argon2id
 (`PasswordHash`), message signatures with HMAC (`Mac`) and authenticated encryption with AES-256-GCM (`Crypt`), both with
 key rotation, plus lower-level functions (HMAC signatures, random keys, constant-time comparison, encryption with a key or
-a password, CSRF tokens, cookies). The umbrella package `lakutata` re-exports it as `lakutata/security`, and `PasswordHash` alone as
-`lakutata/provider/passwordHash`.
+a password, CSRF tokens, cookies). The umbrella package `lakutata` re-exports it as `lakutata/security`, and
+`PasswordHash` alone as `lakutata/provider/passwordHash`.
 
 ## Installation
 
@@ -120,23 +120,23 @@ console.log(constantTimeEqual('presented-token', process.env.API_TOKEN ?? ''))
 
 ### CSRF tokens and cookies
 
-`generateCSRFToken()` makes the tokens of the signed double-submit cookie pattern recommended by OWASP: a random value
-and its HMAC bound to the session of the user. The client sends the token back in a header or a form field of the
-requests that change something, and `verifyCSRFToken()` checks it against the session of the request (a request without
-a session gives `false`). The token has no expiry of its own: it stays valid for as long as the session. `parseCookie()` and `serializeCookie()` read and write the cookies as
-the `cookie` package does.
+`generateCSRFToken()` generates tokens for the signed double-submit cookie pattern recommended by OWASP: a random value
+and its HMAC, bound to the session of the user. The client sends the token back in a header or a form field of each
+state-changing request, and `verifyCSRFToken()` checks it against the session of that request (a request without a
+session gives `false`). The token has no expiry of its own: it stays valid for as long as the session.
+`parseCookie()` and `serializeCookie()` read and write the cookies as the `cookie` package does.
 
 ```typescript
 import {generateCSRFToken, generateSecret, parseCookie, serializeCookie, verifyCSRFToken} from 'lakutata/security'
 
 const csrfSecret: string = process.env.CSRF_SECRET ?? generateSecret()
 
-//When the session starts: the token in a cookie the page reads, and sends back in the X-CSRF-Token header
+//When the session starts: the token in a cookie that the page reads and sends back in the X-CSRF-Token header
 const sessionId: string = generateSecret()
 const token: string = generateCSRFToken(csrfSecret, sessionId)
 console.log(serializeCookie('csrf', token, {secure: true, sameSite: 'strict', path: '/'}))
 
-//When a request changes something: the token of its header, the session of its cookie
+//On a state-changing request: the token from its header, the session from its cookie
 const cookies: Record<string, string | undefined> = parseCookie(`session=${sessionId}; csrf=${token}`)
 console.log(verifyCSRFToken(token, csrfSecret, cookies.session))
 ```
