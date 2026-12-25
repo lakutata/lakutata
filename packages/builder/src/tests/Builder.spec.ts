@@ -346,7 +346,15 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
         clone: tryIt(() => structuredClone({nested: [key]})),
         port: tryIt(() => new MessageChannel().port1.postMessage(new Set([key]))),
         workerData: tryIt(() => new Worker('1', {eval: true, workerData: {key}})),
-        hmac: (await crypto.subtle.sign('HMAC', await crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), Buffer.from('m'))).byteLength
+        hmac: (await crypto.subtle.sign('HMAC', await crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), Buffer.from('m'))).byteLength,
+        //A worker started from a string of code, whose patch runs from the source of the start of the threads
+        worker: await new Promise((resolve, reject) => {
+            const worker = new Worker("const {parentPort} = require('node:worker_threads'); const util = require('node:util'); (async () => { const pair = await crypto.subtle.generateKey('Ed448', false, ['sign', 'verify']); const data = new Uint8Array([1, 2, 3]); const signature = await crypto.subtle.sign('Ed448', pair.privateKey, data); parentPort.postMessage({verified: await crypto.subtle.verify('Ed448', pair.publicKey, signature, data), length: signature.byteLength, type: pair.privateKey.type, usages: pair.privateKey.usages, shown: util.inspect(pair.publicKey), isCryptoKey: util.types.isCryptoKey(pair.privateKey)}) })().catch((error) => parentPort.postMessage({error: error.message}))", {eval: true})
+            let received
+            worker.once('message', (message) => { received = message })
+            worker.once('error', reject)
+            worker.once('exit', () => resolve(received))
+        })
     }
     console.log('RESULTS ' + JSON.stringify({results, extra}))
     process.exit(0)
@@ -365,10 +373,14 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
             assert.ok(stdout.startsWith(`${shown}\n`), stdout.slice(0, 300))
             const {clone, port, workerData, ...others} = extra
             for (const refused of [clone, port, workerData]) assert.match(refused, /^DataCloneError A key made in JavaScript in the executables compiled by Bun cannot be sent to another thread/)
-            assert.deepStrictEqual(others, {inspect: shown, nested: util.inspect({key: nativeKey}, {depth: 0}), tag: '[object CryptoKey]', types: [true, false, true, false], signature: nativeSignature, hmac: 32})
-            //The warnings of Node.js for its experimental algorithms, once each
+            const publicKey = await subtle.importKey('spki', Buffer.from((fixtures as { keys: Record<string, { spki: string }> }).keys.ed1.spki, 'hex'), 'Ed448', true, ['verify'])
+            assert.deepStrictEqual(others, {
+                inspect: shown, nested: util.inspect({key: nativeKey}, {depth: 0}), tag: '[object CryptoKey]', types: [true, false, true, false], signature: nativeSignature, hmac: 32,
+                worker: {verified: true, length: 114, type: 'private', usages: ['sign'], shown: util.inspect(publicKey), isCryptoKey: true}
+            })
+            //The warnings of Node.js for its experimental algorithms, once in each thread which uses them
             const stderr: string = child.stderr.toString()
-            for (const name of ['Ed448', 'X448']) assert.strictEqual(stderr.split(`ExperimentalWarning: The ${name} Web Crypto API algorithm is an experimental feature and might change at any time`).length, 2, stderr)
+            for (const [name, threads] of [['Ed448', 2], ['X448', 1]] as const) assert.strictEqual(stderr.split(`ExperimentalWarning: The ${name} Web Crypto API algorithm is an experimental feature and might change at any time`).length, threads + 1, stderr)
         } finally {
             rmSync(application, {recursive: true, force: true})
         }
