@@ -42,7 +42,8 @@ export type BundleOptions = {
     compile?: boolean
     /**
      * The version of Node.js running the bundle ("18.10", the one of NW.js 0.70): the bundle is written in the syntax that
-     * version reads; the version running the build by default
+     * version reads; the version running the build by default. A bundle compiled by Bun (compile) is written in the
+     * syntax of Bun
      */
     node?: string
     /**
@@ -269,7 +270,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
             metafile: true,
             bundle: true,
             platform: 'node',
-            target: `node${options.node?.replace(/^v/, '') ?? process.versions.node.split('.')[0]}`,
+            //Compiled by Bun: in its syntax, whatever the Node.js running the build
+            target: compile ? 'esnext' : `node${options.node?.replace(/^v/, '') ?? process.versions.node.split('.')[0]}`,
             format: 'cjs',
             //Compiled by Bun into machine code: not minified, whose renamed identifiers would all need their names set
             minify: compile ? false : options.minify ?? true,
