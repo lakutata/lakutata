@@ -8,25 +8,28 @@ import {
     v4,
     v5,
     v6,
+    v7,
     validate,
     version,
     type UUIDTypes,
     type Version1Options as UUIDVersion1Options,
     type Version4Options as UUIDVersion4Options,
-    type Version6Options as UUIDVersion6Options
+    type Version6Options as UUIDVersion6Options,
+    type Version7Options as UUIDVersion7Options
 } from './internal/Uuid.js'
 
 export {
     type UUIDVersion1Options,
     type UUIDVersion4Options,
     type UUIDVersion6Options,
+    type UUIDVersion7Options,
     type UUIDTypes
 }
 
 /**
- * Generate, validate and convert UUIDs (RFC 9562), with static methods: `v4()` for random IDs, `v1()` and `v6()` for
- * time-based ones (`v6` sorts by time as a string), `v3()` and `v5()` for the stable ID of a name in a namespace. The
- * UUIDs generated are in lower case.
+ * Generate, validate and convert UUIDs (RFC 9562), with static methods: `v4()` for random IDs, `v7()` for time-ordered
+ * ones (the usual choice for database keys), `v1()` and `v6()` for the older time-based ones, `v3()` and `v5()` for the
+ * stable ID of a name in a namespace. The UUIDs generated are in lower case.
  * @example
  * ```typescript
  * import {UUID} from 'lakutata/utils'
@@ -168,6 +171,33 @@ export class UUID {
     public static v6<TBuf extends Uint8Array = Uint8Array>(options: UUIDVersion6Options | undefined, buf: TBuf, offset?: number): TBuf
     public static v6(options: UUIDVersion6Options | undefined, buf: any, offset?: number): any {
         return v6(options, buf, offset)
+    }
+
+    /**
+     * Generate a version 7 UUID: a 48-bit Unix timestamp in milliseconds, then a counter and random bits. The UUIDs
+     * sort by their creation time as strings and as bytes, which suits database keys. Without options, the UUIDs of the
+     * process created in the same millisecond keep increasing (a 32-bit counter starting at a random value).
+     * @param options The time, counter and random bytes of the UUID (see `UUIDVersion7Options`); `undefined` generates
+     * them.
+     * @param buf Omitted: the UUID is returned as a string. Given: the 16 bytes are written into it, and it is
+     * returned.
+     * @param offset The index in `buf` of the first byte written; 0 by default.
+     * @returns The UUID string, or `buf` when given.
+     * @throws {RangeError} When the 16 bytes do not fit in `buf` after `offset` (nothing is written).
+     * @example
+     * ```typescript
+     * import {UUID} from 'lakutata/utils'
+     *
+     * const first: string = UUID.v7()
+     * const second: string = UUID.v7()
+     * console.log(UUID.version(first), first < second)
+     * //7 true
+     * ```
+     */
+    public static v7(options?: UUIDVersion7Options, buf?: undefined, offset?: number): string
+    public static v7<TBuf extends Uint8Array = Uint8Array>(options: UUIDVersion7Options | undefined, buf: TBuf, offset?: number): TBuf
+    public static v7(options?: UUIDVersion7Options, buf?: any, offset?: number): any {
+        return v7(options, buf, offset)
     }
 
     /**

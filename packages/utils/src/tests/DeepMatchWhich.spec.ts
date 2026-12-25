@@ -1,0 +1,103 @@
+import {after, before, describe, it} from 'node:test'
+import assert from 'node:assert'
+import {chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+import {deepMatch} from '../lib/helpers/DeepMatch.js'
+import {which} from '../lib/helpers/Which.js'
+
+describe('The matching of a subset', (): void => {
+
+    it('matches the fields of objects at every depth, and the arrays element by element', (): void => {
+        const cases: [string, unknown, unknown, boolean][] = [
+            ['subset of an object', {a: 1}, {a: 1, b: 2}, true],
+            ['superset', {a: 1, b: 2}, {a: 1}, false],
+            ['nested subset', {a: {b: 1}}, {a: {b: 1, c: 2}}, true],
+            ['undefined, the key missing', {a: undefined}, {}, false],
+            ['undefined, the key present', {a: undefined}, {a: undefined}, true],
+            ['empty subset', {}, {a: 1}, true],
+            ['the same array', [1, 2], [1, 2], true],
+            ['a shorter array', [1], [1, 2], false],
+            ['arrays of subsets', [{a: 1}], [{a: 1, b: 2}], true],
+            ['the order of an array', [2, 1], [1, 2], false],
+            ['an object against an array', {length: 2}, [1, 2], true],
+            ['an array against an object', [], {}, false],
+            ['a symbol key', {[Symbol.for('s')]: 1}, {[Symbol.for('s')]: 1}, true],
+            ['a symbol key missing', {[Symbol.for('s')]: 1}, {}, false],
+            ['an inherited field', {toString: Object.prototype.toString}, {}, true],
+            ['an array in an object', {a: [1]}, {a: [1, 2]}, false],
+            ['class instances', new (class A { x: number = 1 })(), {x: 1, y: 2}, true]
+        ]
+        for (const [name, subset, value, expected] of cases) assert.strictEqual(deepMatch(subset, value), expected, name)
+    })
+
+    it('compares the primitives, the dates, the expressions, the typed arrays, the maps and the sets by their contents', (): void => {
+        const cases: [string, unknown, unknown, boolean][] = [
+            ['numbers', 1, 1, true], ['different numbers', 1, 2, false], ['NaN', NaN, NaN, true], ['zeros', 0, -0, true], ['null', null, null, true],
+            ['null and an object', null, {}, false], ['a string and a String', 'a', new String('a'), false], ['bigints', 1n, 1n, true],
+            ['the same time', new Date(1), new Date(1), true], ['another time', new Date(1), new Date(2), false], ['a date and a number', new Date(1), 1, false],
+            ['the same expression', /a/g, /a/g, true], ['other flags', /a/g, /a/i, false],
+            ['the same bytes', new Uint8Array([1, 2]), new Uint8Array([1, 2]), true], ['fewer bytes', new Uint8Array([1]), new Uint8Array([1, 2]), false],
+            ['another typed array', new Uint8Array([1]), new Int8Array([1]), false], ['a typed array and an array', new Uint8Array([1]), [1], false],
+            ['a map subset', new Map([[1, {a: 1}]]), new Map<number, unknown>([[1, {a: 1, b: 2}], [3, 4]]), true], ['a map key missing', new Map([[5, 1]]), new Map([[1, 1]]), false],
+            ['a set subset', new Set([1]), new Set([1, 2]), true], ['a set element missing', new Set([3]), new Set([1, 2]), false],
+            ['a set of objects', new Set([{a: 1}]), new Set([{a: 1, b: 2}]), true],
+            ['the same function', Math.max, Math.max, true], ['another function', (): number => 1, (): number => 1, false]
+        ]
+        for (const [name, subset, value, expected] of cases) assert.strictEqual(deepMatch(subset, value), expected, name)
+    })
+
+    it('stops at circular references', (): void => {
+        const subset: Record<string, unknown> = {name: 'a'}
+        subset.self = subset
+        const value: Record<string, unknown> = {name: 'a', extra: true}
+        value.self = value
+        assert.strictEqual(deepMatch(subset, value), true)
+        const other: Record<string, unknown> = {name: 'b'}
+        other.self = other
+        assert.strictEqual(deepMatch(subset, other), false)
+    })
+})
+
+describe('The finding of a program', {skip: process.platform === 'win32' && 'the executable bits of POSIX'}, (): void => {
+
+    let root: string
+
+    before((): void => {
+        root = realpathSync(mkdtempSync(path.join(tmpdir(), 'lakutata-which-')))
+        const program = (file: string, executable: boolean = true): void => {
+            mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
+            writeFileSync(path.join(root, file), '#!/bin/sh\n')
+            chmodSync(path.join(root, file), executable ? 0o755 : 0o644)
+        }
+        program('bin1/tool')
+        program('bin2/tool')
+        program('bin2/noexec', false)
+        mkdirSync(path.join(root, 'bin2', 'dirtool'))
+        symlinkSync('../bin1/tool', path.join(root, 'bin2', 'linked'))
+        program('work/rel/rtool')
+        program('work/local')
+    })
+
+    after((): void => rmSync(root, {recursive: true, force: true}))
+
+    it('finds the first executable file in the directories of PATH, as Bun.which does', (): void => {
+        const at = (file: string): string => path.join(root, file)
+        const work: string = at('work')
+        assert.strictEqual(which('tool', {PATH: `${at('bin1')}:${at('bin2')}`}), at('bin1/tool'))
+        assert.strictEqual(which('tool', {PATH: `${at('nope')}:${at('bin2')}`}), at('bin2/tool'))
+        assert.strictEqual(which('noexec', {PATH: at('bin2')}), null)
+        assert.strictEqual(which('dirtool', {PATH: at('bin2')}), null)
+        assert.strictEqual(which('linked', {PATH: at('bin2')}), at('bin2/linked'))
+        assert.strictEqual(which('rtool', {PATH: 'rel', cwd: work}), at('work/rel/rtool'))
+        assert.strictEqual(which('local', {PATH: `:${at('bin1')}`, cwd: work}), null)
+        assert.strictEqual(which('./local', {PATH: '', cwd: work}), at('work/local'))
+        assert.strictEqual(which('rel/rtool', {PATH: '', cwd: work}), at('work/rel/rtool'))
+        assert.strictEqual(which(at('bin1/tool'), {PATH: ''}), at('bin1/tool'))
+        assert.strictEqual(which(at('bin2/noexec'), {PATH: ''}), null)
+        assert.strictEqual(which('nothing-here', {PATH: at('bin1')}), null)
+        assert.strictEqual(which('', {PATH: at('bin1')}), null)
+        //The PATH of the process by default
+        assert.ok(which('sh')?.endsWith('/sh'))
+    })
+})

@@ -2,8 +2,8 @@ import {createHash, randomFillSync, randomUUID} from 'node:crypto'
 
 /**
  * Derived from dist-node of uuid 13.0.0 (MIT, see THIRD_PARTY_NOTICES.md): the UUIDs of 2.x (v1, v3, v4, v5, v6, their
- * parsing, stringifying and validation); v4 does not change the random bytes given, and v3, v5 and v6 check the buffer
- * before writing into it
+ * parsing, stringifying and validation) and v7; v4 does not change the random bytes given, and v3, v5 and v6 check the
+ * buffer before writing into it
  */
 
 /**
@@ -78,6 +78,36 @@ export type Version4Options = {
  * Version1Options}. Unless given, the node and the clock sequence are random for each UUID.
  */
 export type Version6Options = Version1Options
+
+/**
+ * The options of a version 7 (time-ordered) UUID. Without options, the UUIDs of the process share a state: the timestamp
+ * is the current time, and a 32-bit counter, starting at a random value in each new millisecond, keeps the UUIDs created
+ * in the same millisecond unique and increasing (when it overflows, the timestamp moves on by one millisecond). Given
+ * any option, the UUID is built from the options alone and the shared state is not changed.
+ */
+export type Version7Options = {
+    /**
+     * 16 random bytes (or more, fewer make the generation throw an `Error`) for the random parts of the UUID; it takes
+     * precedence over `rng`.
+     * @default bytes from the cryptographic random generator of Node.js
+     */
+    random?: Uint8Array
+    /**
+     * A function returning 16 random bytes (or more), called when `random` is not given.
+     * @default the cryptographic random generator of Node.js
+     */
+    rng?: () => Uint8Array
+    /**
+     * The time of the UUID, in milliseconds since the Unix epoch (48 bits).
+     * @default Date.now()
+     */
+    msecs?: number
+    /**
+     * The 32-bit counter written after the timestamp (12 bits in `rand_a`, 20 bits in `rand_b`).
+     * @default from the random bytes
+     */
+    seq?: number
+}
 
 export const NIL: string = '00000000-0000-0000-0000-000000000000'
 
@@ -301,4 +331,78 @@ export function v6(options?: Version6Options, buf?: Uint8Array, offset?: number)
         return buf
     }
     return unsafeStringify(bytes)
+}
+
+type V7State = { msecs?: number, seq?: number }
+
+const V7_STATE: V7State = {}
+
+/**
+ * The state of the version 7 UUIDs of the process: a new millisecond starts the counter at a random 31-bit value, the
+ * same millisecond increments it, and its overflow moves the timestamp on
+ * @param state
+ * @param now
+ * @param rnds
+ */
+function updateV7State(state: V7State, now: number, rnds: Uint8Array): V7State {
+    state.msecs ??= -Infinity
+    state.seq ??= 0
+    if (now > state.msecs) {
+        state.seq = (rnds[6] << 23) | (rnds[7] << 16) | (rnds[8] << 8) | rnds[9]
+        state.msecs = now
+    } else {
+        state.seq = (state.seq + 1) | 0
+        if (state.seq === 0) state.msecs++
+    }
+    return state
+}
+
+/**
+ * The 16 bytes of a version 7 UUID
+ * @param rnds
+ * @param msecs
+ * @param seq
+ * @param buf
+ * @param offset
+ */
+function v7Bytes(rnds: Uint8Array, msecs?: number, seq?: number, buf?: Uint8Array, offset: number = 0): Uint8Array {
+    if (rnds.length < 16) throw new Error('Random bytes length must be >= 16')
+    if (!buf) {
+        buf = new Uint8Array(16)
+        offset = 0
+    } else if (offset < 0 || offset + 16 > buf.length) {
+        throw new RangeError(`UUID byte range ${offset}:${offset + 15} is out of buffer bounds`)
+    }
+    msecs ??= Date.now()
+    seq ??= ((rnds[6] * 0x7f) << 24) | (rnds[7] << 16) | (rnds[8] << 8) | rnds[9]
+    buf[offset++] = (msecs / 0x10000000000) & 0xff
+    buf[offset++] = (msecs / 0x100000000) & 0xff
+    buf[offset++] = (msecs / 0x1000000) & 0xff
+    buf[offset++] = (msecs / 0x10000) & 0xff
+    buf[offset++] = (msecs / 0x100) & 0xff
+    buf[offset++] = msecs & 0xff
+    buf[offset++] = 0x70 | ((seq >>> 28) & 0x0f)
+    buf[offset++] = (seq >>> 20) & 0xff
+    buf[offset++] = 0x80 | ((seq >>> 14) & 0x3f)
+    buf[offset++] = (seq >>> 6) & 0xff
+    buf[offset++] = ((seq << 2) & 0xff) | (rnds[10] & 0x03)
+    buf[offset++] = rnds[11]
+    buf[offset++] = rnds[12]
+    buf[offset++] = rnds[13]
+    buf[offset++] = rnds[14]
+    buf[offset] = rnds[15]
+    return buf
+}
+
+export function v7(options?: Version7Options, buf?: Uint8Array, offset?: number): any {
+    let bytes: Uint8Array
+    if (options) {
+        bytes = v7Bytes(options.random ?? options.rng?.() ?? rng(), options.msecs, options.seq, buf, offset)
+    } else {
+        const now: number = Date.now()
+        const rnds: Uint8Array = rng()
+        updateV7State(V7_STATE, now, rnds)
+        bytes = v7Bytes(rnds, V7_STATE.msecs, V7_STATE.seq, buf, offset)
+    }
+    return buf ?? unsafeStringify(bytes)
 }

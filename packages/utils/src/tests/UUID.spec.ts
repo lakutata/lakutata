@@ -92,11 +92,12 @@ describe('UUID', (): void => {
             if (random() < 0.5) options.nsecs = pick([0, 1, 9999])
             if (random() < 0.5) options.clockseq = pick([0, 0x3fff, 1234])
             if (random() < 0.5) options.node = bytes(6)
+            if (random() < 0.5) options.seq = pick([0, 1, 0x7fffffff, -1, 0xffffffff, 123456])
             //Always the random bytes: the clock sequence and the node not given come from them
             options.random = bytes(pick([16, 16, 20, 8]))
             const useBuffer: boolean = random() < 0.4
             const offset: number | undefined = pick([undefined, 0, 4, 10, -1])
-            for (const generate of ['v1', 'v4', 'v6'] as const) {
+            for (const generate of ['v1', 'v4', 'v6', 'v7'] as const) {
                 const size: number = useBuffer ? 26 : 0
                 const portedBuffer: Uint8Array | undefined = useBuffer ? new Uint8Array(size) : undefined
                 const upstreamBuffer: Uint8Array | undefined = useBuffer ? new Uint8Array(size) : undefined
@@ -121,9 +122,9 @@ describe('UUID', (): void => {
         }
     })
 
-    it('generates the UUIDs without options as uuid: their versions, and the times of v1 and v6 in order', (): void => {
-        const generated: Record<string, string[]> = {v1: [], v4: [], v6: []}
-        for (let run: number = 0; run < 200; run++) for (const generate of ['v1', 'v4', 'v6'] as const) generated[generate].push((UUID as any)[generate]())
+    it('generates the UUIDs without options as uuid: their versions, and the times of v1, v6 and v7 in order', (): void => {
+        const generated: Record<string, string[]> = {v1: [], v4: [], v6: [], v7: []}
+        for (let run: number = 0; run < 200; run++) for (const generate of ['v1', 'v4', 'v6', 'v7'] as const) generated[generate].push((UUID as any)[generate]())
         for (const [generate, uuids] of Object.entries(generated)) {
             for (const uuid of uuids) {
                 assert.ok(upstream.validate(uuid), uuid)
@@ -133,6 +134,10 @@ describe('UUID', (): void => {
         }
         //The v6 UUIDs sort by their time
         assert.deepStrictEqual([...generated.v6].sort(), generated.v6)
+        //The v7 UUIDs keep increasing, in the same millisecond too
+        const many: string[] = Array.from({length: 20000}, (): string => UUID.v7())
+        for (let index: number = 1; index < many.length; index++) assert.ok(many[index - 1] < many[index], `${many[index - 1]} ${many[index]}`)
+        assert.ok(many.some((uuid: string, index: number): boolean => index > 0 && uuid.slice(0, 13) === many[index - 1].slice(0, 13)), 'several UUIDs in a millisecond')
     })
 
     it('does not change the random bytes given to v4', (): void => {
@@ -144,10 +149,11 @@ describe('UUID', (): void => {
         assert.strictEqual(UUID.version(uuid), 4)
     })
 
-    it('checks the buffer before writing v3, v5 and v6 into it', (): void => {
+    it('checks the buffer before writing v3, v5, v6 and v7 into it', (): void => {
         for (const generate of [(buf: Uint8Array, offset: number): unknown => UUID.v3('a', UUID.NIL, buf, offset),
             (buf: Uint8Array, offset: number): unknown => UUID.v5('a', UUID.NIL, buf, offset),
-            (buf: Uint8Array, offset: number): unknown => UUID.v6(undefined, buf, offset)]) {
+            (buf: Uint8Array, offset: number): unknown => UUID.v6(undefined, buf, offset),
+            (buf: Uint8Array, offset: number): unknown => UUID.v7(undefined, buf, offset)]) {
             const buf: Uint8Array = new Uint8Array(20)
             assert.throws((): unknown => generate(buf, 10), RangeError)
             assert.throws((): unknown => generate(new Uint8Array(15), 0), RangeError)
