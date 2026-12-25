@@ -51,9 +51,6 @@
     "compile": "npm run rebuild",
     "test:unit": "npm run compile && node --test \"dist/esm/tests/*.spec.js\""
   },
-  "peerDependencies": {
-    "@lakutata/core": "~3.3.2"
-  },
   "engines": {
     "node": ">=18.10.0"
   },
@@ -64,5 +61,11 @@
     "LICENSE",
     "package.json",
     "THIRD_PARTY_NOTICES.md"
-  ]
+  ],
+  "dependencies": {
+    "@lakutata/crypto-compat": "3.3.2"
+  },
+  "peerDependencies": {
+    "@lakutata/core": "~3.3.2"
+  }
 }
