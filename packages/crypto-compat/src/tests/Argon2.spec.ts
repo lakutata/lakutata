@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {argon2, argon2Sync, type Argon2Algorithm, type Argon2Parameters} from '../exports/CryptoCompat.js'
-import {argon2Pool} from '../lib/argon2/Argon2.js'
+import {argon2Pool} from '../lib/argon2/Argon2Pool.js'
 import {WorkerPool} from '../lib/internal/WorkerPool.js'
 
 /**

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、AES-CCM，以及带填充和不带填充的 AES 密钥包装。`@lakutata/builder` 用 Bun 编译的可执行文件，其 `node:crypto` 本身就带有这些算法，应用和依赖包中用到这些算法的代码，在可执行文件里的运行结果与在 Node.js 上相同。应用不需要安装这个包：打包工具会把它放进可执行文件。
+用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、AES-CCM，以及带填充和不带填充的 AES 密钥包装。`@lakutata/builder` 用 Bun 编译的可执行文件，其 `node:crypto` 本身就带有这些算法，应用和依赖包中用到这些算法的代码，在可执行文件里的运行结果与在 Node.js 上相同。应用不需要安装这个包：打包工具会把它放进可执行文件，`@lakutata/security` 在运行时没有原生实现时使用它（`PasswordHash` 的 Argon2id 哈希）。
 
 ## 安装
 
@@ -25,7 +25,7 @@ import {argon2, argon2Sync} from '@lakutata/crypto-compat'
 const parameters = {message: 'correct horse battery staple', nonce: randomBytes(16), parallelism: 1, tagLength: 32, memory: 19456, passes: 2}
 //在整个派生过程中阻塞线程
 const key: Buffer = argon2Sync('argon2id', parameters)
-//每隔几毫秒让出事件循环
+//在 worker 线程中计算，与原生实现在 Node.js 线程池中计算一样
 argon2('argon2id', parameters, (error: Error | null, derived?: Buffer): void => {
     if (error) throw error
     console.log(derived!.equals(key))

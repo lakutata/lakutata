@@ -1,7 +1,7 @@
 {
   "name": "@lakutata/crypto-compat",
   "version": "3.3.2",
-  "description": "Pure JavaScript implementations of the node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-CCM, AES key wrap), with the interface of node:crypto; added to the executables of @lakutata/builder.",
+  "description": "Pure JavaScript implementations of the node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-CCM, AES key wrap), with the interface of node:crypto; used by @lakutata/security and added to the executables of @lakutata/builder.",
   "keywords": [
     "lakutata",
     "crypto",

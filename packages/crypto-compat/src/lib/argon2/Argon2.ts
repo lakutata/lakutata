@@ -1,7 +1,7 @@
 import {argon2d, argon2dAsync, argon2i, argon2iAsync, argon2id, argon2idAsync} from '../../vendor/noble-hashes/argon2.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError, outOfRange, validateInteger} from '../internal/NodeErrors.js'
-import {WorkerPool} from '../internal/WorkerPool.js'
-import {argon2WorkerCode} from './Argon2WorkerCode.js'
+import {argon2Pool} from './Argon2Pool.js'
+import {type WorkerPool} from '../internal/WorkerPool.js'
 import {type Argon2Answer} from './Argon2Worker.js'
 
 /**
@@ -130,19 +130,6 @@ export function argon2Sync(algorithm: Argon2Algorithm, parameters: Argon2Paramet
     const {variant, password, salt, options} = checked(algorithm, parameters)
     const key: Uint8Array = VARIANTS[variant].sync(password, salt, options)
     return Buffer.from(key.buffer, key.byteOffset, key.byteLength)
-}
-
-/**
- * The worker threads of the derivations, started when first used
- */
-let pool: WorkerPool | undefined
-
-/**
- * The worker threads of the derivations (undefined when their code is not built: in the sources run without the build)
- */
-export function argon2Pool(): WorkerPool | undefined {
-    if (!argon2WorkerCode) return undefined
-    return pool ??= new WorkerPool(argon2WorkerCode)
 }
 
 /**

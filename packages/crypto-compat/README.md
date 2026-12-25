@@ -6,7 +6,8 @@ The `node:crypto` algorithms that some runtimes lack, in JavaScript, with the in
 `node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES-CCM and AES key wrap, with and without
 padding. The executables that `@lakutata/builder` compiles with Bun get these ciphers in `node:crypto` itself, so the
 code of the application and of its dependencies that uses them runs there as it does on Node.js. Applications do not
-need to install the package: the builder includes it in the executables.
+need to install the package: the builder includes it in the executables, and `@lakutata/security` uses it where the
+runtime has no native implementation (the Argon2id hashes of `PasswordHash`).
 
 ## Installation
 
@@ -30,7 +31,7 @@ import {argon2, argon2Sync} from '@lakutata/crypto-compat'
 const parameters = {message: 'correct horse battery staple', nonce: randomBytes(16), parallelism: 1, tagLength: 32, memory: 19456, passes: 2}
 //Blocks the thread for the whole derivation
 const key: Buffer = argon2Sync('argon2id', parameters)
-//Gives way to the event loop every few milliseconds
+//Derives in a worker thread, as the native one derives in the thread pool of Node.js
 argon2('argon2id', parameters, (error: Error | null, derived?: Buffer): void => {
     if (error) throw error
     console.log(derived!.equals(key))

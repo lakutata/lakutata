@@ -54,7 +54,9 @@ export const APIS = [
     {api: 'events.getMaxListeners', pattern: /\bevents\.getMaxListeners\(|\{[^}]*\bgetMaxListeners\b[^}]*\}\s*from\s*['"](node:)?events['"]/, added: ['v19.9.0', 'v18.17.0'], source: 'node'},
     //node:process, node:module, import.meta
     {api: 'process.loadEnvFile', pattern: /\bloadEnvFile\b/, added: ['v21.7.0', 'v20.12.0'], source: 'node'},
-    {api: 'process.getBuiltinModule', pattern: /\bgetBuiltinModule\b/, added: ['v22.3.0', 'v20.16.0'], source: 'node'},
+    {api: 'process.getBuiltinModule', pattern: /\bgetBuiltinModule\b/, added: ['v22.3.0', 'v20.16.0'], source: 'node', allow: [
+        {file: 'packages/builder/src/lib/Bundle.ts', reason: 'the start of the code compiled by Bun into executables, which runs on Bun (it has process.getBuiltinModule)'}
+    ]},
     {api: 'process.finalization', pattern: /\bprocess\.finalization\b/, added: ['v22.5.0'], source: 'node'},
     {api: 'process.features.typescript', pattern: /\bfeatures\.typescript\b/, added: ['v23.0.0', 'v22.10.0'], source: 'node'},
     {api: 'process.availableMemory', pattern: /\bprocess\.availableMemory\b/, added: ['v22.0.0', 'v20.13.0'], source: 'node'},
