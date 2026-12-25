@@ -93,6 +93,58 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString().trim(), 'read Hello')
     })
 
+    it('gives the executables the ciphers Bun lacks (ChaCha20-Poly1305, AES-CCM, AES key wrap), in their threads, as Node.js has them', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-ciphers-'))
+        try {
+            const file = (name: string, content: string): void => {
+                mkdirSync(path.dirname(path.join(application, name)), {recursive: true})
+                writeFileSync(path.join(application, name), content)
+            }
+            file('package.json', JSON.stringify({name: 'ciphers', version: '1.0.0', main: 'build/index.js'}))
+            file('build/index.js', `const crypto = require('node:crypto')
+const {Worker} = require('node:worker_threads')
+const key = Buffer.alloc(32, 7)
+const out = {}
+const aead = crypto.createCipheriv('chacha20-poly1305', key, Buffer.alloc(12, 3))
+aead.setAAD(Buffer.from('header'))
+out.chacha = Buffer.concat([aead.update('a message of the main thread'), aead.final()]).toString('hex') + ':' + aead.getAuthTag().toString('hex')
+const ccm = crypto.createCipheriv('aes-256-ccm', key, Buffer.alloc(13, 2), {authTagLength: 8})
+ccm.setAAD(Buffer.from('header'), {plaintextLength: 5})
+out.ccm = Buffer.concat([ccm.update('hello'), ccm.final()]).toString('hex') + ':' + ccm.getAuthTag().toString('hex')
+out.wrap = crypto.createCipheriv('id-aes128-wrap', key.subarray(0, 16), Buffer.from('a6a6a6a6a6a6a6a6', 'hex')).update(Buffer.alloc(16, 9)).toString('hex')
+out.listed = crypto.getCiphers().includes('chacha20-poly1305') && crypto.getCiphers().includes('aes-128-ccm')
+const worker = new Worker(require('node:path').join(__dirname, 'worker.js'), {workerData: out.chacha})
+worker.once('message', (plain) => {
+    out.worker = plain
+    //A worker started from a string of code, and its own worker
+    const evaluated = new Worker("const {Worker, parentPort} = require('node:worker_threads'); const inner = new Worker(\\"require('node:worker_threads').parentPort.postMessage(require('node:crypto').getCiphers().includes('chacha20-poly1305'))\\", {eval: true}); inner.once('message', (has) => parentPort.postMessage([require('node:crypto').getCiphers().includes('aes-128-ccm'), has]))", {eval: true})
+    evaluated.once('message', (has) => {
+        out.evaluated = has
+        console.log(JSON.stringify(out))
+    })
+})
+`)
+            file('build/worker.js', `const {parentPort, workerData} = require('node:worker_threads')
+const [ciphertext, tag] = workerData.split(':')
+const decipher = require('node:crypto').createDecipheriv('chacha20-poly1305', Buffer.alloc(32, 7), Buffer.alloc(12, 3))
+decipher.setAAD(Buffer.from('header'))
+decipher.setAuthTag(Buffer.from(tag, 'hex'))
+parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'hex')), decipher.final()]).toString())
+`)
+            const expected: Record<string, unknown> = JSON.parse(execFileSync(process.execPath, [path.join(application, 'build', 'index.js')]).toString())
+            assert.strictEqual(expected.worker, 'a message of the main thread')
+            assert.deepStrictEqual(expected.evaluated, [true, true])
+            const result = await buildExecutable({project: application})
+            assert.deepStrictEqual(JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString()), expected)
+            //Left out on purpose: an error with the reason
+            file('build/index.js', `try { require('node:crypto').createCipheriv('des-ede3-cfb', Buffer.alloc(24), Buffer.alloc(8)) } catch (error) { console.log(error.code + ' ' + error.message) }`)
+            const left = await buildExecutable({project: application})
+            assert.match(execFileSync(left.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString(), /^ERR_CRYPTO_UNKNOWN_CIPHER The cipher des-ede3-cfb is not available in the executables compiled by Bun: Triple DES/)
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
     it('makes the installers of macOS: the package of its installer, the archive of the directory', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_BUN}, async (): Promise<void> => {
         write('package.json', JSON.stringify({
             name: '@acme/reader', version: '1.2.3', description: 'Reads', main: 'build/index.js', bin: {read: 'build/index.js'},

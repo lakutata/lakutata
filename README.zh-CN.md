@@ -99,6 +99,7 @@ Application.run(() => ({
 | [`@lakutata/ldap-engine`](packages/ldap-engine) | 不依赖应用的 LDAP：协议、客户端，以及由后端存放条目的服务器 | 否 |
 | [`@lakutata/cli`](packages/cli) | `lakutata` 命令：项目、工作区、迁移、打包 | 否 |
 | [`@lakutata/builder`](packages/builder) | 单文件包、可执行文件和安装包，由 `lakutata package` 使用 | 否 |
+| [`@lakutata/crypto-compat`](packages/crypto-compat) | 用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法（Argon2、ChaCha20-Poly1305、AES-CCM、AES 密钥包装），接口与 `node:crypto` 相同；由 `@lakutata/builder` 加入可执行文件 | 否 |
 
 `lakutata create` 使用的模板是各个 `@lakutata/template-*` 包，由 `@lakutata/templates` 列出。
 

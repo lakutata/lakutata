@@ -1,5 +1,6 @@
 import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from 'node:fs'
 import {chmod, cp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
 import path from 'node:path'
 import type {Message} from 'esbuild'
 import {CodeDirectories, type CodeDirectory} from './Code.js'
@@ -144,6 +145,33 @@ const IMPORT_META_URL: string = '__lakutataImportMetaUrl'
 const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.getBuiltinModule(\'node:path\').dirname(__filename),require=typeof require===\'function\'?require:process.getBuiltinModule(\'node:module\').createRequire(__filename);'
 
 /**
+ * The patch of node:crypto at the start of the code compiled by Bun, after its prelude (whose require it uses), in each
+ * thread: the ciphers Bun lacks (ChaCha20-Poly1305, AES-CCM, AES key wrap…) implemented in JavaScript by
+ * @lakutata/crypto-compat, loaded when one of them is first used, the others staying native
+ * @param build The build function of esbuild
+ */
+async function cryptoPatch(build: typeof import('esbuild').build): Promise<string> {
+    const entry: string = createRequire(import.meta.url).resolve('@lakutata/crypto-compat/executable')
+    //Minified, its names kept (the classes are named as those of node:crypto)
+    const result = await build({entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'iife', target: 'esnext', minify: true, keepNames: true, logLevel: 'silent'})
+    return result.outputFiles[0].text
+}
+
+/**
+ * The code run at the start of each thread of an executable, after the prelude: a function run at once, whose source is
+ * given to the workers started from a string of code (new Worker(code, {eval: true}), which run no compiled script), so
+ * that they run it too, and their own workers of the same kind
+ * @param body The code run in each thread
+ */
+function threadStart(body: string): string {
+    return 'var __lakutataThreadStart=function(require){' + body + ';var threads=require(\'node:worker_threads\'),mark=Symbol.for(\'lakutata.threadStart\');if(threads.Worker[mark])return;' +
+        'var Native=threads.Worker,Wrapped=new Proxy(Native,{construct:function(target,args,newTarget){if(args[1]&&args[1].eval&&typeof args[0]===\'string\')' +
+        'args=[\'var __lakutataThreadStart=\'+__lakutataThreadStart.toString()+\';__lakutataThreadStart(require);\'+args[0]].concat(args.slice(1));' +
+        'return Reflect.construct(target,args,newTarget===Wrapped?target:newTarget)},get:function(target,key,receiver){return key===mark?true:Reflect.get(target,key,receiver)}});' +
+        'threads.Worker=Wrapped};__lakutataThreadStart(require);'
+}
+
+/**
  * The files of the resources of an application, declared by the "lakutata.resources" of its package.json: their paths in
  * the resources ("/" separated) and their sources
  * @param project
@@ -258,6 +286,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
     const codeDirectories: CodeDirectories | undefined = compile && resources.code.length ? new CodeDirectories(resources.code, resources.files, entry) : undefined
     //esbuild is loaded by the commands which need it
     const {build} = await import('esbuild')
+    //Compiled by Bun: the start of each script patches node:crypto
+    const prelude: string = compile ? BUN_PRELUDE + threadStart(await cryptoPatch(build)) : ''
     const transforms: ((source: string, file: string) => string | undefined)[] = [(source: string, file: string): string | undefined => globs.transform(source, file), (source: string, file: string): string | undefined => files.transform(source, file)]
     //The application, and each script of its workers (the bundler does not follow new Worker()): their native packages
     //gathered into one tree, the workers they start found too. The directories declared as code are compiled with the
@@ -348,7 +378,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
         const tree: NativeFile[] = compile ? [] : [{path: `${FILES_DIRECTORY}/package.json`, source: manifestFile, mode: 0o644, content: Buffer.from('{"type": "commonjs"}\n')}]
         for (const [at, script] of [...scripts].sort(([a], [b]): number => a.localeCompare(b))) {
             const directory: string = path.dirname(path.join(nativeDirectory, ...at.split('/')))
-            const banner: string = compile ? BUN_PRELUDE + packagedBanner(path.basename(resourcesDirectory)) +
+            const banner: string = compile ? prelude + packagedBanner(path.basename(resourcesDirectory)) +
                 nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: false, root: path.basename(nativeDirectory), compiled: [...scripts.keys()].sort(), packages: native?.packages}) :
                 packagedBanner(path.relative(directory, resourcesDirectory).split(path.sep).join('/')) +
                 nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: embedded, root: path.relative(directory, nativeDirectory).split(path.sep).join('/')})
@@ -400,7 +430,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
     }
     code = prepend(code, packagedBanner(path.basename(resourcesDirectory)))
     //Before the require of the native tree, which loads the modules of node by it
-    if (compile) code = prepend(code, BUN_PRELUDE)
+    if (compile) code = prepend(code, prelude)
     await mkdir(path.dirname(outfile), {recursive: true})
     await writeFile(outfile, code)
     await chmod(outfile, 0o755)

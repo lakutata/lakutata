@@ -47,6 +47,7 @@
     "test:installer:windows": "npm run compile && node --test dist/esm/tests/InstallerWindows.spec.js"
   },
   "dependencies": {
+    "@lakutata/crypto-compat": "3.3.2",
     "acorn": "^8.19.0",
     "esbuild": "^0.28.2",
     "resedit": "^1.7.2",

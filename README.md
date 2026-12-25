@@ -107,6 +107,7 @@ Application.run(() => ({
 | [`@lakutata/ldap-engine`](packages/ldap-engine) | LDAP without an application: the protocol, a client, and a server whose backends store the entries | no |
 | [`@lakutata/cli`](packages/cli) | The `lakutata` command: projects, workspaces, migrations, packaging | no |
 | [`@lakutata/builder`](packages/builder) | Bundles, executables and installers, used by `lakutata package` | no |
+| [`@lakutata/crypto-compat`](packages/crypto-compat) | The `node:crypto` algorithms some runtimes lack (Argon2, ChaCha20-Poly1305, AES-CCM, AES key wrap) in JavaScript, with the interface of `node:crypto`; added to the executables by `@lakutata/builder` | no |
 
 The `lakutata create` templates are the `@lakutata/template-*` packages, listed by `@lakutata/templates`.
 
