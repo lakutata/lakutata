@@ -1,6 +1,6 @@
 /**
- * The builder of the applications of lakutata: their bundles (one CommonJS file run by node) and their executables (the
- * single executable applications of Node.js, or Bun), with their native addons and their resources
+ * The builder of the applications of lakutata: their bundles (one CommonJS file run by node) and their executables
+ * (compiled into machine code by Bun), with their native addons and their resources
  */
 export {bundleProject, programName, resourceFiles, type BundleOptions, type BundleResult, type ResourceDeclaration} from './lib/Bundle.js'
 export {buildExecutable, type ExecutableOptions, type ExecutableResult} from './lib/Executable.js'

@@ -1,4 +1,3 @@
-import {readFile} from 'node:fs/promises'
 import path from 'node:path'
 import {Controller} from 'lakutata/com/entrypoint'
 import {CLIAction} from 'lakutata/decorator/ctrl'
@@ -43,21 +42,20 @@ export class PackController extends Controller {
         return undefined
     }
 
-    @CLIAction('package exe', ExecutableDTO, {description: 'Make the executable of the compiled application for this platform, which runs without Node.js installed'})
+    @CLIAction('package exe', ExecutableDTO, {description: 'Compile the application into machine code with Bun for this platform: an executable which runs without Node.js installed, its native addons and its resources next to it'})
     public async executable(input: ExecutableDTO): Promise<undefined> {
         const {buildExecutable} = await loadBuilder(process.cwd())
-        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir, minify: input.minify, compile: input.compile, layout: input.layout, nodeProgram: input.nodeProgram})
-        //A builder older than the tool makes the executable of Node.js
-        if (input.compile && !result.compiled) throw new Error('The builder of the project (@lakutata/builder) does not compile the executables with Bun: install the one of this version of the tool')
-        step(result.compiled ? `Compiled into machine code by ${result.runtime}` : `${result.runtime} embedded`)
-        if (result.native.length) step(result.directory ? `Native addons next to the executable: ${result.native.join(', ')}` : `Native addons embedded, extracted at the first run: ${result.native.join(', ')}`)
-        if (result.resources.length) step(result.directory ? `Resources next to the executable: ${result.resources.join(', ')}` : `Resources embedded, extracted at the first run: ${result.resources.join(', ')}`)
-        //A builder older than the tool gives none
-        if (result.code?.length) step(`Scripts of the resources compiled into the executable: ${result.code.join(', ')}`)
-        if (result.workers.length) step(result.compiled ? `Scripts run on their own compiled into the executable: ${result.workers.join(', ')}` : result.directory ? `Scripts run on their own next to the executable: ${result.workers.join(', ')}` : `Scripts run on their own embedded, extracted at the first run: ${result.workers.join(', ')}`)
-        if (result.files.length) step(result.directory ? `Files read by their paths next to the executable: ${result.files.join(', ')}` : `Files read by their paths embedded, extracted at the first run: ${result.files.join(', ')}`)
+        const result: ExecutableResult = await buildExecutable({project: process.cwd(), entry: input.entry, outdir: input.outdir})
+        //A builder older than the tool makes the executables of Node.js
+        if (!result.runtime.startsWith('Bun ')) throw new Error('The builder of the project (@lakutata/builder) makes the executables of Node.js: install the one of this version of the tool, which compiles them with Bun')
+        step(`Compiled into machine code by ${result.runtime}`)
+        if (result.native.length) step(`Native addons next to the executable: ${result.native.join(', ')}`)
+        if (result.resources.length) step(`Resources next to the executable: ${result.resources.join(', ')}`)
+        if (result.code.length) step(`Scripts of the resources compiled into the executable: ${result.code.join(', ')}`)
+        if (result.workers.length) step(`Scripts run on their own compiled into the executable: ${result.workers.join(', ')}`)
+        if (result.files.length) step(`Files read by their paths next to the executable: ${result.files.join(', ')}`)
         for (const warning of result.warnings) warn(warning)
-        if (result.directory) done(`${path.relative(process.cwd(), result.directory)}: the executable and what it loads, distributed together`)
+        done(`${path.relative(process.cwd(), result.directory)}: the executable and what it loads, distributed together`)
         done(`${path.relative(process.cwd(), result.file)} (${result.platform}, ${megabytes(result.size)})`)
         return undefined
     }
@@ -65,17 +63,16 @@ export class PackController extends Controller {
     @CLIAction('package installer', InstallerDTO, {description: 'Make the installers of the compiled application for this platform: its executable, its native addons and its resources installed, its program in the PATH, its service registered'})
     public async installer(input: InstallerDTO): Promise<undefined> {
         const {buildInstaller} = await loadBuilder(process.cwd())
-        const result: InstallerResult = await buildInstaller({project: process.cwd(), targets: input.target, outdir: input.outdir, entry: input.entry, minify: input.minify, nodeProgram: input.nodeProgram, arch: input.arch, progress: (line: string): void => step(`Downloading ${line}`)})
+        const result: InstallerResult = await buildInstaller({project: process.cwd(), targets: input.target, outdir: input.outdir, entry: input.entry, minify: input.minify, arch: input.arch, progress: (line: string): void => step(`Downloading ${line}`)})
         if (result.nwjs) {
             step(`NW.js ${result.nwjs.runtime.version} (${result.nwjs.runtime.platform}): ${path.basename(result.nwjs.directory)}`)
             if (result.nwjs.stage.addons.rebuilt.length) step(`Native addons built for NW.js: ${result.nwjs.stage.addons.rebuilt.join(', ')}`)
             if (result.nwjs.stage.addons.renamed.length) step(`Native addons loading the Node.js of NW.js (node.dll): ${result.nwjs.stage.addons.renamed.join(', ')}`)
         }
         if (result.executable) {
-            //A builder older than the tool makes the executable of Node.js
-            const manifest: Record<string, any> = JSON.parse(await readFile(path.join(process.cwd(), 'package.json'), 'utf8'))
-            if (manifest.lakutata?.installer?.compile === true && !result.executable.compiled) throw new Error('The builder of the project (@lakutata/builder) does not compile the executables with Bun (lakutata.installer.compile): install the one of this version of the tool')
-            step(result.executable.compiled ? `Compiled into machine code by ${result.executable.runtime}` : `${result.executable.runtime} embedded`)
+            //A builder older than the tool makes the executables of Node.js; an Electron application embeds its runtime
+            if (result.executable.runtime.startsWith('Node.js ')) throw new Error('The builder of the project (@lakutata/builder) makes the executables of Node.js: install the one of this version of the tool, which compiles them with Bun')
+            step(result.executable.runtime.startsWith('Bun ') ? `Compiled into machine code by ${result.executable.runtime}` : `${result.executable.runtime} embedded`)
             if (result.executable.native.length) step(`Native addons: ${result.executable.native.join(', ')}`)
             if (result.executable.resources.length) step(`Resources: ${result.executable.resources.join(', ')}`)
         }

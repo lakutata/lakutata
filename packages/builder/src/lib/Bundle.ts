@@ -36,7 +36,7 @@ export type BundleOptions = {
      */
     native?: 'directory' | 'embedded'
     /**
-     * Whether the bundle is compiled by Bun into an executable (--compile): its scripts run on their own (the workers,
+     * Whether the bundle is compiled by Bun into an executable: its scripts run on their own (the workers,
      * the child processes) are compiled with it, the packages holding addons are bundled too, the tree holds no script
      */
     compile?: boolean
@@ -136,9 +136,8 @@ export function programName(manifest: Record<string, any>): string {
 const IMPORT_META_URL: string = '__lakutataImportMetaUrl'
 
 /**
- * The first code of a bundle compiled into an executable by Bun, and of its scripts: its file is the executable (as in
- * the executables of Node.js; the files of the modules Bun compiles are the ones they are compiled from), its require
- * loads the modules of the runtime
+ * The first code of a bundle compiled into an executable by Bun, and of its scripts: its file is the executable (the
+ * files of the modules Bun compiles are the ones they are compiled from), its require loads the modules of the runtime
  */
 //node-compat: process.getBuiltinModule (Bun only)
 const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.getBuiltinModule(\'node:path\').dirname(__filename),require=typeof require===\'function\'?require:process.getBuiltinModule(\'node:module\').createRequire(__filename);'
@@ -298,7 +297,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
                 return glob ? ` (the file is matched by the glob ${JSON.stringify(glob)} of the application, whose scripts are bundled with it)` : ''
             }
             const messages: string[] = (error.errors ?? []).map(({text, location}): string => location ? `${location.file}:${location.line}: ${text}${matched(location.file)}` : text)
-            //The bundles are CommonJS, which the executables of Node.js run
+            //The bundles are CommonJS modules
             const hint: string = messages.some((message: string): boolean => message.includes('Top-level await')) ? '\nThe bundles are CommonJS modules, without top-level await: await in an async function' : ''
             throw new Error(`The bundle failed:\n  ${messages.length ? messages.join('\n  ') : error.message}${hint}`)
         })

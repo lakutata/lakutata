@@ -1,21 +1,19 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
-import {execFileSync, execSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {buildExecutable, bundleProject} from '../index.js'
+import {builderBun} from '../lib/Executable.js'
 
 /**
- * Whether Bun is installed
+ * Whether the Bun of the builder is installed and runs (its package for this platform, an optional dependency)
  */
+const BUN: boolean = await builderBun().then((): boolean => true, (): boolean => false)
+
 function hasBun(): boolean {
-    try {
-        execSync('bun --version', {stdio: 'ignore'})
-        return true
-    } catch {
-        return false
-    }
+    return BUN
 }
 
 /**
@@ -104,7 +102,7 @@ console.log((process.versions.bun ? 'bun ' : 'node ') + loaded)
         const result = await bundleProject({project: project})
         assert.strictEqual(execFileSync(process.execPath, [result.outfile], {cwd: tmpdir(), timeout: 60000}).toString().trim(), 'node thrown')
         if (!hasBun()) return
-        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled')})
         assert.strictEqual(execFileSync(compiled.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), 'bun function')
     })
 
@@ -141,7 +139,7 @@ console.log([names('build/plugins/*.js'), names('build/esm/*.mjs'), names(fromMo
             renameSync(path.join(project, 'build.off'), path.join(project, 'build'))
         }
         if (!hasBun()) return
-        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled')})
         renameSync(path.join(project, 'build'), path.join(project, 'build.off'))
         try {
             assert.strictEqual(execFileSync(compiled.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), expected)
@@ -321,12 +319,12 @@ require('framework').run().then((results) => console.log(JSON.stringify({early: 
         assert.strictEqual(bundled.code, undefined)
         assert.strictEqual(execFileSync(process.execPath, [bundled.outfile], {cwd: tmpdir(), timeout: 60000}).toString().trim(), expected)
         if (!hasBun()) return
-        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled'), compile: true})
+        const compiled = await buildExecutable({project: project, outdir: path.join(project, 'compiled')})
         assert.deepStrictEqual(compiled.code, ['srv'])
         assert.deepStrictEqual(compiled.native, [])
         //Moved elsewhere, the scripts of the copy replaced (its data kept): they are not loaded from the disk
         const moved: string = path.join(work, 'declared-moved')
-        renameSync(compiled.directory!, moved)
+        renameSync(compiled.directory, moved)
         const copy: string = path.join(moved, 'resources', 'srv')
         //Walked without the recursive option of readdirSync (Node.js 18.17, 20.1)
         const filesOf = (directory: string, at: string = ''): string[] => readdirSync(path.join(directory, at), {withFileTypes: true})

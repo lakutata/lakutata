@@ -9,13 +9,13 @@ const PACKAGED: symbol = Symbol.for('lakutata.packaged')
  */
 type Packaged = {
     /**
-     * The directory of the resources of the application, its files extracted first in a single executable
+     * The directory of the resources of the application
      */
     resources(): string
 }
 
 /**
- * Tell whether the application runs packed: bundled by `lakutata package bundle`, or inside a single executable built by
+ * Tell whether the application runs packed: bundled by `lakutata package bundle`, or compiled into an executable by
  * `lakutata package exe`.
  * @returns `true` when packed, `false` when it runs from its sources or its build (in development).
  * @example
@@ -32,7 +32,7 @@ export function isPackaged(): boolean {
 
 /**
  * Get the directory of the resources of a packed application: the files declared by the `lakutata.resources` field of
- * its package.json, at their `to` paths (extracted first when it runs in a single executable).
+ * its package.json, at their `to` paths.
  * @returns The absolute path of the directory, or `undefined` when the application does not run packed: it then locates
  * its resources itself (in development, the directory they are built in).
  * @example

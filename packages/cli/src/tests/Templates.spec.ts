@@ -1,14 +1,14 @@
 import {after, describe, it} from 'node:test'
 import assert from 'node:assert'
-import {execFile, type ExecFileException, execFileSync, execSync, spawn} from 'node:child_process'
+import {execFile, type ExecFileException, execFileSync, spawn} from 'node:child_process'
 import {constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {BUILTIN_TEMPLATES, type TemplateInfo} from '../lib/TemplateCatalog.js'
-import {NO_NODE_EXECUTABLE, NODE_PROGRAM} from './support/NodeProgram.js'
 import {linkCommand, runCommand} from './support/Workspace.js'
+import {BUN} from './support/BuilderBun.js'
 
 /**
  * The root of the repository
@@ -190,17 +190,6 @@ async function nwjsPage(executable: string, directory: string): Promise<string> 
  */
 const WEBSOCKET: typeof WebSocket = globalThis.WebSocket ?? (await import('ws')).WebSocket as unknown as typeof WebSocket
 
-/**
- * Whether Bun is installed, which compiles the executables of --compile
- */
-const BUN: boolean = ((): boolean => {
-    try {
-        execSync('bun --version', {stdio: 'ignore'})
-        return true
-    } catch {
-        return false
-    }
-})()
 
 /**
  * The files under a directory, outside its node_modules and without the .DS_Store of the Finder of macOS (ignored by git
@@ -220,31 +209,27 @@ function filesUnder(directory: string): string[] {
 type PageAsset = { path: string, file: string }
 
 /**
- * Make the executable of the app package of a web application in a directory, and run it from elsewhere: the page it
+ * Compile the app package of a web application into an executable with Bun, and run it from elsewhere: the page it
  * serves (its ui, a resource of the executable), the files it loads served as they were built
  * @param project
  * @param assets the files a page loads
- * @param options of lakutata package exe
- * @param resources whether the application has resources (otherwise, compiled by Bun, no JavaScript is next to it)
+ * @param resources whether the application has resources (otherwise no JavaScript is next to it)
  * @param served what is done with the directory of the executable made before it runs (the directory it is moved to),
  * what is checked while it serves
  */
-async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], options: string[] = ['--layout', 'directory'], resources: boolean = true,
+async function serveFromExecutable(project: string, assets: (page: string) => PageAsset[] = (): PageAsset[] => [], resources: boolean = true,
                                    served: { prepare?: (directory: string) => string | void, check?: (port: number) => Promise<void> } = {}): Promise<string> {
-    const outdir: string = `dist-${options.join('').replace(/\W+/g, '-')}`
-    //Compiled by Bun: no node program, in a directory
-    const compile: boolean = options.includes('--compile')
-    const made = await runIn(process.execPath, [CLI, 'package', 'exe', ...options, ...compile ? [] : NODE_PROGRAM, '--outdir', outdir], path.join(project, 'packages', 'app'))
+    const outdir: string = 'dist-exe'
+    const made = await runIn(process.execPath, [CLI, 'package', 'exe', '--outdir', outdir], path.join(project, 'packages', 'app'))
     assert.strictEqual(made.code, 0, made.output)
-    const directory: boolean = compile || options.includes('directory')
-    if (resources) assert.match(made.output, directory ? /Resources next to the executable: ui/ : /Resources embedded, extracted at the first run: ui/)
+    if (resources) assert.match(made.output, /Resources next to the executable: ui/)
     else assert.doesNotMatch(made.output, /Resources/)
-    //Compiled by Bun: the code of the application in the executable, no script next to it
-    if (compile && !resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, 'app')).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
-    const file: string = path.join(project, 'packages', 'app', outdir, ...directory ? ['app'] : [], process.platform === 'win32' ? 'app.exe' : 'app')
+    //The code of the application in the executable, no script next to it
+    if (!resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, 'app')).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
+    const file: string = path.join(project, 'packages', 'app', outdir, 'app', process.platform === 'win32' ? 'app.exe' : 'app')
     const executable: string = path.join(served.prepare?.(path.dirname(file)) || path.dirname(file), path.basename(file))
     const port: number = 20000 + Math.floor(Math.random() * 5000)
-    const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production', LAKUTATA_NATIVE_DIR: path.join(project, `${outdir}-cache`)}, stdio: 'ignore'})
+    const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production'}, stdio: 'ignore'})
     try {
         let page: string | undefined
         for (let attempt = 0; attempt < 200 && page === undefined; attempt++) {
@@ -474,9 +459,9 @@ describe('The templates of the repository', (): void => {
         assert.strictEqual(bundled.code, 0, bundled.output)
         const bundle = await runIn(process.execPath, [path.join(project, 'dist', 'greeter.cjs'), 'greet', '--name', 'bundle'], work)
         assert.strictEqual(bundle.output.trim(), 'Hello, bundle!')
-        const made = await runIn('npm', ['run', 'package:exe', ...NODE_PROGRAM.length ? ['--', ...NODE_PROGRAM] : []], project)
+        const made = await runIn('npm', ['run', 'package:exe'], project)
         assert.strictEqual(made.code, 0, made.output)
-        const executable: string = path.join(project, 'dist', process.platform === 'win32' ? 'greeter.exe' : 'greeter')
+        const executable: string = path.join(project, 'dist', 'greeter', process.platform === 'win32' ? 'greeter.exe' : 'greeter')
         assert.strictEqual((await runIn(executable, ['greet', '--name', 'executable', '--loud'], work)).output.trim(), 'HELLO, EXECUTABLE!')
         assert.strictEqual((await runIn(executable, ['--version'], work)).output.trim(), '0.0.1')
     })
@@ -532,7 +517,7 @@ describe('The templates of the repository', (): void => {
         assert.ok(compiled.some((file: string): boolean => /^\d+-seed-orders\.js$/.test(file)))
     })
 
-    it('creates a React web application whose workspace builds the ui then the app, which serves it', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('creates a React web application whose workspace builds the ui then the app, which serves it', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = await create('web-react', 'Portal')
         assert.doesNotMatch(readFileSync(path.join(project, 'packages', 'ui', 'src', 'App.tsx'), 'utf8'), /\{\$APP_/)
         install(project, ['express', 'compression', '@types/express', '@types/compression', '@types/node', 'vite', '@vitejs/plugin-react', 'react', 'react-dom', '@types/react', '@types/react-dom'])
@@ -554,7 +539,7 @@ describe('The templates of the repository', (): void => {
         assert.strictEqual(page, readFileSync(path.join(project, 'packages', 'ui', 'dist', 'index.html'), 'utf8'))
     })
 
-    it('creates a Next.js web application whose workspace builds the ui then the app, which renders its pages', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('creates a Next.js web application whose workspace builds the ui then the app, which renders its pages', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = await create('web-next', 'Console')
         assert.doesNotMatch(readFileSync(path.join(project, 'packages', 'ui', 'app', 'page.tsx'), 'utf8'), /\{\$APP_/)
         install(project, ['express', 'compression', '@types/express', '@types/compression', '@types/node', '@types/react', '@types/react-dom'], path.join(ROOT, 'node_modules', 'typescript'))
@@ -605,43 +590,39 @@ export function GET(): Response {
         const tested = await runIn(process.execPath, [CLI, 'run', 'test'], project)
         assert.strictEqual(tested.code, 0, tested.output)
         assert.match(tested.output, /pass 4/)
-        //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the standalone
-        //build of its resources, and serves their files
+        //Compiled into an executable by Bun, it renders its pages by the standalone build of its resources, and serves
+        //their files
         const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_next\/static\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_next/static/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.next', 'static', ...matched[1].split('/'))}))
-        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
-            const compile: boolean = options.includes('--compile')
-            const page: string = await serveFromExecutable(project, scripts, options, true, {
-                //Compiled by Bun, the scripts of the server are in the executable: the ones next to it replaced, but the
-                //manifests of Next.js (data it reads and evaluates) and the files of the pages
-                prepare: (made: string): string | void => {
-                    if (!compile) return
-                    //Out of the project: nothing is found from its node_modules
-                    const directory: string = path.join(work, 'Console-compiled')
-                    renameSync(made, directory)
-                    const standalone: string = path.join(directory, 'resources', 'ui')
-                    const replaced: string[] = filesUnder(path.join(standalone, 'node_modules')).concat(filesUnder(path.join(standalone, 'packages'))).filter((file: string): boolean => {
-                        const relative: string = path.relative(standalone, file).split(path.sep).join('/')
-                        return /\.(c|m)?js$/.test(file) && !relative.includes('/.next/static/') && !relative.endsWith('_client-reference-manifest.js') && !/\/\.next\/server\/[^/]+-manifest\.js$/.test(relative)
-                    })
-                    assert.ok(replaced.some((file: string): boolean => file.includes(`${path.sep}next${path.sep}dist${path.sep}`)), replaced.join('\n'))
-                    for (const file of replaced) writeFileSync(file, `throw new Error('loaded from the disk: ${path.basename(file)}')\n`)
-                    return directory
-                },
-                check: async (port: number): Promise<void> => {
-                    const dynamic: string = await (await fetch(`http://127.0.0.1:${port}/dynamic`, {headers: {'accept': 'text/html', 'user-agent': 'template-test'}})).text()
-                    assert.match(dynamic, /<p id="agent">template-test<\/p>/, dynamic)
-                    assert.match(dynamic, /<button id="counter">count <!-- -->3<\/button>/, dynamic)
-                    assert.deepStrictEqual(await (await fetch(`http://127.0.0.1:${port}/clock`)).json(), {runtime: compile ? 'bun' : 'node'})
-                    const image: Response = await fetch(`http://127.0.0.1:${port}/_next/image?url=%2Fdot.png&w=64&q=75`, {headers: {accept: 'image/webp'}})
-                    assert.strictEqual(image.status, 200, await image.clone().text())
-                    assert.strictEqual(image.headers.get('content-type'), 'image/webp')
-                }
-            })
-            assert.match(page, /<title>Console<\/title>/, options.join(' '))
-            assert.ok(scripts(page).length, page)
-        }
+        const page: string = await serveFromExecutable(project, scripts, true, {
+            //The scripts of the server are in the executable: the ones next to it replaced, but the manifests of
+            //Next.js (data it reads and evaluates) and the files of the pages
+            prepare: (made: string): string | void => {
+                //Out of the project: nothing is found from its node_modules
+                const directory: string = path.join(work, 'Console-compiled')
+                renameSync(made, directory)
+                const standalone: string = path.join(directory, 'resources', 'ui')
+                const replaced: string[] = filesUnder(path.join(standalone, 'node_modules')).concat(filesUnder(path.join(standalone, 'packages'))).filter((file: string): boolean => {
+                    const relative: string = path.relative(standalone, file).split(path.sep).join('/')
+                    return /\.(c|m)?js$/.test(file) && !relative.includes('/.next/static/') && !relative.endsWith('_client-reference-manifest.js') && !/\/\.next\/server\/[^/]+-manifest\.js$/.test(relative)
+                })
+                assert.ok(replaced.some((file: string): boolean => file.includes(`${path.sep}next${path.sep}dist${path.sep}`)), replaced.join('\n'))
+                for (const file of replaced) writeFileSync(file, `throw new Error('loaded from the disk: ${path.basename(file)}')\n`)
+                return directory
+            },
+            check: async (port: number): Promise<void> => {
+                const dynamic: string = await (await fetch(`http://127.0.0.1:${port}/dynamic`, {headers: {'accept': 'text/html', 'user-agent': 'template-test'}})).text()
+                assert.match(dynamic, /<p id="agent">template-test<\/p>/, dynamic)
+                assert.match(dynamic, /<button id="counter">count <!-- -->3<\/button>/, dynamic)
+                assert.deepStrictEqual(await (await fetch(`http://127.0.0.1:${port}/clock`)).json(), {runtime: 'bun'})
+                const image: Response = await fetch(`http://127.0.0.1:${port}/_next/image?url=%2Fdot.png&w=64&q=75`, {headers: {accept: 'image/webp'}})
+                assert.strictEqual(image.status, 200, await image.clone().text())
+                assert.strictEqual(image.headers.get('content-type'), 'image/webp')
+            }
+        })
+        assert.match(page, /<title>Console<\/title>/)
+        assert.ok(scripts(page).length, page)
     })
-    it('creates a Vue web application whose workspace builds the ui then the app, which serves it', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('creates a Vue web application whose workspace builds the ui then the app, which serves it', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = await create('web-vue', 'Studio')
         assert.doesNotMatch(readFileSync(path.join(project, 'packages', 'ui', 'src', 'App.vue'), 'utf8'), /\{\$APP_/)
         install(project, ['express', 'compression', '@types/express', '@types/compression', '@types/node', 'vite', '@vitejs/plugin-vue', 'vue'])
@@ -662,7 +643,7 @@ export function GET(): Response {
         assert.strictEqual(page, readFileSync(path.join(project, 'packages', 'ui', 'dist', 'index.html'), 'utf8'))
     })
 
-    it('creates a Nuxt web application whose workspace builds the ui then the app, which renders its pages', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('creates a Nuxt web application whose workspace builds the ui then the app, which renders its pages', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = await create('web-nuxt', 'Board')
         assert.doesNotMatch(readFileSync(path.join(project, 'packages', 'ui', 'app', 'app.vue'), 'utf8'), /\{\$APP_/)
         install(project, ['express', 'compression', '@types/express', '@types/compression', '@types/node', 'nuxt', 'vue'])
@@ -674,15 +655,13 @@ export function GET(): Response {
         const tested = await runIn(process.execPath, [CLI, 'run', 'test'], project)
         assert.strictEqual(tested.code, 0, tested.output)
         assert.match(tested.output, /pass 4/)
-        //Packed into an executable (in a directory, in one file, compiled by Bun), it renders its pages by the build of
-        //Nitro bundled with it, and serves their files inlined in it
+        //Compiled into an executable by Bun, it renders its pages by the build of Nitro bundled with it, and serves
+        //their files inlined in it
         const scripts = (html: string): PageAsset[] => [...html.matchAll(/src="\/_nuxt\/([^"]+\.js)"/g)].map((matched: RegExpMatchArray): PageAsset => ({path: `/_nuxt/${matched[1]}`, file: path.join(project, 'packages', 'ui', '.output', 'public', '_nuxt', ...matched[1].split('/'))}))
-        for (const options of [['--layout', 'directory'], [], ...BUN ? [['--compile']] : []]) {
-            const page: string = await serveFromExecutable(project, scripts, options, false)
-            assert.match(page, /<h1>Board<\/h1>/, options.join(' '))
-            assert.match(page, /data-ssr="true"/)
-            assert.ok(scripts(page).length, page)
-        }
+        const page: string = await serveFromExecutable(project, scripts, false)
+        assert.match(page, /<h1>Board<\/h1>/)
+        assert.match(page, /data-ssr="true"/)
+        assert.ok(scripts(page).length, page)
         //The ui is type checked as nuxt typecheck does, with the TypeScript of the template
         const vueTsc: string = `require(${JSON.stringify(path.join(ROOT, 'node_modules', 'vue-tsc'))}).run(${JSON.stringify(path.join(ROOT, 'node_modules', 'typescript', 'lib', 'tsc.js'))})`
         const checked = await runIn(process.execPath, ['-e', vueTsc, 'vue-tsc', '-b', '--noEmit'], path.join(project, 'packages', 'ui'))

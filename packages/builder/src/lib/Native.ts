@@ -55,7 +55,7 @@ export type NativeTree = {
      */
     hash: string
     /**
-     * The directories of the packages whose scripts are compiled by Bun (--compile), by their keys: their native files
+     * The directories of the packages whose scripts are compiled by Bun, by their keys: their native files
      */
     packages?: Record<string, string>
 }
@@ -65,7 +65,7 @@ export type NativeTree = {
  */
 export type NativeCollectorOptions = {
     /**
-     * Whether the application is compiled by Bun (--compile): the packages holding addons are bundled too, their scripts
+     * Whether the application is compiled by Bun: the packages holding addons are bundled too, their scripts
      * compiled, and their native files are in the tree without their scripts, laid out as node lays them out
      */
     compile?: boolean
@@ -262,7 +262,7 @@ export class NativeCollector {
     protected readonly required: Map<string, Map<string, string>> = new Map()
 
     /**
-     * The packages whose native files are in the tree with them (--compile), by their keys
+     * The packages whose native files are in the tree with them (compiled by Bun), by their keys
      */
     protected readonly keyed: Map<string, string> = new Map()
 
@@ -290,7 +290,7 @@ export class NativeCollector {
     }
 
     /**
-     * The key of a directory of a package whose native files are in the tree with it (--compile): a package holding
+     * The key of a directory of a package whose native files are in the tree with it (compiled by Bun): a package holding
      * addons or libraries which does not share the framework; undefined for the others
      * @param directory
      * @returns @package/<key of the package>/<path of the directory in it>

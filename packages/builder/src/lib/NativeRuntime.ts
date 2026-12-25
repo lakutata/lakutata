@@ -36,12 +36,12 @@ export type NativeRuntimeConfig = {
      */
     executable?: boolean
     /**
-     * The scripts of the tree compiled into the executable by Bun (--compile), by their paths in the tree: their paths
+     * The scripts of the tree compiled into the executable by Bun, by their paths in the tree: their paths
      * are the ones of the files of the executable, the paths to the other files the ones of the tree
      */
     compiled?: string[]
     /**
-     * The directories of the packages in the tree whose scripts are compiled into the executable (--compile), by their
+     * The directories of the packages in the tree whose scripts are compiled into the executable, by their
      * keys (@package/<key>): their native files, laid out as node lays them out
      */
     packages?: Record<string, string>
@@ -58,23 +58,16 @@ export const PACKAGED: string = 'lakutata.packaged'
 export const EMBEDDED_RESOURCES: string = '.lakutata/resources'
 
 /**
- * The asset of the executables holding the files of the native tree (gzipped), and the one of its index
- */
-export const NATIVE_DATA_ASSET: string = 'lakutata-native'
-export const NATIVE_INDEX_ASSET: string = 'lakutata-native.json'
-
-/**
  * The global symbol giving the files of a packed native tree by their paths: {data, index} (the mobile applications,
  * whose tree is packed next to the bundle)
  */
 export const BUN_NATIVE_ASSETS: string = 'lakutata.native'
 
 /**
- * The require of a bundle having native addons, which loads the native packages from the native tree: next to the bundle,
- * or, in an executable, extracted from its assets once into the cache directory of the program (a directory named after
- * the hash of the tree: the versions of the program do not share it). The assets are the ones of a single executable
- * application of Node.js, or the files of a tree packed next to the bundle (the mobile applications). The other modules
- * are loaded by the require of node.
+ * The require of a bundle having native addons, which loads the native packages from the native tree: next to the bundle
+ * (or the executable), or, packed next to the bundle (the mobile applications), extracted once into the cache directory
+ * of the program (a directory named after the hash of the tree: the versions of the program do not share it). The other
+ * modules are loaded by the require of node.
  * Its source is written at the top of the bundle: it uses nothing but its arguments and the modules of node
  * @param nodeRequire
  * @param config
@@ -84,17 +77,12 @@ export function lakutataNativeRequire(nodeRequire: NodeJS.Require, config: Nativ
     const fs: typeof import('node:fs') = nodeRequire('node:fs')
     const os: typeof import('node:os') = nodeRequire('node:os')
     const {createRequire, isBuiltin} = nodeRequire('node:module') as typeof import('node:module')
-    //node-compat: node:sea (a type here; loaded below only where it exists)
-    let sea: typeof import('node:sea') | undefined
-    try {
-        //node-compat: node:sea
-        sea = nodeRequire('node:sea')
-    } catch {
-        sea = undefined
-    }
-    //The files of a packed tree given by their paths (BUN_NATIVE_ASSETS), else the assets of the single executable application
+    //The files of a packed tree given by their paths (BUN_NATIVE_ASSETS: the mobile applications)
     const packed: { data: string, index: string } | undefined = (globalThis as Record<symbol, any>)[Symbol.for('lakutata.native')]
-    const asset = (name: 'data' | 'index'): Buffer => packed ? fs.readFileSync(packed[name]) : Buffer.from(sea!.getAsset(name === 'data' ? 'lakutata-native' : 'lakutata-native.json'))
+    const asset = (name: 'data' | 'index'): Buffer => {
+        if (!packed) throw new Error('The native tree of the application is packed, and the files holding it are not given (globalThis[Symbol.for(\'lakutata.native\')])')
+        return fs.readFileSync(packed[name])
+    }
     const modules: Set<string> = new Set(config.modules)
     const compiled: Set<string> = new Set(config.compiled ?? [])
     const packages: Record<string, string> = config.packages ?? {}
@@ -198,10 +186,10 @@ export function lakutataNativeRequire(nodeRequire: NodeJS.Require, config: Nativ
             throw error
         }
     }
-    //The modules not bundled (the optional dependencies not installed): the require of a single executable application
-    //of Node.js loads the modules of node only, and the one of an executable compiled by Bun looks them up from the files
-    //of the executable; looked up from the executable, they throw the error of node (MODULE_NOT_FOUND)
-    const disk: NodeJS.Require | undefined = sea?.isSea() || config.compiled ? createRequire(process.execPath) : undefined
+    //The modules not bundled (the optional dependencies not installed): the require of an executable compiled by Bun looks
+    //them up from the files of the executable; looked up from the executable, they throw the error of node
+    //(MODULE_NOT_FOUND)
+    const disk: NodeJS.Require | undefined = config.compiled ? createRequire(process.execPath) : undefined
     const outside = (id: string): NodeJS.Require => disk && !isBuiltin(id) ? disk : nodeRequire
 
     //The files loaded by their paths (the scripts of the tree): the require of an executable of Node.js loads the modules of

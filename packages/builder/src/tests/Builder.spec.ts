@@ -7,12 +7,17 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {deflateSync} from 'node:zlib'
 import {buildExecutable, buildInstaller, bundleProject, programName} from '../index.js'
+import {BUN_VERSION, builderBun} from '../lib/Executable.js'
 import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, resize, type Image} from '../lib/Icons.js'
 import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
 import {writeAddon} from './support/Fixture.js'
-import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
 
 const require: NodeJS.Require = createRequire(import.meta.url)
+
+/**
+ * Why the tests making executables are skipped: the Bun of the builder is not installed (or does not run here)
+ */
+const NO_BUN: string | false = await builderBun().then((): false => false, (error: Error): string => error.message)
 
 /**
  * Whether electron-builder (and Electron) are installed and electron-builder runs on this Node.js: the installers of the
@@ -77,28 +82,20 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.strictEqual(execFileSync(process.execPath, [older.outfile], {cwd: tmpdir()}).toString().trim(), 'static')
     })
 
-    it('tells the node program of an executable without the assets of the single executable applications (before Node.js 20.12)', {skip: process.platform === 'win32' && 'a script as the node program'}, async (): Promise<void> => {
-        //A node program answering as Node.js 18.10 does to the probe of the builder
-        write('old-node', '#!/bin/sh\nprintf "v18.10.0 false"\n')
-        execFileSync('chmod', ['+x', path.join(project, 'old-node')])
-        await assert.rejects(buildExecutable({project: project, nodeProgram: path.join(project, 'old-node')}), /\(Node\.js 20\.12, 21\.7 or later\): .*old-node is Node\.js v18\.10\.0\. Give a newer node program/)
-        await assert.rejects(buildExecutable({project: project, nodeProgram: path.join(project, 'missing-node')}), /missing-node cannot be run as the node program of the executable/)
-    })
-
-    it('makes the executable in a directory, which runs without Node.js', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const result = await buildExecutable({project: project, layout: 'directory', ...NODE_EXECUTABLE})
-        assert.match(result.runtime, /^Node\.js v\d+/)
+    it('compiles the executable into machine code with Bun, in a directory, which runs without Node.js', {skip: NO_BUN}, async (): Promise<void> => {
+        const result = await buildExecutable({project: project})
+        assert.strictEqual(result.runtime, `Bun ${BUN_VERSION}`)
         assert.strictEqual(result.directory, path.join(project, 'dist', 'reader'))
-        assert.deepStrictEqual(readdirSync(result.directory!).sort(), [path.basename(result.file), 'resources'].sort())
+        assert.deepStrictEqual(readdirSync(result.directory).sort(), [path.basename(result.file), 'resources'].sort())
         assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString().trim(), 'read Hello')
     })
 
-    it('makes the installers of macOS: the package of its installer, the archive of the directory', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('makes the installers of macOS: the package of its installer, the archive of the directory', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_BUN}, async (): Promise<void> => {
         write('package.json', JSON.stringify({
             name: '@acme/reader', version: '1.2.3', description: 'Reads', main: 'build/index.js', bin: {read: 'build/index.js'},
             lakutata: {resources: [{from: 'data', to: 'texts'}], installer: {name: 'reader', appId: 'com.acme.reader', service: {env: {PORT: '18080'}, args: ['--serve']}}}
         }))
-        const result = await buildInstaller({project: project, ...NODE_EXECUTABLE})
+        const result = await buildInstaller({project: project})
         const arch: string = process.arch
         assert.deepStrictEqual(result.files.map(({target, file}): string => `${target} ${path.basename(file)}`), [`pkg reader-1.2.3-${arch}.pkg`, `tar.gz reader-1.2.3-darwin-${arch}.tar.gz`])
         //Its payload: the application in /usr/local/lib, its program in the PATH, its service
@@ -128,12 +125,12 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.strictEqual(execFileSync(path.join(payload, 'usr', 'local', 'lib', 'reader', 'read'), [], {cwd: tmpdir(), env: {PATH: ''}}).toString().trim(), 'read Hello')
     })
 
-    it('disables at its installation a service of macOS which does not start with the system, restarted by its upgrades when it runs', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('disables at its installation a service of macOS which does not start with the system, restarted by its upgrades when it runs', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_BUN}, async (): Promise<void> => {
         write('package.json', JSON.stringify({
             name: 'reader', version: '1.2.3', main: 'build/index.js',
             lakutata: {installer: {mac: {targets: ['pkg']}, service: {autoStart: false}}}
         }))
-        const result = await buildInstaller({project: project, ...NODE_EXECUTABLE})
+        const result = await buildInstaller({project: project})
         const expanded: string = path.join(project, 'expanded-manual')
         rmSync(expanded, {recursive: true, force: true})
         execFileSync('pkgutil', ['--expand-full', result.files[0].file, expanded])
@@ -146,20 +143,29 @@ console.log(require('./words.js') + ' ' + require('node:fs').readFileSync(requir
         assert.doesNotMatch(postinstall, /launchctl enable/)
     })
 
-    it('tells to compile the executables of Bun when the runtime bun of the builders before is given', async (): Promise<void> => {
-        await assert.rejects(buildExecutable({project: project, runtime: 'bun'} as Parameters<typeof buildExecutable>[0]), /The executables of Bun are compiled by Bun into machine code: give compile \(--compile, "compile": true of lakutata\.installer\) instead of the runtime bun/)
+    it('compiles with the Bun of its own dependencies, at the version it declares for every platform', async (): Promise<void> => {
+        const manifest: Record<string, any> = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
+        const packages: [string, string][] = Object.entries(manifest.optionalDependencies as Record<string, string>).filter(([name]): boolean => name.startsWith('@oven/bun-'))
+        assert.strictEqual(packages.length, 8)
+        for (const [name, version] of packages) assert.strictEqual(version, BUN_VERSION, name)
+        assert.strictEqual((await builderBun()).version, BUN_VERSION)
     })
 
-    it('checks the runtime of the installers: node, electron or nwjs, compiled by Bun with node only', async (): Promise<void> => {
+    it('refuses the options of the earlier builders, telling what to do', async (): Promise<void> => {
+        for (const [name, value] of [['runtime', 'bun'], ['compile', true], ['layout', 'directory'], ['nodeProgram', 'node'], ['minify', true]] as const) {
+            await assert.rejects(buildExecutable({project: project, [name]: value} as Parameters<typeof buildExecutable>[0]), new RegExp(`The option ${name} of buildExecutable is no more: `))
+        }
+        await assert.rejects(buildInstaller({project: project, nodeProgram: 'node'} as Parameters<typeof buildInstaller>[0]), /The option nodeProgram of buildInstaller is no more/)
+    })
+
+    it('checks the runtime of the installers: node, electron or nwjs; refuses the compile of the earlier builders', async (): Promise<void> => {
         const installer = (config: Record<string, unknown>): void => write('package.json', JSON.stringify({name: 'reader', version: '1.0.0', main: 'build/index.js', lakutata: {installer: config}}))
         installer({runtime: 'bun'})
-        await assert.rejects(buildInstaller({project: project}), /The runtime of the installers \(lakutata\.installer\.runtime\) must be one of node, electron, nwjs: "bun" is not\. An executable compiled by Bun is made by "compile": true/)
-        for (const runtime of ['electron', 'nwjs']) {
-            installer({runtime: runtime, compile: true})
-            await assert.rejects(buildInstaller({project: project}), /The executables compiled by Bun \(lakutata\.installer\.compile\) are the ones of the runtime node/)
+        await assert.rejects(buildInstaller({project: project}), /The runtime of the installers \(lakutata\.installer\.runtime\) must be one of node, electron, nwjs: "bun" is not\. The executable of the runtime node is the application compiled into machine code by Bun/)
+        for (const config of [{compile: true}, {runtime: 'node', compile: false}, {runtime: 'electron', compile: true}]) {
+            installer(config)
+            await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile is no more: the executable of the runtime node is always compiled into machine code by Bun/)
         }
-        installer({compile: 'yes'})
-        await assert.rejects(buildInstaller({project: project}), /lakutata\.installer\.compile\) must be true or false/)
     })
 
     it('makes the installers of an Electron application for another architecture, its native addons built for it', {skip: !ELECTRON_BUILDER && 'electron-builder is not installed, or does not run on this Node.js'}, async (): Promise<void> => {
@@ -285,14 +291,14 @@ app.whenReady().then(() => {
         }
     })
 
-    it('runs the scripts of the application from the package of macOS: given what it does, the directory of the application', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('runs the scripts of the application from the package of macOS: given what it does, the directory of the application', {skip: (process.platform !== 'darwin' && 'made on macOS') || NO_BUN}, async (): Promise<void> => {
         //Run by their interpreters, their lines as they are written
         for (const hook of ['preinstall', 'postinstall', 'preremove', 'postremove']) write(`scripts/${hook}.sh`, `#!/bin/bash\necho "${hook} $1 $LAKUTATA_INSTALL_DIR \${BASH_VERSION:+bash}" >> "$HOOKS_LOG" # it's 'quoted'\n`)
         write('package.json', JSON.stringify({
             name: 'reader', version: '1.0.0', main: 'build/index.js',
             lakutata: {installer: {mac: {scripts: {preinstall: 'scripts/preinstall.sh', postinstall: 'scripts/preinstall.sh', preremove: 'scripts/preremove.sh', postremove: 'scripts/postremove.sh'}, pkg: {scripts: {postinstall: 'scripts/postinstall.sh'}}}}}
         }))
-        const result = await buildInstaller({project: project, ...NODE_EXECUTABLE})
+        const result = await buildInstaller({project: project})
         assert.ok(result.warnings.includes('Some scripts of the application are not run by their installers: tar.gz (preinstall, postinstall, preremove, postremove)'), result.warnings.join('\n'))
         const expanded: string = path.join(project, 'expanded-scripts')
         rmSync(expanded, {recursive: true, force: true})

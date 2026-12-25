@@ -61,7 +61,7 @@ export type AddonPackages = {
  */
 export type FileCollectorOptions = {
     /**
-     * Whether the scripts are compiled into an executable by Bun (--compile): the paths to the files are given by their
+     * Whether the scripts are compiled into an executable by Bun: the paths to the files are given by their
      * keys and their paths from them, the executable gives the scripts it holds and the tree the other files
      */
     compiled?: boolean

@@ -10,9 +10,9 @@
 // Run: node scripts/node-compat/test.mjs --node <node program> [--package core]... [--skip-file <file>]... [--log <directory>]
 // --log writes the output of each package to <directory>/<package>.log. --redirect <package>=<directory> loads a package
 // from <directory>/node_modules, installed by the node program, instead of the one of the repository (built for its
-// Node.js, as better-sqlite3, or written for a newer one, as @inquirer/prompts 8). The tests making the executables of
-// Node.js take the node program of LAKUTATA_NODE_PROGRAM (Node.js 20.12 or later) on an older one, else are skipped.
-// The node program is also read from NODE_COMPAT (nvm: NODE_COMPAT=$(nvm which 18.10.0))
+// Node.js, as better-sqlite3, or written for a newer one, as @inquirer/prompts 8). The tests making the executables
+// compile them with the Bun of the builder, whatever the node program. The node program is also read from NODE_COMPAT
+// (nvm: NODE_COMPAT=$(nvm which 18.10.0))
 
 import {spawnSync, spawn} from 'node:child_process'
 import {existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
@@ -153,7 +153,7 @@ function unitTests(directory) {
  */
 function spawnNode(directory, options) {
     return new Promise(resolve => {
-        //The PATH of the scripts of npm: the programs of the packages (bun) found by the tests
+        //The PATH of the scripts of npm: the programs of the packages found by the tests
         const bins = [path.join(directory, 'node_modules', '.bin'), path.join(ROOT, 'node_modules', '.bin')]
         const env = {...process.env, PATH: [...bins, process.env.PATH].join(path.delimiter), ...REDIRECT_ENV}
         //A group of its own (POSIX): the processes of the test files are stopped with the runner

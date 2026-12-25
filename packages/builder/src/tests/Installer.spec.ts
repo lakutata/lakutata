@@ -100,7 +100,6 @@ describe('The installers of Linux', {skip: !DOCKER && 'LAKUTATA_DOCKER=1 runs th
 
     let work: string
     let out: string
-    let refused: string
 
     before((): void => {
         //Its real path: Docker Desktop shares the directories of macOS by them (/var is a link to /private/var)
@@ -122,10 +121,8 @@ for version in 1.0.0 1.0.1; do
 done
 `
         must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, '-v', `${out}:/out`, 'node:24-bookworm', 'sh', '-s', '--', 'deb', 'rpm', 'archlinux', 'tar.gz'], build)
-        //On Alpine (musl), the executables of Node.js do not load native addons: the ones compiled by Bun do
-        const alpine: string = build.replace('npm install', `node -e "const p = require('/w/package.json'); p.lakutata.installer.compile = true; p.devDependencies = {bun: '1.5.0'}; require('fs').writeFileSync('/w/package.json', JSON.stringify(p))"
-npm install`)
-        must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, '-v', `${out}:/out`, 'node:24-alpine', 'sh', '-s', '--', 'apk'], `apk add --no-cache python3 make g++ >/dev/null\n${alpine}`)
+        //On Alpine (musl): the Bun of musl, installed with the builder (its optional dependency)
+        must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, '-v', `${out}:/out`, 'node:24-alpine', 'sh', '-s', '--', 'apk'], `apk add --no-cache python3 make g++ >/dev/null\n${build}`)
         //The packages of the Electron application (electron-builder), its packages of fpm made by the fpm of the system
         const desk: string = path.join(work, 'desk')
         const require = createRequire(import.meta.url)
@@ -142,10 +139,6 @@ for version in 1.0.0 1.0.1; do
     node -e "import('@lakutata/builder').then(b => b.buildInstaller({project: '/w', outdir: '/out/desk/' + require('/w/package.json').version}))" >/dev/null
 done
 `)
-        refused = must('docker', ['run', ...PLATFORM_ARGS, '--rm', '-i', '-v', `${fixture}:/fixture:ro`, 'node:24-alpine', 'sh', '-s'], `apk add --no-cache python3 make g++ >/dev/null
-cp -R /fixture /w && cd /w && npm install --no-audit --no-fund >/dev/null 2>&1
-node -e "import('@lakutata/builder').then(b => b.buildInstaller({project: '/w', targets: ['apk']})).then(() => console.log('made'), error => console.log(error.message))"
-`)
     })
 
     after((): void => {
@@ -153,10 +146,6 @@ node -e "import('@lakutata/builder').then(b => b.buildInstaller({project: '/w', 
         //Kept to look at them (LAKUTATA_KEEP=1)
         if (process.env.LAKUTATA_KEEP !== '1') rmSync(work, {recursive: true, force: true})
         else console.log(`The packages: ${out}`)
-    })
-
-    it('tells to compile the executables with Bun on musl, where the ones of Node.js do not load native addons', (): void => {
-        assert.match(refused, /The executables of Node\.js do not load native addons on musl \(Alpine\): compile the executable with Bun \(--compile, or "compile": true of lakutata\.installer\)/)
     })
 
     it('makes the packages of each system, named as they name them', (): void => {

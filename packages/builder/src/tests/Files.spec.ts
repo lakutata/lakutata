@@ -6,7 +6,7 @@ import {createRequire} from 'node:module'
 import os, {tmpdir} from 'node:os'
 import path from 'node:path'
 import {buildExecutable, bundleProject} from '../index.js'
-import {NODE_EXECUTABLE, NO_NODE_EXECUTABLE} from './support/NodeProgram.js'
+import {builderBun} from '../lib/Executable.js'
 
 /**
  * Write the files of a project
@@ -76,15 +76,12 @@ function moveAway(directory: string, target: string): string {
 }
 
 /**
- * Whether Bun is installed
+ * Whether the Bun of the builder is installed and runs (its package for this platform, an optional dependency)
  */
+const BUN: boolean = await builderBun().then((): boolean => true, (): boolean => false)
+
 function hasBun(): boolean {
-    try {
-        execFileSync('bun', ['--version'], {stdio: 'ignore'})
-        return true
-    } catch {
-        return false
-    }
+    return BUN
 }
 
 /**
@@ -287,35 +284,18 @@ main()
         }
     })
 
-    it('runs the scripts of an executable started for them (fork()) instead of the application, in the executables of Node.js', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('compiles the scripts an application runs on their own into its executable with Bun (the workers of its pools, its child processes, the modules it requires by their paths), run from anywhere', {skip: !hasBun() && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = path.join(work, 'anywhere')
-        const result = await buildExecutable({project: project, outdir: path.join(project, 'executable'), ...NODE_EXECUTABLE})
-        assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: path.join(work, 'anywhere-node')}, timeout: 60000}).toString().trim(), [
-            'piscina 4', 'workerpool 6', 'tinypool 6', 'property 50', 'assigned legacy', 'fork child', 'require plugin'
-        ].join('\n'))
-    })
-
-    it('runs the scripts of an executable started for them (fork()) instead of the application, in the directory layout of the installers', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const project: string = path.join(work, 'anywhere')
-        const result = await buildExecutable({project: project, outdir: path.join(project, 'executable-directory-node'), layout: 'directory', ...NODE_EXECUTABLE})
-        assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), [
-            'piscina 4', 'workerpool 6', 'tinypool 6', 'property 50', 'assigned legacy', 'fork child', 'require plugin'
-        ].join('\n'))
-    })
-
-    it('compiles the scripts an application runs on their own into its executable with Bun (the workers of its pools, its child processes, the modules it requires by their paths), run from anywhere', {skip: !hasBun() && 'Bun is not installed'}, async (): Promise<void> => {
-        const project: string = path.join(work, 'anywhere')
-        const result = await buildExecutable({project: project, outdir: path.join(project, 'executable-compiled'), compile: true})
-        assert.ok(result.compiled)
+        const result = await buildExecutable({project: project, outdir: path.join(project, 'executable-compiled')})
         assert.ok(result.workers.includes('build/child.js') && result.workers.includes('build/lib/plugin.js'), result.workers.join(', '))
-        const moved: string = moveAway(result.directory!, path.join(work, 'anywhere-compiled'))
+        const moved: string = moveAway(result.directory, path.join(work, 'anywhere-compiled'))
         assert.deepStrictEqual(scriptsOf(moved), [])
         assert.strictEqual(execFileSync(path.join(moved, path.basename(result.file)), [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), [
             'piscina 4', 'workerpool skipped', 'tinypool 6', 'property 50', 'assigned legacy', 'fork child', 'require plugin'
         ].join('\n'))
     })
 
-    it('copies the files and the directories of data the application reads by their paths, warns of the ones it cannot ship', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
+    it('copies the files and the directories of data the application reads by their paths, warns of the ones it cannot ship', async (): Promise<void> => {
         const project: string = path.join(work, 'resources')
         //The module reading them is deeper than the bundle (build/config, dist): their paths from it are not the same
         writeProject(project, {
@@ -351,9 +331,12 @@ console.log([fs.readdirSync(schemas).sort().join(','), deep, defaults.mode, mess
         assert.match(result.warnings[1], /directory of scripts or of packages/)
         const expected: string = ['core.schema,extra.schema,nested', 'deep', 'default', 'Hello', '你好', 'logs'].join('\n')
         assert.strictEqual(runWithout(project, result.outfile, ['build', 'schema', 'locales', 'plugins']), expected)
-        const executable = await buildExecutable({project: project, outdir: path.join(project, 'executable'), ...NODE_EXECUTABLE})
+        if (!hasBun()) return
+        //Compiled by Bun: the files next to the executable
+        const executable = await buildExecutable({project: project, outdir: path.join(project, 'executable')})
         assert.deepStrictEqual(executable.files, result.files)
-        assert.strictEqual(execFileSync(executable.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: path.join(work, 'resources-node')}, timeout: 60000}).toString().trim(), expected)
+        const moved: string = moveAway(executable.directory, path.join(work, 'files-compiled'))
+        assert.strictEqual(execFileSync(path.join(moved, path.basename(executable.file)), [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), expected)
     })
 
     it('warns of the scripts bundled with the application and run on their own too', async (): Promise<void> => {
@@ -403,27 +386,9 @@ require('pool').run(file)
         assert.match(result.warnings[2], /is not found/)
     })
 
-    it('embeds the scripts of the workers in the executables of Node.js, extracted at their first run', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const result = await buildExecutable({project: common, outdir: path.join(common, 'executable'), ...NODE_EXECUTABLE})
-        assert.deepStrictEqual(result.workers.length, 7)
-        const cache: string = path.join(work, 'cache-node')
-        assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: cache}}).toString().trim(), EXPECTED)
-        //Its tree left incomplete (the cleaning of the temporary files of macOS removes the files and keeps the
-        //directories): extracted again
-        const empty = (directory: string): void => {
-            for (const entry of readdirSync(directory, {withFileTypes: true})) {
-                if (entry.isDirectory()) empty(path.join(directory, entry.name))
-                else rmSync(path.join(directory, entry.name))
-            }
-        }
-        empty(path.join(cache, 'native'))
-        assert.strictEqual(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: '', LAKUTATA_NATIVE_DIR: cache}}).toString().trim(), EXPECTED)
-        assert.deepStrictEqual(readdirSync(path.join(cache, 'native')).filter((name: string): boolean => name.includes('.')), [])
-    })
-
-    it('compiles the scripts of the workers into the executable with Bun: nested, by URLs, by patterns, of its packages', {skip: !hasBun() && 'Bun is not installed'}, async (): Promise<void> => {
-        const result = await buildExecutable({project: common, outdir: path.join(common, 'executable-compiled'), compile: true})
-        const moved: string = moveAway(result.directory!, path.join(work, 'common-compiled'))
+    it('compiles the scripts of the workers into the executable with Bun: nested, by URLs, by patterns, of its packages', {skip: !hasBun() && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        const result = await buildExecutable({project: common, outdir: path.join(common, 'executable-compiled')})
+        const moved: string = moveAway(result.directory, path.join(work, 'common-compiled'))
         assert.deepStrictEqual(scriptsOf(moved), [])
         assert.strictEqual(execFileSync(path.join(moved, path.basename(result.file)), [], {cwd: tmpdir(), env: {PATH: ''}, timeout: 60000}).toString().trim(), EXPECTED)
     })

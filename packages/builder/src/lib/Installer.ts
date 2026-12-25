@@ -72,15 +72,11 @@ export type InstallerConfig = {
     license?: string
     vendor?: string
     /**
-     * The runtime of the executable: node (by default); electron for the Electron applications, whose installers are
-     * made by electron-builder; nwjs for the applications of NW.js (lakutata.nwjs: its version), installed as desktop
-     * applications (shortcuts, /Applications, desktop entries)
+     * The runtime of the executable: node (by default), the application compiled into machine code by Bun; electron for
+     * the Electron applications, whose installers are made by electron-builder; nwjs for the applications of NW.js
+     * (lakutata.nwjs: its version), installed as desktop applications (shortcuts, /Applications, desktop entries)
      */
     runtime?: 'node' | 'electron' | 'nwjs'
-    /**
-     * Whether the executable is compiled by Bun, its scripts into machine code (runtime node only)
-     */
-    compile?: boolean
     /**
      * The configuration of electron-builder of an Electron application, merged over the one made from lakutata.installer
      */
@@ -155,6 +151,10 @@ export type InstallerOptions = {
      */
     project: string
     entry?: string
+    /**
+     * Whether the bundle of an Electron or NW.js application is minified, by default (the executable of the runtime
+     * node is compiled into machine code, not minified)
+     */
     minify?: boolean
     /**
      * The packages made, the ones of the configuration by default
@@ -164,10 +164,6 @@ export type InstallerOptions = {
      * The directory of the packages, dist/installer by default
      */
     outdir?: string
-    /**
-     * The node program embedded in the executable (nodeProgram of buildExecutable), the one running the build by default
-     */
-    nodeProgram?: string
     /**
      * The architecture of an application of Electron or of NW.js (process.arch: x64, ia32, arm64), the one of the machine
      * by default: arm64 for the Macs of Apple silicon made on a Mac of Intel, ia32 for the 32-bit systems of Windows
@@ -280,10 +276,10 @@ const INSTALLER_RUNTIMES = ['node', 'electron', 'nwjs'] as const
 function installerConfig(manifest: Record<string, any>): InstallerConfig {
     const config: unknown = manifest.lakutata?.installer ?? {}
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('The installers of the application (lakutata.installer of its package.json) must be an object')
-    const {runtime, compile} = config as InstallerConfig
-    if (runtime !== undefined && !(INSTALLER_RUNTIMES as readonly unknown[]).includes(runtime)) throw new Error(`The runtime of the installers (lakutata.installer.runtime) must be one of ${INSTALLER_RUNTIMES.join(', ')}: ${JSON.stringify(runtime)} is not. An executable compiled by Bun is made by "compile": true`)
-    if (compile !== undefined && typeof compile !== 'boolean') throw new Error('Whether the executable is compiled by Bun (lakutata.installer.compile) must be true or false')
-    if (compile && runtime !== undefined && runtime !== 'node') throw new Error(`The executables compiled by Bun (lakutata.installer.compile) are the ones of the runtime node: the applications of ${runtime === 'electron' ? 'Electron' : 'NW.js'} run in their own runtime`)
+    const {runtime} = config as InstallerConfig
+    if (runtime !== undefined && !(INSTALLER_RUNTIMES as readonly unknown[]).includes(runtime)) throw new Error(`The runtime of the installers (lakutata.installer.runtime) must be one of ${INSTALLER_RUNTIMES.join(', ')}: ${JSON.stringify(runtime)} is not. The executable of the runtime node is the application compiled into machine code by Bun`)
+    //The configuration of the earlier builders
+    if ((config as Record<string, unknown>).compile !== undefined) throw new Error('lakutata.installer.compile is no more: the executable of the runtime node is always compiled into machine code by Bun. Leave it out')
     return config as InstallerConfig
 }
 
@@ -295,6 +291,8 @@ function installerConfig(manifest: Record<string, any>): InstallerConfig {
  * @param options
  */
 export async function buildInstaller(options: InstallerOptions): Promise<InstallerResult> {
+    //The option of the earlier builders
+    if ((options as Record<string, unknown>).nodeProgram !== undefined) throw new Error('The option nodeProgram of buildInstaller is no more: the executables are compiled by Bun and embed no Node.js. Leave it out')
     const project: string = path.resolve(options.project)
     const manifest: Record<string, any> = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'))
     const config: InstallerConfig = installerConfig(manifest)
@@ -359,15 +357,11 @@ export async function buildInstaller(options: InstallerOptions): Promise<Install
         const executable: ExecutableResult | undefined = nwjs ? undefined : await buildExecutable({
             project: project,
             entry: options.entry,
-            minify: options.minify,
-            compile: config.compile,
-            nodeProgram: options.nodeProgram,
-            layout: 'directory',
             outdir: path.join(work, 'stage')
         })
         warnings.push(...executable?.warnings ?? nwjs!.stage.bundle.warnings)
         //The directory installed: the one of the bundle of macOS (/Applications/<product>.app), the one of the runtime of NW.js
-        const installed: string = nwjs ? (mac ? path.dirname(nwjs.directory) : nwjs.directory) : executable!.directory!
+        const installed: string = nwjs ? (mac ? path.dirname(nwjs.directory) : nwjs.directory) : executable!.directory
         const launcher: string | undefined = nwjs && path.basename(mac ? nwjs.directory : nwjs.executable)
         const plan: InstallerPlan = {
             name: name,

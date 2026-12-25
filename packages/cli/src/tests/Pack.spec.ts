@@ -1,12 +1,12 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
-import {execFile, execFileSync, type ExecFileException, execSync} from 'node:child_process'
+import {execFile, execFileSync, type ExecFileException} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {networkInterfaces, tmpdir} from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {NO_NODE_EXECUTABLE, NODE_PROGRAM} from './support/NodeProgram.js'
+import {BUN} from './support/BuilderBun.js'
 
 /**
  * The root of the repository
@@ -14,19 +14,6 @@ import {NO_NODE_EXECUTABLE, NODE_PROGRAM} from './support/NodeProgram.js'
 const ROOT: string = fileURLToPath(new URL('../../../../../', import.meta.url))
 
 const CLI: string = fileURLToPath(new URL('../CLIApp.js', import.meta.url))
-
-/**
- * Whether Bun is installed, which compiles the executables of --compile
- */
-const BUN: boolean = ((): boolean => {
-    try {
-        //bun.cmd (npm) on Windows, run by cmd.exe
-        execSync('bun --version', {stdio: 'ignore'})
-        return true
-    } catch {
-        return false
-    }
-})()
 
 let project: string
 
@@ -192,26 +179,8 @@ Application.run({
         assert.strictEqual((await runCommand(process.execPath, ['build/App.js', 'resource'])).output.trim(), 'unpackaged')
     })
 
-    it('makes the executable of this platform, which runs without Node.js', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--outdir', 'bin', ...NODE_PROGRAM])
-        assert.strictEqual(made.code, 0, made.output)
-        const executable: string = path.join(project, 'bin', process.platform === 'win32' ? 'greet.exe' : 'greet')
-        assert.ok(existsSync(executable), made.output)
-        //Its native tree (@lakutata/netif) extracted at its first run, into the directory given
-        const greeted = await runCommand(executable, ['greet', '--name', 'executable'], {PATH: '', LAKUTATA_NATIVE_DIR: path.join(project, 'extracted')})
-        assert.strictEqual(greeted.code, 0, greeted.output)
-        assert.strictEqual(greeted.output.trim(), 'Hello, executable!')
-        //Its resources embedded, extracted at its first run
-        assert.match(made.output, /Resources embedded, extracted at the first run: texts/)
-        assert.strictEqual((await runCommand(executable, ['resource'], {PATH: '', LAKUTATA_NATIVE_DIR: path.join(project, 'extracted')})).output.trim(), 'packaged Hi Bye')
-        //The executables of the other platforms are made on them
-        const refused = await runCommand(process.execPath, [CLI, 'package', 'exe', '--target', 'linux-x64'])
-        assert.notStrictEqual(refused.code, 0)
-        assert.match(refused.output, /--target/)
-    })
-
-    it('compiles the application into machine code with Bun, in a directory, its mode the one of its run', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'])
+    it('compiles the application into machine code with Bun, in a directory, its mode the one of its run', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--outdir', 'compiled'])
         assert.strictEqual(made.code, 0, made.output)
         assert.match(made.output, /Compiled into machine code by Bun \d+\.\d+\.\d+/)
         assert.match(made.output, /Resources next to the executable: texts/)
@@ -233,45 +202,41 @@ Application.run({
         //It does not load the .env of the directory it runs in (Bun does by default)
         writeFileSync(path.join(directory, '.env'), 'MODE=production\n')
         assert.strictEqual((await runCommand(executable, ['mode'], {PATH: '', MODE: undefined, NODE_ENV: undefined}, directory)).output.trim(), 'development development')
-    })
-
-    it('compiles in a directory only, embedding no node program, and has no option of a runtime', async (): Promise<void> => {
-        const file = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile', '--layout', 'file'])
-        assert.notStrictEqual(file.code, 0)
-        assert.match(file.output, /The executables compiled by Bun \(--compile\) are laid out in a directory only/)
-        const program = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile', '--node-program', process.execPath])
-        assert.notStrictEqual(program.code, 0)
-        assert.match(program.output, /the executables compiled by Bun \(--compile\) embed none/)
-        const runtime = await runCommand(process.execPath, [CLI, 'package', 'exe', '--runtime', 'bun'])
-        assert.notStrictEqual(runtime.code, 0)
-        assert.match(runtime.output, /--runtime/)
-    })
-
-    it('makes the executable in a directory, its resources next to it', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--layout', 'directory', '--outdir', 'layouts', ...NODE_PROGRAM])
-        assert.strictEqual(made.code, 0, made.output)
-        assert.match(made.output, /Resources next to the executable: texts/)
-        const directory: string = path.join(project, 'layouts', 'greet')
-        assert.deepStrictEqual(readdirSync(directory).sort(), [`greet${EXE}`, NETIF_DIRECTORY, 'resources'].sort())
-        //Moved, it runs without extracting anything
+        //Moved (installed), it runs from anywhere
         const moved: string = path.join(project, 'installed', 'greet')
         cpSync(directory, moved, {recursive: true})
-        const cache: string = path.join(project, 'not-extracted')
-        assert.strictEqual((await runCommand(path.join(moved, 'greet'), ['resource'], {PATH: '', LAKUTATA_NATIVE_DIR: cache})).output.trim(), 'packaged Hi Bye')
-        assert.ok(!existsSync(cache))
+        assert.strictEqual((await runCommand(path.join(moved, `greet${EXE}`), ['resource'], {PATH: ''}, project)).output.trim(), 'packaged Hi Bye')
+        //The executables of the other platforms are made on them
+        const refused = await runCommand(process.execPath, [CLI, 'package', 'exe', '--target', 'linux-x64'])
+        assert.notStrictEqual(refused.code, 0)
+        assert.match(refused.output, /--target/)
     })
 
-    it('makes the installers of macOS on macOS', {skip: (process.platform !== 'darwin' && 'the installers of Linux are tested in containers (the Docker tests of the builder)') || NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runCommand(process.execPath, [CLI, 'package', 'installer', '--outdir', 'installers', ...NODE_PROGRAM])
+    it('has no option of the executables of Node.js nor of a runtime', async (): Promise<void> => {
+        for (const option of [['--compile'], ['--layout', 'file'], ['--node-program', process.execPath], ['--minify', 'false'], ['--runtime', 'bun']]) {
+            const refused = await runCommand(process.execPath, [CLI, 'package', 'exe', ...option])
+            assert.notStrictEqual(refused.code, 0, option.join(' '))
+            assert.match(refused.output, new RegExp(option[0]), refused.output)
+        }
+    })
+
+    it('makes the installers of macOS on macOS', {skip: (process.platform !== 'darwin' && 'the installers of Linux are tested in containers (the Docker tests of the builder)') || (!BUN && 'the Bun of the builder is not installed')}, async (): Promise<void> => {
+        const made = await runCommand(process.execPath, [CLI, 'package', 'installer', '--outdir', 'installers'])
         assert.strictEqual(made.code, 0, made.output)
+        assert.match(made.output, /Compiled into machine code by Bun \d+\.\d+\.\d+/)
         assert.deepStrictEqual(readdirSync(path.join(project, 'installers')).sort(), [`greet-1.0.0-${process.arch}.pkg`, `greet-1.0.0-darwin-${process.arch}.tar.gz`])
         assert.match(made.output, /Resources: texts/)
     })
 
-    it('tells to install Bun when it is not installed', async (): Promise<void> => {
-        const refused = await runCommand(process.execPath, [CLI, 'package', 'exe', '--compile'], {PATH: ''})
-        assert.notStrictEqual(refused.code, 0)
-        assert.match(refused.output, /Bun is not installed: install it in the project \(npm install --save-dev bun\)/)
+    it('compiles with the Bun of the builder, not with a bun of the system', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        //A bun of the PATH which fails: never run
+        const bin: string = path.join(project, 'fake-bin')
+        mkdirSync(bin, {recursive: true})
+        writeFileSync(path.join(bin, process.platform === 'win32' ? 'bun.cmd' : 'bun'), process.platform === 'win32' ? '@exit /b 9\r\n' : '#!/bin/sh\nexit 9\n', {mode: 0o755})
+        const made = await runCommand(process.execPath, [CLI, 'package', 'exe', '--outdir', 'pinned'], {PATH: `${bin}${path.delimiter}${process.env.PATH}`})
+        assert.strictEqual(made.code, 0, made.output)
+        assert.match(made.output, /Compiled into machine code by Bun 1\.5\.0/)
+        rmSync(path.join(project, 'pinned'), {recursive: true, force: true})
     })
 
     it('bundles an application without native addon as it is', async (): Promise<void> => {
@@ -387,15 +352,8 @@ void main()
         }
     })
 
-    it('makes an executable which listens on the interface without Node.js', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runPinger(process.execPath, [CLI, 'package', 'exe', '--outdir', 'bin', ...NODE_PROGRAM])
-        assert.strictEqual(made.code, 0, made.output)
-        const ran = await runPinger(path.join(pinger, 'bin', `ping${EXE}`), [], {PATH: '', LAKUTATA_NATIVE_DIR: path.join(pinger, 'extracted')})
-        assert.strictEqual(ran.output.trim(), 'pong')
-    })
-
-    it('compiles an executable with Bun which listens on the interface', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
-        const made = await runPinger(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'])
+    it('compiles an executable with Bun which listens on the interface', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        const made = await runPinger(process.execPath, [CLI, 'package', 'exe', '--outdir', 'compiled'])
         assert.strictEqual(made.code, 0, made.output)
         const ran = await runPinger(path.join(pinger, 'compiled', 'ping', `ping${EXE}`), [], {PATH: ''})
         assert.strictEqual(ran.output.trim(), 'pong')
@@ -654,52 +612,26 @@ void (async () => {
         assert.match((await runNative(process.execPath, [path.join(moved, 'slim.cjs')], {}, moved)).output.trim(), expected)
     })
 
-    it('makes an executable which extracts its native packages once into its cache directory', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--outdir', 'bin', ...NODE_PROGRAM])
-        assert.strictEqual(made.code, 0, made.output)
-        assert.doesNotMatch(made.output, /V8 API/)
-        assert.match(made.output, /Native addons embedded, extracted at the first run: better-sqlite3, cpu-info, native-sub, sharp/)
-        const directory: string = path.join(path.dirname(native), 'elsewhere')
-        mkdirSync(directory)
-        const executable: string = path.join(directory, `natapp${EXE}`)
-        writeFileSync(executable, readFileSync(path.join(native, 'bin', `natapp${EXE}`)), {mode: 0o755})
-        const cache: string = path.join(directory, 'cache')
-        //The processes starting together extract it once
-        const runs = await Promise.all([1, 2, 3, 4].map((): Promise<{ code: number, output: string }> => runNative(executable, [], {LAKUTATA_NATIVE_DIR: cache, PATH: ''}, directory)))
-        for (const run of runs) assert.match(run.output.trim(), EXPECTED)
-        const extracted: string[] = readdirSync(path.join(cache, 'native'))
-        assert.strictEqual(extracted.length, 1, extracted.join(', '))
-        assert.ok(existsSync(path.join(cache, 'native', extracted[0], '.complete')))
-        //Then it runs from the cache
-        assert.match((await runNative(executable, [], {LAKUTATA_NATIVE_DIR: cache, PATH: ''}, directory)).output.trim(), EXPECTED)
+    it('refuses to compile with Bun the native addons built on the V8 API of Node.js', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        //better-sqlite3 is built on the V8 API, which Bun does not load
+        const refused = await runNative(process.execPath, [CLI, 'package', 'exe', '--outdir', 'refused'])
+        assert.notStrictEqual(refused.code, 0)
+        assert.match(refused.output, /load the native addons of Node-API only: the addons of better-sqlite3 are built on the V8 API/)
+        assert.ok(!existsSync(path.join(native, 'refused', 'natapp', `natapp${EXE}`)))
     })
 
-    it('makes the executable in a directory, which loads its native packages next to it', {skip: NO_NODE_EXECUTABLE}, async (): Promise<void> => {
-        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--layout', 'directory', '--outdir', 'layout-node', ...NODE_PROGRAM])
+    it('compiles the application and the scripts of its native packages with Bun, their native files next to the executable', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
+        //The application without better-sqlite3 (built on the V8 API): its other addons are built on Node-API
+        writeFileSync(path.join(native, 'build', 'AppBun.js'), readFileSync(path.join(native, 'build', 'App.js'), 'utf8').replace("import Database from 'better-sqlite3'\n", '').replace(/^ {4}if \(!process\.versions\.bun\).*\n/m, ''))
+        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--entry', 'build/AppBun.js', '--outdir', 'compiled'])
         assert.strictEqual(made.code, 0, made.output)
-        assert.match(made.output, /Native addons next to the executable: better-sqlite3, cpu-info, native-sub, sharp/)
-        const directory: string = path.join(native, 'layout-node', 'natapp')
-        assert.deepStrictEqual(readdirSync(directory).sort(), ['native', `natapp${EXE}`].sort())
-        //Moved (installed), it runs without extracting anything
-        const installed: string = path.join(path.dirname(native), 'installed-node')
-        cpSync(directory, installed, {recursive: true})
-        const cache: string = path.join(path.dirname(native), 'not-extracted-node')
-        assert.match((await runNative(path.join(installed, `natapp${EXE}`), [], {LAKUTATA_NATIVE_DIR: cache, PATH: ''}, path.dirname(native))).output.trim(), EXPECTED)
-        assert.ok(!existsSync(cache))
-    })
-
-    it('compiles the application and the scripts of its native packages with Bun, their native files next to the executable', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
-        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'])
-        assert.strictEqual(made.code, 0, made.output)
-        //better-sqlite3 is built on the V8 API of Node.js, which Bun does not load; the other addons on Node-API
-        assert.match(made.output, /better-sqlite3: its addon is built on the V8 API of Node\.js/)
-        assert.doesNotMatch(made.output, /(cpu-info|native-sub|sharp): its addon/)
         const directory: string = path.join(native, 'compiled', 'natapp')
         assert.deepStrictEqual(readdirSync(directory).sort(), ['native', `natapp${EXE}`].sort())
         //The native files of the packages laid out as node lays them out (the addon of sharp finds libvips), no script
         const tree: string[] = listFiles(path.join(directory, 'native')).map((file: string): string => path.relative(path.join(directory, 'native'), file).split(path.sep).join('/'))
         assert.deepStrictEqual(tree.filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
-        for (const addon of [/^node_modules\/better-sqlite3\/build\/Release\/better_sqlite3\.node$/, /^node_modules\/cpu-info\/build\/Release\/cpuinfo\.node$/, /^node_modules\/native-sub\/build\/Release\/sub\.node$/, /^node_modules\/@img\/sharp-[\w-]+\/lib\/sharp-[\w.-]+\.node$/]) {
+        assert.ok(!tree.some((file: string): boolean => file.includes('better-sqlite3')), tree.join(', '))
+        for (const addon of [/^node_modules\/cpu-info\/build\/Release\/cpuinfo\.node$/, /^node_modules\/native-sub\/build\/Release\/sub\.node$/, /^node_modules\/@img\/sharp-[\w-]+\/lib\/sharp-[\w.-]+\.node$/]) {
             assert.ok(tree.some((file: string): boolean => addon.test(file)), `${addon}: ${tree.join(', ')}`)
         }
         //Moved (installed), the directory it was made in removed: it runs from anywhere
@@ -709,7 +641,7 @@ void (async () => {
         assert.match((await runNative(path.join(installed, `natapp${EXE}`), [], {PATH: ''}, path.dirname(native))).output.trim(), EXPECTED_BUN)
     })
 
-    it('compiles the packages finding their addons by bindings, node-gyp-build, node-pre-gyp, tables of texts, names known at run time and paths from their modules, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'Bun is not installed'}, async (): Promise<void> => {
+    it('compiles the packages finding their addons by bindings, node-gyp-build, node-pre-gyp, tables of texts, names known at run time and paths from their modules, and the ones whose addons are declared (lakutata.addons)', {skip: !BUN && 'the Bun of the builder is not installed'}, async (): Promise<void> => {
         const project: string = path.join(path.dirname(native), 'loaders')
         const file = (name: string, content: string | Buffer): void => {
             mkdirSync(path.dirname(path.join(project, name)), {recursive: true})
@@ -785,12 +717,12 @@ module.exports = loaded
             mkdirSync(path.dirname(path.join(project, 'node_modules', name)), {recursive: true})
             symlinkSync(path.join(ROOT, 'node_modules', name), path.join(project, 'node_modules', name), 'dir')
         }
-        const refused = await runNative(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'], {}, project)
+        const refused = await runNative(process.execPath, [CLI, 'package', 'exe', '--outdir', 'compiled'], {}, project)
         assert.notStrictEqual(refused.code, 0)
         assert.match(refused.output, /computed-pkg: index\.js:2 loads a module by a path known at run time only \(require\(base \+ process\.platform \+ '\.node'\)\)/)
         assert.match(refused.output, /lakutata\.addons of the package\.json, \{"computed-pkg": "<the path of its \.node file from the directory of the package>"\}/)
         file('package.json', JSON.stringify({...manifest, lakutata: {addons: {'computed-pkg': ['native/none.node', `native/${process.platform}.node`]}}}))
-        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--compile', '--outdir', 'compiled'], {}, project)
+        const made = await runNative(process.execPath, [CLI, 'package', 'exe', '--outdir', 'compiled'], {}, project)
         assert.strictEqual(made.code, 0, made.output)
         const installed: string = path.join(path.dirname(native), 'loaders-installed')
         cpSync(path.join(project, 'compiled', 'loaders'), installed, {recursive: true})

@@ -192,7 +192,7 @@ function tableTextsOf(node: any, tables: Map<string, string[]>, loops: { name: s
 }
 
 /**
- * The source of a module of a package holding addons, its scripts compiled by Bun (--compile), with the addons its loaders
+ * The source of a module of a package holding addons, its scripts compiled by Bun, with the addons its loaders
  * find at run time loaded by their files: the calls of bindings and of node-gyp-build, whose files are known when it is
  * bundled; the requires whose patterns match no file throwing as node throws. With the addon declared for the package
  * (lakutata.addons), the requires of a path known at run time only load it. Undefined when nothing is rewritten
