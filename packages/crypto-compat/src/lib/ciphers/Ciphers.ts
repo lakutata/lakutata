@@ -5,6 +5,7 @@ import {KeyObject, type webcrypto} from 'node:crypto'
 import {Transform, type TransformCallback, type TransformOptions} from 'node:stream'
 import {StringDecoder} from 'node:string_decoder'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError, stringOption, uintOption} from '../internal/NodeErrors.js'
+import {normalizeEncoding, secretKeyBytes, stringBytes, viewBytes} from '../internal/Inputs.js'
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
 import {invalidState, unknownCipher} from './CipherErrors.js'
 import {ChaCha20, ChaCha20Poly1305} from './ChaCha20.js'
@@ -37,53 +38,6 @@ function handleOf(entry: CipherEntry, options: CipherHandleOptions): CipherHandl
 const HANDLE: unique symbol = Symbol('handle')
 
 /**
- * The encoding Node.js normalizes a name to (normalizeEncoding of lib/internal/util.js), undefined for an unknown one
- * @param encoding
- */
-function normalizeEncoding(encoding: string | undefined): string | undefined {
-    if (encoding === undefined || encoding === null || encoding === '') return 'utf8'
-    switch (String(encoding).toLowerCase()) {
-        case 'utf8':
-        case 'utf-8':
-            return 'utf8'
-        case 'ucs2':
-        case 'ucs-2':
-        case 'utf16le':
-        case 'utf-16le':
-            return 'utf16le'
-        case 'latin1':
-        case 'binary':
-            return 'latin1'
-        case 'base64':
-        case 'base64url':
-        case 'hex':
-        case 'ascii':
-            return String(encoding).toLowerCase()
-        default:
-            return undefined
-    }
-}
-
-/**
- * The bytes of a string given to update(): in its encoding, UTF-8 for an unknown one (as the CipherBase of Node.js
- * reads it)
- * @param data
- * @param encoding
- */
-function stringBytes(data: string, encoding: string | undefined): Buffer {
-    const normalized: string | undefined = normalizeEncoding(encoding)
-    return Buffer.from(data, (normalized ?? 'utf8') as BufferEncoding)
-}
-
-/**
- * The bytes of a view, without a copy
- * @param data
- */
-function viewBytes(data: NodeJS.ArrayBufferView): Uint8Array {
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-}
-
-/**
  * The string decoder of the output, as getDecoder of Node.js gives it: one encoding for the whole output
  * @param decoder
  * @param encoding
@@ -96,23 +50,6 @@ function decoderOf(decoder: StringDecoder | null, encoding: string): StringDecod
         throw nodeError(Error, 'ERR_INTERNAL_ASSERTION', 'Cannot change encoding\nThis is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n')
     }
     return current
-}
-
-/**
- * The bytes of a key, as prepareSecretKey of Node.js reads them: a string (in the encoding of the options), the bytes
- * of a view or a buffer, a secret KeyObject or CryptoKey
- * @param key
- * @param encoding
- */
-function secretKeyBytes(key: unknown, encoding: string | undefined): Uint8Array {
-    const tag: unknown = key !== null && typeof key === 'object' ? (key as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] : undefined
-    if (key instanceof KeyObject || tag === 'KeyObject' || tag === 'CryptoKey') {
-        const object: KeyObject = key instanceof KeyObject ? key : tag === 'KeyObject' ? key as KeyObject : KeyObject.from(key as Parameters<typeof KeyObject.from>[0])
-        if (object.type !== 'secret') throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${object.type}, expected secret.`)
-        return object.export()
-    }
-    if (typeof key === 'string' || ArrayBuffer.isView(key) || key instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && key instanceof SharedArrayBuffer)) return bytesOf(key, 'key', encoding)
-    throw invalidArgType('key', 'of type string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey', key)
 }
 
 /**
