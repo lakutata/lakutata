@@ -4,7 +4,7 @@
  */
 export {asymmetricKeyType, exportKey, keyDetails, keysEqual, materialOf, publicMaterial, type KeyContext} from './JsKeys.js'
 export {generateKeyPair, generateKeyPairSync, type GenerationNatives} from './KeyGeneration.js'
-export {digestLength, nativeSignDigest, type NativeSigningKey, nativeVerifyDigest, signData, signDigest, verifyData, verifyDigest, type SignatureNatives, type SignatureOptions} from './Signatures.js'
+export {checkVerifyObjectSignature, digestLength, nativeSignDigest, type NativeSigningKey, nativeVerifyDigest, signData, signDigest, verifyData, verifyDigest, type SignatureNatives, type SignatureOptions} from './Signatures.js'
 export {oaepDecrypt, oaepEncrypt} from './RsaEncryption.js'
 export {computeEcdhSecret, convertEcdhKey, ecdhPrivateKey, ecdhPublicKey, type EcdhState, generateEcdhKeys, pointFormat, setEcdhPrivateKey, setEcdhPublicKey, sharedSecret} from './KeyAgreement.js'
 export {type KeyMaterial} from './KeyFormats.js'

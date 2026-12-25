@@ -27,3 +27,14 @@ export const DIGEST_NAMES: readonly string[] = ['RSA-SM3', 'sm3', 'sm3WithRSAEnc
 export function jsDigest(name: unknown): JsDigest | undefined {
     return typeof name === 'string' ? NAMES.get(name.toLowerCase()) : undefined
 }
+
+/**
+ * The digest of the package a name stands for, when the runtime lacks it: the runtime has a digest when its
+ * getHashes() lists the digest's name (its other names and object identifiers are taken alike)
+ * @param name
+ * @param runtimeNames The names of the runtime's getHashes() in lower case
+ */
+export function lackedDigest(name: unknown, runtimeNames: ReadonlySet<string>): JsDigest | undefined {
+    const digest: JsDigest | undefined = jsDigest(name)
+    return digest !== undefined && !runtimeNames.has(digest) ? digest : undefined
+}

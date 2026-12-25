@@ -484,7 +484,7 @@ export function verifyDigest(natives: SignatureNatives, material: KeyMaterial, h
 export interface NativeSigningKey {
     type: string
     asymmetricKeyType?: string
-    asymmetricKeyDetails?: { namedCurve?: string }
+    asymmetricKeyDetails?: { namedCurve?: string, modulusLength?: number }
 
     export(options: object): unknown
 }
@@ -497,6 +497,28 @@ export interface NativeSigningKey {
 function malformedSignature(fromVerifyObject: boolean): false {
     if (fromVerifyObject) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Malformed signature')
     return false
+}
+
+/**
+ * The sizes of the curves of NIST of the runtime in bytes, by their names in Node.js
+ */
+const NIST_SIZES: Record<string, number> = {secp224r1: 28, prime256v1: 32, secp384r1: 48, secp521r1: 66}
+
+/**
+ * Refuse an IEEE P1363 signature of another length than the curve's as a Verify object refuses it, before its digest
+ * is final (ConvertSignatureToDER of Node.js): with an EC key of the package (not of OpenSSL's type SM2, which takes
+ * DER only), or of the runtime on a curve of NIST
+ * @param material A key of the package
+ * @param key Or a key of the runtime
+ * @param signature
+ * @param options
+ */
+export function checkVerifyObjectSignature(material: KeyMaterial | undefined, key: NativeSigningKey | undefined, signature: Uint8Array, options: SignatureOptions): void {
+    if (options.dsaEncoding !== 'ieee-p1363') return
+    let size: number | undefined
+    if (material) size = material.kind === 'ec' && !material.sm2 ? CURVES[material.curve as JsCurve].size : undefined
+    else if (key?.asymmetricKeyType === 'ec') size = NIST_SIZES[key.asymmetricKeyDetails?.namedCurve ?? '']
+    if (size !== undefined && signature.length !== size * 2) malformedSignature(true)
 }
 
 /**

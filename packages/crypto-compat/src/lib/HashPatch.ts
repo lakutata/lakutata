@@ -7,7 +7,7 @@
  * patched (the objects of the package first) when the first one is made.
  */
 import {shaped} from './Patch.js'
-import {DIGEST_NAMES, type JsDigest, jsDigest} from './hashes/HashTable.js'
+import {DIGEST_NAMES, type JsDigest, lackedDigest} from './hashes/HashTable.js'
 import type * as Hashes from './hashes/Hashes.js'
 
 /**
@@ -71,8 +71,8 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
     const native = {...crypto}
     const nativeNames: string[] = Reflect.apply(native.getHashes, crypto, [])
     const has: Set<string> = new Set(nativeNames.map((name: string): string => name.toLowerCase()))
-    //The names the runtime has stay native
-    const routed = (name: unknown): JsDigest | undefined => typeof name === 'string' && !has.has(name.toLowerCase()) ? jsDigest(name) : undefined
+    //The digests the runtime has stay native, by each of their names
+    const routed = (name: unknown): JsDigest | undefined => lackedDigest(name, has)
     const states: WeakMap<object, HashState> = new WeakMap()
     let implementations: HashImplementations | undefined
     const implementation = (): HashImplementations => implementations ??= load()

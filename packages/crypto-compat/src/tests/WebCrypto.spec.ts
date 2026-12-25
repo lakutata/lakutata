@@ -26,6 +26,7 @@ describe('the WebCrypto of Ed448 and X448', {skip: (!SubtleCryptoClass || !Crypt
     const nativeCreatePublicKey: AnyFunction = crypto.createPublicKey
     const nativeFrom: AnyFunction = (crypto.KeyObject as unknown as { from: AnyFunction }).from
     const nativeSign: AnyFunction = crypto.sign
+    const nativePublicEncrypt: AnyFunction = crypto.publicEncrypt
     const iv: string = '00112233445566778899aabb'
     const features = {getPublicKey: typeof originals.getPublicKey === 'function', supports: typeof nativeSupports === 'function'}
     const run: (environment: WebCryptoEnvironment, fixtures: WebCryptoFixtures, scenarios: WebCryptoScenario[]) => Promise<WebCryptoResult[]> = new Function(`return ${WEBCRYPTO_EVALUATOR}`)()
@@ -68,7 +69,15 @@ describe('the WebCrypto of Ed448 and X448', {skip: (!SubtleCryptoClass || !Crypt
         assert.ok(crypto.verify(null, data, {key: ours}, signature))
         assert.strictEqual(crypto.createPublicKey(ours).export({format: 'jwk'}).x, (await Reflect.apply(originals.exportKey, subtle, ['jwk', nativePair.publicKey])).x)
         assert.throws((): unknown => crypto.createPrivateKey(ours as never), {code: 'ERR_INVALID_ARG_TYPE'})
-        assert.throws((): unknown => crypto.publicEncrypt(ours, Buffer.alloc(1)), {code: 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE'})
+        //The RSA encryption refuses them as Node.js refuses its Ed448 keys
+        const refused = (call: () => unknown): string | undefined => {
+            try {
+                call()
+            } catch (error) {
+                return (error as { code?: string }).code
+            }
+        }
+        assert.strictEqual(refused((): unknown => crypto.publicEncrypt(ours, Buffer.alloc(1))), refused((): unknown => Reflect.apply(nativePublicEncrypt, crypto, [nativeKey, Buffer.alloc(1)])))
         //Not sent to other threads: a DataCloneError, as for their key objects
         assert.throws((): unknown => structuredClone({nested: [ours]}), {name: 'DataCloneError'})
         const channel = new MessageChannel()
