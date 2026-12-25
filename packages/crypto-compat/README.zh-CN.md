@@ -88,4 +88,4 @@ AES-CCM 和密钥包装中的 AES 分组运算使用运行时的原生 AES，外
 
 ## 许可证
 
-MIT。ChaCha20 的分组函数、Poly1305 和 Argon2 来自 `@noble/ciphers` 和 `@noble/hashes`（MIT），按发布时的原样收录；加密对象和报错依照 Node.js（MIT），CCM 模式依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。ChaCha20 的分组函数、Poly1305、Argon2 和椭圆曲线来自 `@noble/ciphers`、`@noble/hashes` 和 `@noble/curves`（MIT），按发布时的原样收录；加密对象和报错依照 Node.js（MIT），CCM 模式依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

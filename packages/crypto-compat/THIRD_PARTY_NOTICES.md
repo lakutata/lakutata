@@ -1,8 +1,9 @@
 # Third-party notices
 
 Parts of `@lakutata/crypto-compat` come from the third-party projects listed below. Their files are included as they
-are published (`src/vendor`, with their versions and SHA-256 digests in `src/vendor/README.md`); the original copyright
-notices and license terms are reproduced here as required.
+are published (`src/vendor`, with their versions and SHA-256 digests in `src/vendor/README.md`; in the files of
+@noble/curves, the imports of @noble/hashes point to the included copies); the original copyright notices and license
+terms are reproduced here as required.
 
 ## @noble/ciphers 2.5.0
 
@@ -36,7 +37,40 @@ THE SOFTWARE.
 
 ## @noble/hashes 2.5.1
 
-Argon2 and BLAKE2b: `src/vendor/noble-hashes` (`utils.ts`, `_u64.ts`, `_md.ts`, `_blake.ts`, `blake2.ts`, `argon2.ts`).
+Argon2 and BLAKE2b, and the hashes the curves of @noble/curves use (SHA-2, SHA-3, HMAC, BLAKE-512, BLAKE2s):
+`src/vendor/noble-hashes` (`utils.ts`, `_u64.ts`, `_md.ts`, `_blake.ts`, `blake1.ts`, `blake2.ts`, `argon2.ts`,
+`sha2.ts`, `sha3.ts`, `hmac.ts`).
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## @noble/curves 2.5.2
+
+The elliptic curves Ed448, X448, secp256k1, brainpoolP256r1, brainpoolP384r1 and brainpoolP512r1:
+`src/vendor/noble-curves` (`utils.ts`, `abstract/modular.ts`, `abstract/curve.ts`, `abstract/edwards.ts`,
+`abstract/montgomery.ts`, `abstract/weierstrass.ts`, `abstract/der.ts`, `abstract/fft.ts`, `abstract/frost.ts`,
+`abstract/hash-to-curve.ts`, `abstract/oprf.ts`, `ed448.ts`, `secp256k1.ts`, `misc.ts`).
 
 ```
 The MIT License (MIT)

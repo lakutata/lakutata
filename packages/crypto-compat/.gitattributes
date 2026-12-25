@@ -1,0 +1,2 @@
+# The vendored sources are compared byte for byte with their packages (Vendor.spec): no line-ending conversion
+src/vendor/** -text

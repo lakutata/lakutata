@@ -105,6 +105,6 @@ authentication throws `Error: Unsupported state or unable to authenticate data` 
 
 ## License
 
-MIT. The ChaCha20 block function, Poly1305 and Argon2 come from `@noble/ciphers` and `@noble/hashes` (MIT), included as
-they are published; the cipher objects and the errors follow those of Node.js (MIT), and the CCM mode the one of OpenSSL
+MIT. The ChaCha20 block function, Poly1305, Argon2 and the elliptic curves come from `@noble/ciphers`, `@noble/hashes`
+and `@noble/curves` (MIT), included as they are published; the cipher objects and the errors follow those of Node.js (MIT), and the CCM mode the one of OpenSSL
 (Apache License 2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
