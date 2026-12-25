@@ -17,7 +17,7 @@ npm install --save-dev @lakutata/cli@latest @lakutata/builder@latest
 
 ## 2. 由 Bun 编译的可执行文件，以及去掉的打包选项
 
-所有可执行文件都由 Bun 编译为机器码，其中不再嵌入 Node.js。因此，由 `lakutata package exe` 或 `lakutata package installer` 打包的应用改为在 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API）上运行，而不是在 Node.js 上运行：请对照 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility) 检查应用，并在发布前运行一次可执行文件（见[打包](Packaging.md)第 5 节）。Bun 随 `@lakutata/builder` 一起安装（打包工具的可选依赖），因此项目不再需要 `bun` 包。单文件包，以及以容器镜像部署的服务（模板的 `Dockerfile`），仍由 Node.js 运行。
+所有可执行文件都由 Bun 编译为机器码，其中不再嵌入 Node.js。因此，由 `lakutata package exe` 打包的应用，以及由 `lakutata package installer` 以运行时 `node`（默认）打包的应用，改为在 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API）上运行，而不是在 Node.js 上运行：请对照 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility) 检查应用，并在发布前运行一次可执行文件（见[打包](Packaging.md)第 5 节）。Bun 随 `@lakutata/builder` 一起安装（打包工具的可选依赖），因此项目不再需要 `bun` 包。单文件包，以及以容器镜像部署的服务（模板的 `Dockerfile`），仍由 Node.js 运行。
 
 | 以前 | 现在 |
 |---|---|

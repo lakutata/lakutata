@@ -25,8 +25,8 @@ globs match, and no error is reported.
 ## 2. Executables compiled by Bun, and the removed packaging options
 
 Bun compiles every executable into machine code; Node.js is no longer embedded in them. An application packed by
-`lakutata package exe` or `lakutata package installer` therefore runs on Bun (JavaScriptCore, with Bun's implementation
-of the Node.js APIs) instead of Node.js: check it against
+`lakutata package exe`, or by `lakutata package installer` with the runtime `node` (the default), therefore runs on Bun
+(JavaScriptCore, with Bun's implementation of the Node.js APIs) instead of Node.js: check it against
 [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility) and run the executable before distributing it
 ([Packaging](Packaging.md), section 5). Bun is installed with `@lakutata/builder` (its optional dependencies), so the
 project's `bun` package is no longer needed. A bundle, and a service deployed in a container image (the `Dockerfile` of
