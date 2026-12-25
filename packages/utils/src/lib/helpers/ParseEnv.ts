@@ -12,9 +12,9 @@ function trimSpaces(text: string): string {
 
 /**
  * Parse the content of a `.env` file into its variables, as Node.js parses it (`util.parseEnv`, `--env-file`,
- * `process.loadEnvFile`), with the corrections Node.js made after 24.11 (an empty value followed by spaces no longer
- * takes the next line). The rules:
+ * `process.loadEnvFile`). The rules:
  * - one `NAME=value` per line; spaces around the name and the value are removed; `export NAME=value` is accepted;
+ *   a value ends with its line, so `NAME=` followed by spaces only is an empty value;
  * - empty lines and lines starting with `#` are skipped, and so are the lines without `=` or with an empty name;
  * - an unquoted value ends at the first `#` (a comment);
  * - a value in single quotes, double quotes or backticks may span several lines; in double quotes, `\n` becomes a

@@ -24,11 +24,26 @@ function isTypedArray(value: unknown): value is ArrayLike<number | bigint> & Arr
 function matches(subset: unknown, value: unknown, seen: WeakMap<object, WeakSet<object>>): boolean {
     if (typeof subset !== 'object' || subset === null) return sameValueZero(subset, value)
     if (typeof value !== 'object' || value === null) return false
-    //A pair already being compared: it matches unless another part does not
-    let compared: WeakSet<object> | undefined = seen.get(subset)
-    if (compared?.has(value)) return true
-    if (!compared) seen.set(subset, compared = new WeakSet())
-    compared.add(value)
+    //A pair being compared further up (a circular reference): it matches unless another part does not
+    let comparing: WeakSet<object> | undefined = seen.get(subset)
+    if (comparing?.has(value)) return true
+    if (!comparing) seen.set(subset, comparing = new WeakSet())
+    comparing.add(value)
+    try {
+        return matchesObject(subset, value, seen)
+    } finally {
+        //Only the pairs being compared are kept: a pair which did not match (a candidate of a set) is compared again
+        comparing.delete(value)
+    }
+}
+
+/**
+ * Whether the value (an object) matches the subset (an object)
+ * @param subset
+ * @param value
+ * @param seen
+ */
+function matchesObject(subset: object, value: object, seen: WeakMap<object, WeakSet<object>>): boolean {
     if (subset instanceof Date) return value instanceof Date && sameValueZero(subset.getTime(), value.getTime())
     if (subset instanceof RegExp) return value instanceof RegExp && subset.source === value.source && subset.flags === value.flags
     if (isTypedArray(subset)) {

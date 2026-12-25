@@ -47,6 +47,13 @@ describe('The matching of a subset', (): void => {
         for (const [name, subset, value, expected] of cases) assert.strictEqual(deepMatch(subset, value), expected, name)
     })
 
+    it('compares again a pair which did not match as a candidate of a set', (): void => {
+        const expected: object = {a: 1}
+        const other: object = {a: 2}
+        assert.strictEqual(deepMatch({s: new Set([expected]), d: expected}, {s: new Set([other, {a: 1}]), d: other}), false)
+        assert.strictEqual(deepMatch({s: new Set([expected]), d: expected}, {s: new Set([other, {a: 1}]), d: {a: 1}}), true)
+    })
+
     it('stops at circular references', (): void => {
         const subset: Record<string, unknown> = {name: 'a'}
         subset.self = subset
