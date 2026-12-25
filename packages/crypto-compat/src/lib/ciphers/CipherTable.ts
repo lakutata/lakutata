@@ -15,23 +15,24 @@ export interface CompatCipherInfo {
      */
     blockSize?: number
     /**
-     * The length of its initialization vector in bytes.
+     * The length of its initialization vector in bytes; absent for ECB, which takes none.
      */
-    ivLength: number
+    ivLength?: number
     /**
      * The length of its key in bytes.
      */
     keyLength: number
     /**
-     * Its mode: `'ccm'`, `'stream'` or `'wrap'`.
+     * Its mode: `'ccm'`, `'stream'`, `'wrap'`, or the mode of a block cipher (`'ecb'`, `'cbc'`, `'cfb'`, `'ofb'`,
+     * `'ctr'`).
      */
-    mode: 'ccm' | 'stream' | 'wrap'
+    mode: 'ccm' | 'stream' | 'wrap' | 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
 }
 
 /**
  * The kinds of the ciphers of the package
  */
-export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad'
+export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4'
 
 /**
  * A cipher of the package: its kind and its information (without its implementation, loaded when it is used)
@@ -71,7 +72,15 @@ for (const [bits, ccm, wrap, wrapPad] of [[128, 896, 788, 897], [192, 899, 789, 
     register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}})
     register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}})
 }
-(CIPHER_NAMES as string[]).sort()
+//SM4 in the modes OpenSSL gives it, under its names and object identifiers (the plain name is CBC)
+register(['sm4-ecb', '1.2.156.10197.1.104.1'], {kind: 'sm4', info: {mode: 'ecb', name: 'sm4-ecb', nid: 1133, blockSize: 16, keyLength: 16}})
+register(['sm4-cbc', 'sm4', '1.2.156.10197.1.104.2'], {kind: 'sm4', info: {mode: 'cbc', name: 'sm4-cbc', nid: 1134, blockSize: 16, ivLength: 16, keyLength: 16}})
+register(['sm4-ofb', '1.2.156.10197.1.104.3'], {kind: 'sm4', info: {mode: 'ofb', name: 'sm4-ofb', nid: 1135, blockSize: 1, ivLength: 16, keyLength: 16}})
+register(['sm4-cfb', 'sm4-cfb128', '1.2.156.10197.1.104.4'], {kind: 'sm4', info: {mode: 'cfb', name: 'sm4-cfb', nid: 1137, blockSize: 1, ivLength: 16, keyLength: 16}})
+register(['sm4-ctr', '1.2.156.10197.1.104.7'], {kind: 'sm4', info: {mode: 'ctr', name: 'sm4-ctr', nid: 1139, blockSize: 1, ivLength: 16, keyLength: 16}})
+//The names node:crypto lists (getCiphers()): not the aliases and the object identifiers OpenSSL takes besides
+for (const hidden of ['1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', 'sm4-cfb128', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) (CIPHER_NAMES as string[]).splice((CIPHER_NAMES as string[]).indexOf(hidden), 1)
+;(CIPHER_NAMES as string[]).sort()
 
 /**
  * The entry of a cipher by its name (in any case) or its numeric identifier
@@ -94,8 +103,9 @@ export function checkedInfo(entry: CipherEntry, keyLength: number | undefined, i
     const info: CompatCipherInfo = {...entry.info}
     if (keyLength !== undefined && keyLength !== info.keyLength) return undefined
     if (ivLength !== undefined) {
-        if (info.mode === 'ccm' ? ivLength < 7 || ivLength > 13 : ivLength !== info.ivLength) return undefined
-        info.ivLength = ivLength
+        if (info.mode === 'ccm' ? ivLength < 7 || ivLength > 13 : ivLength !== (info.ivLength ?? 0)) return undefined
+        //A cipher without an IV (ECB) is described without one
+        if (info.ivLength !== undefined) info.ivLength = ivLength
     }
     return info
 }

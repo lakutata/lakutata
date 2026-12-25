@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {createCipheriv, createDecipheriv, getCipherInfo, getCiphers, hasCipher} from '../exports/CryptoCompat.js'
 import {decryptionOf, generator, CIPHERS, run, scenarioOf, type Scenario, type Step} from './support/CipherScenarios.js'
+import {Sm4} from '../lib/ciphers/Sm4.js'
 
 /**
  * The versions of Node.js whose errors the ciphers reproduce: Node.js 24 is the reference, 22 gives the same errors;
@@ -151,17 +152,34 @@ describe('the ciphers', (): void => {
         assert.ok(Buffer.concat([native.update(Buffer.concat(chunks)), native.final()]).equals(data))
     })
 
+    it('give the outputs of the examples of GB/T 32907-2016 for SM4', (): void => {
+        const key: Buffer = Buffer.from('0123456789abcdeffedcba9876543210', 'hex')
+        const cipher = createCipheriv('sm4-ecb', key, null)
+        cipher.setAutoPadding(false)
+        assert.strictEqual((cipher.update(key) as Buffer).toString('hex'), '681edf34d206965e86b3e94f536e4246')
+        //The plaintext encrypted a million times
+        const sm4: Sm4 = new Sm4(key, false)
+        const block: Buffer = Buffer.from(key)
+        for (let round: number = 0; round < 1000000; round++) sm4.block(block, 0, block, 0)
+        assert.strictEqual(block.toString('hex'), '595298c7c6fd271f0402f804c33d3f66')
+        const decipher = createDecipheriv('sm4-ecb', key, null)
+        decipher.setAutoPadding(false)
+        assert.strictEqual((decipher.update(Buffer.from('681edf34d206965e86b3e94f536e4246', 'hex')) as Buffer).toString('hex'), key.toString('hex'))
+    })
+
     it('list their names and give their information as node:crypto does', (): void => {
-        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-ccm|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?)$/i.test(name))
+        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-ccm|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
         //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
         assert.deepStrictEqual(getCiphers().filter((name: string): boolean => names.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), names)
         for (const name of names) {
             assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
             assert.deepStrictEqual(getCipherInfo(name.toUpperCase()), crypto.getCipherInfo(name.toUpperCase()), name)
             assert.deepStrictEqual(getCipherInfo(crypto.getCipherInfo(name)!.nid), crypto.getCipherInfo(crypto.getCipherInfo(name)!.nid), name)
-            for (const ivLength of [1, 4, 7, 8, 12, 13, 14, 16]) assert.deepStrictEqual(getCipherInfo(name, {ivLength}), crypto.getCipherInfo(name, {ivLength}), `${name} ${ivLength}`)
+            for (const ivLength of [0, 1, 4, 7, 8, 12, 13, 14, 16]) assert.deepStrictEqual(getCipherInfo(name, {ivLength}), crypto.getCipherInfo(name, {ivLength}), `${name} ${ivLength}`)
             for (const keyLength of [16, 24, 32]) assert.deepStrictEqual(getCipherInfo(name, {keyLength}), crypto.getCipherInfo(name, {keyLength}), `${name} ${keyLength}`)
         }
+        //The other names and the object identifiers of SM4, which OpenSSL takes and does not list
+        for (const name of ['sm4-cfb128', '1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
         assert.strictEqual(getCipherInfo('aes-128-gcm'), undefined)
         assert.strictEqual(hasCipher('ID-AES128-WRAP'), true)
         assert.strictEqual(hasCipher('id-aes128-GCM'), false)

@@ -9,6 +9,19 @@ import {HASH_EVALUATOR, type HashScenario, hashScenarios} from './support/HashSc
 
 type AnyFunction = (...args: any[]) => any
 
+/**
+ * Whether crypto.hash() takes its options as an object, as Node.js 24 does (Node.js 22 takes an encoding only, and
+ * names another value so)
+ */
+const HASH_OPTIONS: boolean = ((): boolean => {
+    try {
+        (crypto as unknown as { hash: AnyFunction }).hash('sha256', '', {outputEncoding: 'hex'})
+        return true
+    } catch {
+        return false
+    }
+})()
+
 describe('the digests implemented in JavaScript', (): void => {
 
     it('give the hashes of SM3 of GB/T 32905-2016, and those of Node.js', (): void => {
@@ -23,7 +36,7 @@ describe('the digests implemented in JavaScript', (): void => {
     //The patch given a node:crypto whose runtime lacks SM3: the methods of the Hash and Hmac objects of Node.js are
     //patched in the process of this file, which runs alone
     it('are the Hash and Hmac objects of Node.js, with its errors, on seeded scenarios', async (): Promise<void> => {
-        const scenarios: HashScenario[] = hashScenarios(20261226, 3000)
+        const scenarios: HashScenario[] = hashScenarios(20261226, 3000).filter((scenario: HashScenario): boolean => HASH_OPTIONS || scenario.make !== 'hash' || scenario.options === undefined || typeof scenario.options === 'string')
         const run: (crypto: unknown, scenarios: HashScenario[]) => Promise<string[][]> = new Function(`return ${HASH_EVALUATOR}`)()
         const expected: string[][] = await run(crypto, scenarios)
         const lacking = {
@@ -63,6 +76,7 @@ describe('the digests implemented in JavaScript', (): void => {
             outcomes.push(hmac ? 'hmac' : (object as crypto.Hash).digest('hex'))
             return outcomes
         }
-        for (const hmac of [false, true]) assert.deepStrictEqual(await afterEnd(lacking, hmac), await afterEnd(crypto, hmac))
+        //As Node.js 24 (Node.js 18 and 22 let a Hash take data after the end of its stream)
+        if (Number(process.versions.node.split('.')[0]) >= 24) for (const hmac of [false, true]) assert.deepStrictEqual(await afterEnd(lacking, hmac), await afterEnd(crypto, hmac))
     })
 })

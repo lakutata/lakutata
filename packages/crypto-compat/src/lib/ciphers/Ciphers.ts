@@ -10,6 +10,8 @@ import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
 import {invalidState, unknownCipher} from './CipherErrors.js'
 import {ChaCha20, ChaCha20Poly1305} from './ChaCha20.js'
 import {AesCcm, AesKeyWrap} from './AesModes.js'
+import {type BlockMode, BlockModeCipher} from './BlockModes.js'
+import {Sm4} from './Sm4.js'
 import {checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry, type CompatCipherInfo} from './CipherTable.js'
 
 export type {CompatCipherInfo} from './CipherTable.js'
@@ -27,6 +29,8 @@ function handleOf(entry: CipherEntry, options: CipherHandleOptions): CipherHandl
             return new ChaCha20(options)
         case 'ccm':
             return new AesCcm(options, entry.info.keyLength)
+        case 'sm4':
+            return new BlockModeCipher(options, entry.info.mode as BlockMode, entry.info.keyLength, (key: Uint8Array, decrypt: boolean): Sm4 => new Sm4(key, decrypt))
         default:
             return new AesKeyWrap(options, entry.kind === 'wrap-pad', entry.info.keyLength)
     }

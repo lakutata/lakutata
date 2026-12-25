@@ -110,7 +110,7 @@ export function generator(seed: number): { int: (limit: number) => number, pick:
 /**
  * The ciphers tested, with their key and IV lengths
  */
-export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'ccm' | 'stream' | 'wrap' | 'wrap-pad' }[] = [
+export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'ccm' | 'stream' | 'wrap' | 'wrap-pad' | 'block' }[] = [
     {name: 'chacha20-poly1305', key: 32, iv: 12, kind: 'aead'},
     {name: 'chacha20', key: 32, iv: 16, kind: 'stream'},
     ...[16, 24, 32].flatMap((key: number) => [
@@ -120,7 +120,18 @@ export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'c
         {name: `aes${key * 8}-wrap`, key: key, iv: 8, kind: 'wrap' as const},
         {name: `id-aes${key * 8}-wrap-pad`, key: key, iv: 4, kind: 'wrap-pad' as const},
         {name: `aes${key * 8}-wrap-pad`, key: key, iv: 4, kind: 'wrap-pad' as const}
-    ])
+    ]),
+    //SM4: ECB and CBC with their padding, the other modes as streams, under their names and identifiers
+    {name: 'sm4-ecb', key: 16, iv: 0, kind: 'block'},
+    {name: '1.2.156.10197.1.104.1', key: 16, iv: 0, kind: 'block'},
+    {name: 'sm4-cbc', key: 16, iv: 16, kind: 'block'},
+    {name: 'sm4', key: 16, iv: 16, kind: 'block'},
+    {name: 'SM4-CBC', key: 16, iv: 16, kind: 'block'},
+    {name: 'sm4-cfb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'sm4-cfb128', key: 16, iv: 16, kind: 'stream'},
+    {name: 'sm4-ofb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'sm4-ctr', key: 16, iv: 16, kind: 'stream'},
+    {name: '1.2.156.10197.1.104.7', key: 16, iv: 16, kind: 'stream'}
 ]
 
 /**
@@ -163,6 +174,9 @@ export function scenarioOf(random: ReturnType<typeof generator>, cipher: typeof 
         if (random.chance(0.9)) steps.push({op: 'update', ...data(length), outputEncoding: outputEncoding})
         if (random.chance(0.1)) steps.push(aad())
         if (random.chance(0.1)) steps.push({op: 'update', data: random.chance(0.5) ? Buffer.alloc(0) : random.bytes(3)})
+    } else if (cipher.kind === 'block') {
+        if (random.chance(0.3)) steps.push({op: 'setAutoPadding', value: random.chance(0.3)})
+        for (let index: number = random.int(6); index > 0; index--) steps.push({op: 'update', ...data(random.pick([0, 1, 7, 15, 16, 17, 31, 32, 33, 48, 64, 100])), outputEncoding: outputEncoding})
     } else {
         const lengths: number[] = cipher.kind === 'wrap' ? [16, 24, 32, 40, 8, 12, 0] : [1, 5, 8, 9, 16, 20, 33, 0]
         for (let index: number = random.int(3); index >= 0; index--) steps.push({op: 'update', data: random.bytes(random.pick(lengths)), outputEncoding: outputEncoding})
@@ -185,9 +199,12 @@ export function decryptionOf(random: ReturnType<typeof generator>, cipher: typeo
     const key: Buffer = random.bytes(cipher.key)
     const iv: Buffer = random.bytes(cipher.kind === 'ccm' ? random.pick([7, 9, 12, 13]) : cipher.iv)
     const options: Record<string, unknown> = cipher.kind === 'ccm' ? {authTagLength: random.pick([4, 8, 12, 16])} : cipher.kind === 'aead' && random.chance(0.3) ? {authTagLength: 1 + random.int(16)} : {}
-    const plaintext: Buffer = random.bytes(cipher.kind === 'wrap' ? 8 * (2 + random.int(5)) : cipher.kind === 'wrap-pad' ? 1 + random.int(40) : random.pick([0, 1, 16, 33, 64, 200]))
+    //A block cipher encrypted with its padding, or without on whole blocks
+    const padded: boolean = cipher.kind !== 'block' || random.chance(0.7)
+    const plaintext: Buffer = random.bytes(cipher.kind === 'wrap' ? 8 * (2 + random.int(5)) : cipher.kind === 'wrap-pad' ? 1 + random.int(40) : !padded ? 16 * random.int(5) : random.pick([0, 1, 16, 33, 64, 200]))
     const aad: Buffer | undefined = (cipher.kind === 'aead' || cipher.kind === 'ccm') && random.chance(0.6) ? random.bytes(random.pick([1, 16, 30])) : undefined
     const encrypt: crypto.Cipher = crypto.createCipheriv(cipher.name, key, iv, options as unknown as crypto.CipherCCMOptions)
+    if (!padded) encrypt.setAutoPadding(false)
     if (aad) (encrypt as crypto.CipherCCM).setAAD(aad, {plaintextLength: plaintext.length})
     let ciphertext: Buffer = Buffer.concat([encrypt.update(plaintext), encrypt.final()])
     let tag: Buffer | undefined = cipher.kind === 'aead' || cipher.kind === 'ccm' ? (encrypt as crypto.CipherCCM).getAuthTag() : undefined
@@ -200,6 +217,8 @@ export function decryptionOf(random: ReturnType<typeof generator>, cipher: typeo
         tag[random.int(tag.length)] ^= 1
     }
     const steps: Step[] = []
+    //Decrypted with the padding it was encrypted with, now and then without (the padding then in the plaintext)
+    if (cipher.kind === 'block' && (!padded || random.chance(0.1))) steps.push({op: 'setAutoPadding', value: false})
     const tagFirst: boolean = random.chance(0.8)
     if (tag && tagFirst && random.chance(0.95)) steps.push({op: 'setAuthTag', tag: random.chance(0.1) ? tag.toString('hex') : tag, encoding: undefined})
     if (aad) steps.push({op: 'setAAD', data: aad, options: {plaintextLength: plaintext.length}})
