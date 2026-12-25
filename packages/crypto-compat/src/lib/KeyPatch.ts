@@ -201,16 +201,30 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: { types: { isKeyObject
      * @param message
      */
     const checkMessage = (message: unknown): void => {
+        if (message === null || typeof message !== 'object') return
+        //The objects of the message, without recursion; the primitives are not pushed
+        const stack: object[] = [message]
         const seen: Set<object> = new Set()
-        const visit = (value: unknown): void => {
-            if (value === null || typeof value !== 'object' || seen.has(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return
+        const push = (value: unknown): void => {
+            if (value !== null && typeof value === 'object') stack.push(value)
+        }
+        while (stack.length) {
+            const value: object = stack.pop()!
+            if (seen.has(value)) continue
             seen.add(value)
             if (keys.has(value)) throw new DOMException('A key made in JavaScript in the executables compiled by Bun cannot be sent to another thread: export it (key.export()) and create it there from the export', 'DataCloneError')
-            if (value instanceof Map) value.forEach((entry: unknown, key: unknown): void => { visit(key); visit(entry) })
-            else if (value instanceof Set) value.forEach(visit)
-            else for (const key of Object.keys(value)) visit((value as Record<string, unknown>)[key])
+            if (Array.isArray(value)) {
+                for (let index: number = 0; index < value.length; index++) push(value[index])
+            } else if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+                continue
+            } else if (value instanceof Map) {
+                value.forEach((entry: unknown, key: unknown): void => { push(key); push(entry) })
+            } else if (value instanceof Set) {
+                value.forEach(push)
+            } else {
+                for (const key in value) if (Object.hasOwn(value, key)) push((value as Record<string, unknown>)[key])
+            }
         }
-        visit(message)
     }
 
     /**
