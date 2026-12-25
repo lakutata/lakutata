@@ -4,8 +4,9 @@ English | [中文](README.zh-CN.md)
 
 The `node:crypto` algorithms that some runtimes lack, in JavaScript, with the interface, the results and the errors of
 `node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES-CCM and AES key wrap, with and without
-padding. The executables that `@lakutata/builder` compiles with Bun get these ciphers in `node:crypto` itself, so the
-code of the application and of its dependencies that uses them runs there as it does on Node.js. Applications do not
+padding. In the executables that `@lakutata/builder` compiles with Bun, these ciphers are part of `node:crypto` itself,
+along with the key types Bun lacks (Ed448, X448, EC on secp256k1 and the brainpool r1 curves, RSA-PSS), so application
+and dependency code that uses them runs there as it does on Node.js. Applications do not
 need to install the package: the builder includes it in the executables, and `@lakutata/security` uses it where the
 runtime has no native implementation (the Argon2id hashes of `PasswordHash`).
 
@@ -84,6 +85,18 @@ OpenSSL gives to ciphers Bun has under other names (`aes128`, `des3`, `id-aes128
 stay native. Triple DES in the CFB and OFB modes and the Triple DES key wrap are left out: they throw an error that
 names the cipher and suggests AES-GCM or ChaCha20-Poly1305.
 
+The executables also get the key types Bun lacks: Ed448, X448, EC keys on secp256k1, brainpoolP256r1, brainpoolP384r1
+and brainpoolP512r1, and RSA-PSS keys. In `node:crypto` you can generate them, and import and export them in the formats
+Node.js supports for each type (PEM, DER, JWK, encrypted or not). Ed448, EC and RSA-PSS keys sign and verify
+(`crypto.sign` and `crypto.verify`, Ed448 with an optional context; EC and RSA-PSS also with `createSign` and
+`createVerify`), and X448 and EC keys derive shared secrets (`crypto.diffieHellman`, and `createECDH` for EC). In
+`crypto.subtle`, Ed448 and X448 work as they do on Node.js: generation, import and export in the formats Node.js
+supports, signatures with an optional context, `deriveBits`, `deriveKey`, `wrapKey`, `unwrapKey` and `getPublicKey`.
+`KeyObject.from()` and `keyObject.toCryptoKey()` convert between their key objects and CryptoKeys.
+
+These keys and their CryptoKeys stay in the thread that created them: passing one to `postMessage()`, `structuredClone()`
+or a worker's `workerData` throws a `DataCloneError`. To use a key in another thread, export it and import it there.
+
 ## API
 
 | Export | What it is |
@@ -106,5 +119,6 @@ authentication throws `Error: Unsupported state or unable to authenticate data` 
 ## License
 
 MIT. The ChaCha20 block function, Poly1305, Argon2 and the elliptic curves come from `@noble/ciphers`, `@noble/hashes`
-and `@noble/curves` (MIT), included as they are published; the cipher objects and the errors follow those of Node.js (MIT), and the CCM mode the one of OpenSSL
-(Apache License 2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+and `@noble/curves` (MIT), included as they are published. The cipher objects, the keys, Ed448 and X448 in
+`crypto.subtle` and the errors follow Node.js (MIT), parts of which come from webidl-conversions (BSD-2-Clause) and Deno
+(MIT); the CCM mode follows OpenSSL (Apache License 2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

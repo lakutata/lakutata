@@ -104,7 +104,17 @@ The cipher objects and the checks of the arguments: `src/lib/ciphers/Ciphers.ts`
 (`CipherBase`); the errors: `src/lib/internal/NodeErrors.ts` and `src/lib/ciphers/CipherErrors.ts`, from
 `lib/internal/errors.js` and `lib/internal/validators.js`. The keys: `src/lib/keys/KeyEncodings.ts` and
 `src/lib/keys/JsKeys.ts`, from `lib/internal/crypto/keys.js` (`parseKeyFormat`, `parseKeyType`, `parseKeyEncoding`,
-`prepareAsymmetricKey`, `getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`).
+`prepareAsymmetricKey`, `getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`);
+`src/lib/keys/KeyGeneration.ts`, from `lib/internal/crypto/keygen.js` (`createJob`, `parseKeyEncoding`); the checks of
+the arguments of `sign`, `verify` and `diffieHellman` in `src/lib/KeyPatch.ts` and `src/lib/keys/KeyAgreement.ts`, from
+`lib/internal/crypto/sig.js` (`signOneShot`, `verifyOneShot`) and `lib/internal/crypto/diffiehellman.js`. Ed448 and X448
+in `crypto.subtle`: `src/lib/keys/WebCrypto.ts`, from `lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`,
+`SubtleCrypto.supports`), `lib/internal/crypto/cfrg.js`, `ecdhDeriveBits` of `lib/internal/crypto/diffiehellman.js`, the
+`toCryptoKey()` of `lib/internal/crypto/keys.js` and the checks of the usages of `lib/internal/crypto/ec.js`, `rsa.js`,
+`ml_dsa.js` and `ml_kem.js`; `src/lib/keys/WebIdl.ts`, from `lib/internal/crypto/webidl.js`, `lib/internal/webidl.js`
+and `lib/internal/crypto/util.js` (`normalizeAlgorithm`, the definitions of the algorithms, `getKeyLength`). Node.js
+adapted those conversions from webidl-conversions and Deno, and `normalizeAlgorithm` from Deno (`ext/crypto/00_crypto.js`):
+their notices follow.
 
 Modifications: rewritten in TypeScript, on implementations of the ciphers and the keys in JavaScript instead of OpenSSL.
 
@@ -114,7 +124,56 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## webidl-conversions (through Node.js)
+
+The conversions of the arguments of SubtleCrypto in `src/lib/keys/WebIdl.ts`, ported from `lib/internal/crypto/webidl.js`
+of Node.js 24.11.1, which adapts them from https://github.com/jsdom/webidl-conversions.
+
+```
+The BSD 2-Clause License
+
+Copyright (c) 2014, Domenic Denicola
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Deno (through Node.js)
+
+The conversions of the arguments of SubtleCrypto and the normalization of the algorithms in `src/lib/keys/WebIdl.ts`,
+ported from `lib/internal/crypto/webidl.js` and `lib/internal/crypto/util.js` of Node.js 24.11.1, which adapt them from
+https://github.com/denoland/deno.
+
+```
+MIT License
+
+Copyright 2018-2026 the Deno authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## OpenSSL
 

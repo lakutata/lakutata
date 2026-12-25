@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、AES-CCM，以及带填充和不带填充的 AES 密钥包装。`@lakutata/builder` 用 Bun 编译的可执行文件，其 `node:crypto` 本身就带有这些算法，应用和依赖包中用到这些算法的代码，在可执行文件里的运行结果与在 Node.js 上相同。应用不需要安装这个包：打包工具会把它放进可执行文件，`@lakutata/security` 在运行时没有原生实现时使用它（`PasswordHash` 的 Argon2id 哈希）。
+用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、AES-CCM，以及带填充和不带填充的 AES 密钥包装。在 `@lakutata/builder` 用 Bun 编译的可执行文件中，`node:crypto` 本身就带有这些算法，还带有 Bun 缺少的密钥类型（Ed448、X448、secp256k1 和 brainpool r1 曲线上的 EC、RSA-PSS），应用和依赖包中用到它们的代码，在可执行文件里的运行结果与在 Node.js 上相同。应用不需要安装这个包：打包工具会把它放进可执行文件，`@lakutata/security` 在运行时没有原生实现时使用它（`PasswordHash` 的 Argon2id 哈希）。
 
 ## 安装
 
@@ -69,6 +69,10 @@ AES-CCM 和密钥包装中的 AES 分组运算使用运行时的原生 AES，外
 
 `@lakutata/builder` 在每个可执行文件（及其每个 worker 线程）启动时，把这些算法加入 Bun 的 `node:crypto`。`crypto.getCiphers()` 会列出它们，`crypto.getCipherInfo()` 会给出它们的信息；OpenSSL 为 Bun 已有算法起的其他名称（`aes128`、`des3`、`id-aes128-GCM` 等）也可以使用。Bun 已有的算法仍使用原生实现。CFB、OFB 模式的三重 DES 和三重 DES 密钥包装不提供：调用时抛出错误，说明是哪个算法，并建议改用 AES-GCM 或 ChaCha20-Poly1305。
 
+可执行文件还带有 Bun 缺少的密钥类型：Ed448、X448，secp256k1、brainpoolP256r1、brainpoolP384r1、brainpoolP512r1 曲线上的 EC 密钥，以及 RSA-PSS 密钥。在 `node:crypto` 中可以生成这些密钥，并按 Node.js 对各类型支持的格式导入导出（PEM、DER、JWK，加密或不加密）。Ed448、EC 和 RSA-PSS 密钥可以签名和验签（`crypto.sign`、`crypto.verify`，Ed448 可带上下文；EC 和 RSA-PSS 还可以用 `createSign`、`createVerify`），X448 和 EC 密钥可以计算共享密钥（`crypto.diffieHellman`，EC 还可以用 `createECDH`）。`crypto.subtle` 中的 Ed448 和 X448 与 Node.js 上的用法相同：生成，按 Node.js 支持的格式导入导出，签名和验签（可带上下文），`deriveBits`、`deriveKey`、`wrapKey`、`unwrapKey` 和 `getPublicKey`。`KeyObject.from()` 和 `keyObject.toCryptoKey()` 可以在密钥对象和 CryptoKey 之间转换。
+
+这些密钥及其 CryptoKey 只能在创建它们的线程中使用：把它们交给 `postMessage()`、`structuredClone()` 或 worker 的 `workerData` 时会抛出 `DataCloneError`。要在其他线程中使用某个密钥，先把它导出，再在那个线程里导入。
+
 ## API
 
 | 导出 | 说明 |
@@ -88,4 +92,4 @@ AES-CCM 和密钥包装中的 AES 分组运算使用运行时的原生 AES，外
 
 ## 许可证
 
-MIT。ChaCha20 的分组函数、Poly1305、Argon2 和椭圆曲线来自 `@noble/ciphers`、`@noble/hashes` 和 `@noble/curves`（MIT），按发布时的原样收录；加密对象和报错依照 Node.js（MIT），CCM 模式依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。ChaCha20 的分组函数、Poly1305、Argon2 和椭圆曲线来自 `@noble/ciphers`、`@noble/hashes` 和 `@noble/curves`（MIT），按发布时的原样收录。加密对象、密钥、`crypto.subtle` 中的 Ed448 和 X448 以及报错依照 Node.js（MIT），其中一部分来自 webidl-conversions（BSD-2-Clause）和 Deno（MIT）；CCM 模式依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
