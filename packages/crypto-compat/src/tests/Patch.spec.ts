@@ -99,4 +99,19 @@ describe('the patch of node:crypto', (): void => {
         assert.ok(create('chacha20', Buffer.alloc(32), Buffer.alloc(16)) instanceof Cipheriv)
         assert.strictEqual(loads, 1)
     })
+
+    it('keeps the shape of the native functions: their names and lengths, no prototype, not constructors', (): void => {
+        const patched: PatchedCrypto = runtime()
+        //The lengths of the functions of Bun
+        const lengths: Record<keyof PatchedCrypto, number> = {createCipheriv: 4, createDecipheriv: 4, getCiphers: 0, getCipherInfo: 1}
+        for (const [name, length] of Object.entries(lengths)) Object.defineProperty(patched[name as keyof PatchedCrypto], 'length', {value: length})
+        const natives: PatchedCrypto = {...patched}
+        patchCrypto(patched, (): CipherImplementations => ({createCipheriv, createDecipheriv}))
+        for (const name of Object.keys(lengths) as (keyof PatchedCrypto)[]) {
+            assert.notStrictEqual(patched[name], natives[name], name)
+            assert.deepStrictEqual([patched[name].name, patched[name].length], [natives[name].name, natives[name].length], name)
+            assert.ok(!Object.hasOwn(patched[name], 'prototype'), name)
+            assert.throws((): unknown => Reflect.construct(patched[name], []), TypeError, name)
+        }
+    })
 })

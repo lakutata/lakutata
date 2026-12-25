@@ -1,7 +1,7 @@
 /**
  * The cipher objects follow lib/internal/crypto/cipher.js of Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md)
  */
-import {KeyObject} from 'node:crypto'
+import {KeyObject, type webcrypto} from 'node:crypto'
 import {Transform, type TransformCallback, type TransformOptions} from 'node:stream'
 import {StringDecoder} from 'node:string_decoder'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError, stringOption, uintOption} from '../internal/NodeErrors.js'
@@ -340,7 +340,7 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
  * //secret message
  * ```
  */
-export function createCipheriv(algorithm: string, key: string | ArrayBuffer | NodeJS.ArrayBufferView | KeyObject, iv: string | ArrayBuffer | NodeJS.ArrayBufferView | null, options?: TransformOptions & { authTagLength?: number, encoding?: string }): Cipheriv {
+export function createCipheriv(algorithm: string, key: string | ArrayBuffer | NodeJS.ArrayBufferView | KeyObject | webcrypto.CryptoKey, iv: string | ArrayBuffer | NodeJS.ArrayBufferView | null, options?: TransformOptions & { authTagLength?: number, encoding?: string }): Cipheriv {
     return create(false, algorithm, key, iv, options) as Cipheriv
 }
 
@@ -368,7 +368,7 @@ export function createCipheriv(algorithm: string, key: string | ArrayBuffer | No
  * //00112233445566778899aabbccddeeff
  * ```
  */
-export function createDecipheriv(algorithm: string, key: string | ArrayBuffer | NodeJS.ArrayBufferView | KeyObject, iv: string | ArrayBuffer | NodeJS.ArrayBufferView | null, options?: TransformOptions & { authTagLength?: number, encoding?: string }): Decipheriv {
+export function createDecipheriv(algorithm: string, key: string | ArrayBuffer | NodeJS.ArrayBufferView | KeyObject | webcrypto.CryptoKey, iv: string | ArrayBuffer | NodeJS.ArrayBufferView | null, options?: TransformOptions & { authTagLength?: number, encoding?: string }): Decipheriv {
     return create(true, algorithm, key, iv, options) as Decipheriv
 }
 

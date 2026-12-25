@@ -1,13 +1,13 @@
-import {checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry, type CompatCipherInfo} from './ciphers/CipherTable.js'
+import {checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry} from './ciphers/CipherTable.js'
 import {nodeError, type NodeError} from './internal/NodeErrors.js'
 
 /**
- * The ciphers of the package, loaded when one of them is first used
+ * The package's ciphers, loaded when one of them is first used
  */
 export type CipherImplementations = Pick<typeof import('./ciphers/Ciphers.js'), 'createCipheriv' | 'createDecipheriv'>
 
 /**
- * The functions of node:crypto the patch replaces
+ * The node:crypto functions the patch replaces
  */
 export interface PatchedCrypto {
     createCipheriv: (...args: any[]) => any
@@ -47,13 +47,29 @@ function unsupportedCipher(name: string): NodeError {
 }
 
 /**
- * Patch node:crypto (its module object, which every import and require of the thread shares) with the ciphers its
- * runtime lacks: the ciphers of the package, implemented in JavaScript, the other names OpenSSL gives the ciphers it has,
- * and an error giving the reason for the ciphers left out on purpose. The ciphers the runtime has stay native. Run at
- * the start of the executables compiled by Bun (@lakutata/builder), in each thread, before the code of the application;
- * a second run does nothing.
- * @param crypto The module object of node:crypto
- * @param load The ciphers of the package, loaded when one of them is first used
+ * A function with the shape of the native one it replaces, so that the patch is not seen: its name and its length,
+ * and no prototype (a method, as the native functions of Bun have none)
+ * @param native The native function
+ * @param call The implementation, given the receiver and the arguments
+ */
+function shaped(native: (...args: any[]) => any, call: (self: unknown, args: any[]) => any): (...args: any[]) => any {
+    const name: string = native.name
+    const wrapper: (...args: any[]) => any = {
+        [name](this: unknown, ...args: any[]): any {
+            return call(this, args)
+        }
+    }[name]
+    return Object.defineProperty(wrapper, 'length', {value: native.length})
+}
+
+/**
+ * Patch node:crypto (its module object, shared by every import and require in the thread) with the ciphers its
+ * runtime lacks: the package's ciphers, implemented in JavaScript; the OpenSSL names of ciphers the runtime has under
+ * other names; and, for the ciphers left out on purpose, an error that gives the reason. The ciphers the runtime has
+ * stay native. It runs at the start of executables compiled by Bun (@lakutata/builder), in each thread, before the
+ * application code; a second run does nothing.
+ * @param crypto The node:crypto module object
+ * @param load Loads the package's ciphers; called when one of them is first used
  */
 export function patchCrypto(crypto: PatchedCrypto, load: () => CipherImplementations): void {
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
@@ -74,39 +90,37 @@ export function patchCrypto(crypto: PatchedCrypto, load: () => CipherImplementat
     }
     const creation = (decrypt: boolean): (...args: any[]) => any => {
         const nativeCreate: (...args: any[]) => any = decrypt ? native.createDecipheriv : native.createCipheriv
-        return function (this: unknown, ...args: any[]): any {
+        return shaped(nativeCreate, (self: unknown, args: any[]): any => {
             const to: ReturnType<typeof route> = route(args[0])
             if (to === 'package') {
                 implementations ??= load()
                 return decrypt ? implementations.createDecipheriv(args[0], args[1], args[2], args[3]) : implementations.createCipheriv(args[0], args[1], args[2], args[3])
             }
             if (to === 'unsupported') throw unsupportedCipher(args[0])
-            if (to !== 'native') return Reflect.apply(nativeCreate, this, [to.native, ...args.slice(1)])
-            return Reflect.apply(nativeCreate, this, args)
-        }
+            if (to !== 'native') return Reflect.apply(nativeCreate, self, [to.native, ...args.slice(1)])
+            return Reflect.apply(nativeCreate, self, args)
+        })
     }
     const names: string[] = [
         ...nativeNames,
         ...CIPHER_NAMES.filter((name: string): boolean => !has.has(name.toLowerCase())),
         ...[...ALIASES.values()].filter((alias: { name: string, native: string }): boolean => has.has(alias.native) && !has.has(alias.name.toLowerCase())).map((alias: { name: string, native: string }): string => alias.name)
     ].sort()
-    crypto.createCipheriv = Object.defineProperty(creation(false), 'name', {value: 'createCipheriv'})
-    crypto.createDecipheriv = Object.defineProperty(creation(true), 'name', {value: 'createDecipheriv'})
-    crypto.getCiphers = function getCiphers(): string[] {
-        return [...names]
-    }
-    crypto.getCipherInfo = function getCipherInfo(this: unknown, nameOrNid: string | number, options?: { keyLength?: number, ivLength?: number }): unknown {
+    crypto.createCipheriv = creation(false)
+    crypto.createDecipheriv = creation(true)
+    crypto.getCiphers = shaped(native.getCiphers, (): string[] => [...names])
+    crypto.getCipherInfo = shaped(native.getCipherInfo, (self: unknown, args: any[]): unknown => {
         //The native checks of the arguments first
-        const info: unknown = Reflect.apply(native.getCipherInfo, this, [nameOrNid, options])
+        const info: unknown = Reflect.apply(native.getCipherInfo, self, args)
         if (info !== undefined) return info
+        const [nameOrNid, options] = args as [string | number, { keyLength?: number, ivLength?: number } | undefined]
         if (typeof nameOrNid === 'string') {
             const alias: { name: string, native: string } | undefined = ALIASES.get(nameOrNid.toLowerCase())
-            if (alias && has.has(alias.native)) return Reflect.apply(native.getCipherInfo, this, [alias.native, options])
+            if (alias && has.has(alias.native)) return Reflect.apply(native.getCipherInfo, self, [alias.native, ...args.slice(1)])
         }
         const entry: CipherEntry | undefined = cipherEntry(nameOrNid)
         if (!entry || has.has(entry.info.name)) return undefined
-        const checked: CompatCipherInfo | undefined = checkedInfo(entry, options?.keyLength, options?.ivLength)
-        return checked
-    }
+        return checkedInfo(entry, options?.keyLength, options?.ivLength)
+    })
     Object.defineProperty(crypto, PATCHED, {value: true})
 }
