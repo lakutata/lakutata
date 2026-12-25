@@ -76,9 +76,9 @@ for template in $TEMPLATES; do
     step "$template: build" bash -c "cd '$directory' && npm run build"
     step "$template: test" bash -c "cd '$directory' && npm test"
     if [ "$template" = "cli" ]; then
-        # The executable runs without node_modules and without Node.js
+        # The executable (its directory, compiled by Bun) runs elsewhere, without node_modules and without Node.js
         step "cli: package:exe" bash -c "cd '$directory' && npm run package:exe"
-        step "cli: executable" expect "^Hello, executable!$" bash -c "cp '$directory/dist/$name' /tmp/ && cd / && env PATH= /tmp/$name greet --name executable"
+        step "cli: executable" expect "^Hello, executable!$" bash -c "cp -R '$directory/dist/$name' /tmp/$name-exe && cd / && env PATH= /tmp/$name-exe/$name greet --name executable"
     fi
 done
 echo "Done"
