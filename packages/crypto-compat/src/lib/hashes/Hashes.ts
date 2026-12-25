@@ -1,13 +1,20 @@
 /**
  * The hash objects of the digests the runtime lacks (SM3), as node:crypto has them: the state of a Hash and of an
- * Hmac, their update(), digest() and copy(), their stream, and crypto.hash(); the checks of their arguments are ported
- * from lib/internal/crypto/hash.js of Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md), the rest from the Hash and
- * Hmac of its src/crypto (a digest computed once, an Hmac whose context is spent by its first digest)
+ * Hmac, their update(), digest() and copy(), their stream, crypto.hash(), and PBKDF2 and HKDF with these digests; the
+ * checks of their arguments are ported from lib/internal/crypto/hash.js, pbkdf2.js and hkdf.js of Node.js 24.11.1 (MIT,
+ * see THIRD_PARTY_NOTICES.md), the rest from the Hash and Hmac of its src/crypto (a digest computed once, an Hmac whose
+ * context is spent by its first digest)
  */
+import {KeyObject} from 'node:crypto'
+import {types} from 'node:util'
 import {hmac} from '../../vendor/noble-hashes/hmac.js'
-import {invalidArgType, invalidArgValue, nodeError, type NodeError, stringOption, validateInteger} from '../internal/NodeErrors.js'
+import {bytesOf, invalidArgType, invalidArgValue, nodeError, type NodeError, outOfRange, stringOption, validateInteger} from '../internal/NodeErrors.js'
 import {normalizeEncoding, secretKeyBytes, stringBytes, viewBytes} from '../internal/Inputs.js'
+import {type WorkerPool} from '../internal/WorkerPool.js'
+import {argon2Pool} from '../argon2/Argon2Pool.js'
+import {type DerivationAnswer} from '../argon2/Argon2Worker.js'
 import {type JsDigest} from './HashTable.js'
+import {digestSize, hkdfBytes, pbkdf2Bytes} from './Kdf.js'
 import {sm3} from './Sm3.js'
 
 /**
@@ -211,4 +218,111 @@ export function oneShotHash(algorithm: string, digest: JsDigest, input: unknown,
     digester.update(typeof input === 'string' ? Buffer.from(input, 'utf8') : viewBytes(input))
     const value: Buffer = Buffer.from(digester.digest())
     return normalized === 'buffer' ? value : value.toString(normalized as BufferEncoding)
+}
+
+/**
+ * The checks of PBKDF2 (check of lib/internal/crypto/pbkdf2.js): the digest first
+ * @param args password, salt, iterations, keylen
+ */
+function pbkdf2Arguments([password, salt, iterations, keylen]: unknown[]): { password: Uint8Array, salt: Uint8Array, iterations: number, keylen: number } {
+    return {
+        password: Uint8Array.from(bytesOf(password, 'password')),
+        salt: Uint8Array.from(bytesOf(salt, 'salt')),
+        iterations: validateInteger(iterations, 'iterations', 1, 2147483647),
+        keylen: validateInteger(keylen, 'keylen', 0, 2147483647)
+    }
+}
+
+/**
+ * `crypto.pbkdf2Sync()` with a digest of the package
+ * @param digest
+ * @param args The arguments of pbkdf2Sync
+ */
+export function pbkdf2Sync(digest: JsDigest, args: unknown[]): Buffer {
+    const {password, salt, iterations, keylen} = pbkdf2Arguments(args)
+    if (!keylen) throw derivationFailed()
+    return Buffer.from(pbkdf2Bytes(digest, password, salt, iterations, keylen))
+}
+
+/**
+ * The error of a job of Node.js whose derivation OpenSSL refused (PBKDF2 or HKDF of no bytes)
+ */
+function derivationFailed(): Error {
+    return new Error('Deriving bits failed')
+}
+
+/**
+ * `crypto.pbkdf2()` with a digest of the package: derived in a worker thread (as the thread pool of Node.js derives),
+ * its callback called later
+ * @param digest
+ * @param args The arguments of pbkdf2
+ */
+export function pbkdf2(digest: JsDigest, args: unknown[]): void {
+    const {password, salt, iterations, keylen} = pbkdf2Arguments(args)
+    const callback: unknown = args[5]
+    if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+    const workers: WorkerPool | undefined = argon2Pool()
+    const derivation: Promise<Uint8Array> = !keylen
+        ? new Promise((_resolve, reject): void => void setImmediate((): void => reject(derivationFailed())))
+        : workers
+        ? workers.run<DerivationAnswer>({kind: 'pbkdf2', digest: digest, password: password, salt: salt, iterations: iterations, keylen: keylen}).then((answer: DerivationAnswer): Uint8Array => {
+            if (answer.error) throw Object.assign(new Error(answer.error.message), {name: answer.error.name})
+            return answer.key!
+        })
+        : new Promise((resolve): void => void setImmediate((): void => resolve(pbkdf2Bytes(digest, password, salt, iterations, keylen))))
+    derivation.then(
+        (key: Uint8Array): void => process.nextTick(callback as (error: Error | null, key?: Buffer) => void, null, Buffer.from(key.buffer, key.byteOffset, key.byteLength)),
+        (error: Error): void => process.nextTick(callback as (error: Error | null) => void, error)
+    )
+}
+
+/**
+ * The checks of HKDF (validateParameters of lib/internal/crypto/hkdf.js), the key read as prepareKey reads it
+ * @param digest
+ * @param args digest, key, salt, info, length
+ */
+function hkdfArguments(digest: JsDigest, [, key, salt, info, length]: unknown[]): { key: Uint8Array, salt: Uint8Array, info: Uint8Array, length: number } {
+    let keyBytes: Uint8Array
+    const tag: unknown = key !== null && typeof key === 'object' ? (key as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] : undefined
+    if (key instanceof KeyObject || tag === 'KeyObject') {
+        keyBytes = secretKeyBytes(key, undefined)
+    } else if (typeof key === 'string' || ArrayBuffer.isView(key) || types.isAnyArrayBuffer(key)) {
+        keyBytes = bytesOf(key, 'ikm')
+    } else {
+        throw invalidArgType('ikm', 'of type string or an instance of SecretKeyObject, ArrayBuffer, TypedArray, DataView, or Buffer', key)
+    }
+    const source = (value: unknown, name: string): Uint8Array => {
+        if (typeof value === 'string' || ArrayBuffer.isView(value) || types.isAnyArrayBuffer(value)) return bytesOf(value, name)
+        throw invalidArgType(name, 'of type string or an instance of ArrayBuffer, TypedArray, DataView, or Buffer', value)
+    }
+    const saltBytes: Uint8Array = source(salt, 'salt')
+    const infoBytes: Uint8Array = source(info, 'info')
+    const checkedLength: number = validateInteger(length, 'length', 0, 9007199254740991)
+    if (infoBytes.byteLength > 1024) throw outOfRange('info', 'must not contain more than 1024 bytes', infoBytes.byteLength)
+    //The job of Node.js: at most 255 blocks
+    if (checkedLength > 255 * digestSize(digest)) throw nodeError(RangeError, 'ERR_CRYPTO_INVALID_KEYLEN', 'Invalid key length')
+    return {key: Uint8Array.from(keyBytes), salt: Uint8Array.from(saltBytes), info: Uint8Array.from(infoBytes), length: checkedLength}
+}
+
+/**
+ * `crypto.hkdfSync()` with a digest of the package: an ArrayBuffer, as Node.js gives it
+ * @param digest
+ * @param args The arguments of hkdfSync
+ */
+export function hkdfSync(digest: JsDigest, args: unknown[]): ArrayBuffer {
+    const {key, salt, info, length} = hkdfArguments(digest, args)
+    if (!length) throw derivationFailed()
+    return hkdfBytes(digest, key, salt, info, length).buffer as ArrayBuffer
+}
+
+/**
+ * `crypto.hkdf()` with a digest of the package: a few HMACs, given to the callback later
+ * @param digest
+ * @param args The arguments of hkdf
+ */
+export function hkdf(digest: JsDigest, args: unknown[]): void {
+    const {key, salt, info, length} = hkdfArguments(digest, args)
+    const callback: unknown = args[5]
+    if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+    setImmediate((): void => length ? (callback as (error: Error | null, key?: ArrayBuffer) => void)(null, hkdfBytes(digest, key, salt, info, length).buffer as ArrayBuffer) : (callback as (error: Error) => void)(derivationFailed()))
 }

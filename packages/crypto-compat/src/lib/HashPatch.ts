@@ -1,6 +1,7 @@
 /**
  * The patch of node:crypto with the digests the runtime lacks (SM3): crypto.createHash, crypto.createHmac,
- * crypto.hash, crypto.getHashes and the deprecated constructors crypto.Hash and crypto.Hmac. The other names go to the
+ * crypto.hash, crypto.getHashes, the deprecated constructors crypto.Hash and crypto.Hmac, and PBKDF2 and HKDF on these
+ * digests. The other names go to the
  * runtime at once; the implementations are loaded when a name is first one of them. Their hash objects are made from
  * the prototypes of the runtime's (`instanceof crypto.Hash` holds, their streams are the same), whose methods are
  * patched (the objects of the package first) when the first one is made.
@@ -27,6 +28,10 @@ export interface PatchedHashCrypto {
     hash?: AnyFunction
     Hash?: AnyFunction
     Hmac?: AnyFunction
+    pbkdf2: AnyFunction
+    pbkdf2Sync: AnyFunction
+    hkdf?: AnyFunction
+    hkdfSync?: AnyFunction
 }
 
 /**
@@ -131,6 +136,15 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
         crypto.hash = shaped(nativeHash, (self: unknown, args: any[]): unknown => {
             const digest: JsDigest | undefined = routed(args[0])
             return digest ? implementation().oneShotHash(args[0], digest, args[1], args[2]) : Reflect.apply(nativeHash, self, args)
+        })
+    }
+    //PBKDF2 and HKDF: the digest of pbkdf2 after the four arguments (a function there is the callback), the first of hkdf
+    for (const [name, position] of [['pbkdf2', 4], ['pbkdf2Sync', 4], ['hkdf', 0], ['hkdfSync', 0]] as const) {
+        const derive: AnyFunction | undefined = native[name]
+        if (typeof derive !== 'function') continue
+        crypto[name] = shaped(derive, (self: unknown, args: any[]): unknown => {
+            const digest: JsDigest | undefined = routed(args[position])
+            return digest ? implementation()[name](digest, args) : Reflect.apply(derive, self, args)
         })
     }
     //The deprecated constructors, called with new or without

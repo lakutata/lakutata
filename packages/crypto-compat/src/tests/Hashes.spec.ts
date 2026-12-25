@@ -42,7 +42,8 @@ describe('the digests implemented in JavaScript', (): void => {
         const lacking = {
             createHash: crypto.createHash, createHmac: crypto.createHmac, hash: (crypto as unknown as { hash: AnyFunction }).hash, Hash: crypto.Hash, Hmac: crypto.Hmac,
             getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name)),
-            createSecretKey: crypto.createSecretKey, generateKeyPairSync: crypto.generateKeyPairSync
+            createSecretKey: crypto.createSecretKey, generateKeyPairSync: crypto.generateKeyPairSync,
+            pbkdf2: crypto.pbkdf2, pbkdf2Sync: crypto.pbkdf2Sync, hkdf: crypto.hkdf, hkdfSync: crypto.hkdfSync
         }
         patchHashes(lacking as unknown as PatchedHashCrypto, (): typeof hashes => hashes)
         assert.deepStrictEqual(lacking.getHashes(), crypto.getHashes())
@@ -76,6 +77,40 @@ describe('the digests implemented in JavaScript', (): void => {
             outcomes.push(hmac ? 'hmac' : (object as crypto.Hash).digest('hex'))
             return outcomes
         }
+        //PBKDF2 and HKDF on SM3, synchronous and not, with invalid arguments
+        let seed: number = 20261228
+        const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
+        const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]
+        const show = (value: unknown): string => value instanceof ArrayBuffer ? `ArrayBuffer ${Buffer.from(value).toString('hex')}` : Buffer.isBuffer(value) ? `Buffer ${value.toString('hex')}` : String(value)
+        const failure = (error: unknown): string => `${(error as Error).constructor.name} ${(error as { code?: string }).code} ${(error as Error).message}`
+        const call = async (environment: typeof crypto | typeof lacking, name: 'pbkdf2Sync' | 'pbkdf2' | 'hkdfSync' | 'hkdf', args: unknown[]): Promise<string> => {
+            try {
+                if (name.endsWith('Sync')) return show((environment[name] as AnyFunction)(...args))
+                return await new Promise((resolve): void => (environment[name] as AnyFunction)(...args, (error: Error | null, key: unknown): void => resolve(error ? `callback ${failure(error)}` : show(key))))
+            } catch (error) {
+                return failure(error)
+            }
+        }
+        //Derived to no bytes: an error from Node.js 22 (Node.js 18 gives no bytes, and limits the length of HKDF to its
+        //largest buffer)
+        const lengths: unknown[] = Number(process.versions.node.split('.')[0]) >= 22 ? [0] : []
+        const hkdfOutOfRange: unknown[] = Number(process.versions.node.split('.')[0]) >= 22 ? [-1] : []
+        for (let index: number = 0; index < 300; index++) {
+            const digest: string = pick(['sm3', 'SM3', 'RSA-SM3', 'sm3WithRSAEncryption'])
+            const bytes = (): unknown => pick<() => unknown>([() => crypto.randomBytes(Math.floor(random() * 80)), () => 'pässword', () => '', () => new Uint8Array(crypto.randomBytes(5)).buffer, () => 5, () => null])()
+            if (random() < 0.5) {
+                const name: 'pbkdf2Sync' | 'pbkdf2' = pick(['pbkdf2Sync', 'pbkdf2'])
+                const args: unknown[] = [bytes(), bytes(), pick([1, 2, 100, 1000, 0, -1, 1.5, '10', 2 ** 31]), pick([...lengths, 1, 16, 32, 33, 64, 100, -1, 2.5, 'x']), digest]
+                assert.strictEqual(await call(lacking, name, args), await call(crypto, name, args), `${name} ${JSON.stringify(args)}`)
+            } else {
+                const name: 'hkdfSync' | 'hkdf' = pick(['hkdfSync', 'hkdf'])
+                //Not a private KeyObject: Node.js aborts (an assertion of its HKDFTraits) where the patch gives an error
+                const key: unknown = pick<() => unknown>([() => crypto.randomBytes(Math.floor(random() * 64)), () => 'key', () => crypto.createSecretKey(crypto.randomBytes(16)), () => new Uint8Array(4).buffer, () => 5])()
+                const args: unknown[] = [digest, key, bytes(), random() < 0.1 ? crypto.randomBytes(1025) : bytes(), pick([...lengths, ...hkdfOutOfRange, 1, 32, 33, 100, 8160, 8161, 1.5, 'x'])]
+                assert.strictEqual(await call(lacking, name, args), await call(crypto, name, args), `${name} ${JSON.stringify(args)}`)
+            }
+        }
+
         //As Node.js 24 (Node.js 18 and 22 let a Hash take data after the end of its stream)
         if (Number(process.versions.node.split('.')[0]) >= 24) for (const hmac of [false, true]) assert.deepStrictEqual(await afterEnd(lacking, hmac), await afterEnd(crypto, hmac))
     })
