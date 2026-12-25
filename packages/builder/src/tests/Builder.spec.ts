@@ -1,11 +1,13 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import crypto from 'node:crypto'
 import {lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
+import {pathToFileURL} from 'node:url'
+import util from 'node:util'
 import {deflateSync} from 'node:zlib'
 import {buildExecutable, buildInstaller, bundleProject, programName} from '../index.js'
 import {BUN_VERSION, builderBun} from '../lib/Executable.js'
@@ -15,6 +17,16 @@ import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
 import {keysProgram} from './support/KeysProgram.js'
 import {compareKeyScenarios, EVALUATOR, type KeyScenarioResult, keyScenarios} from './support/KeyScenarios.js'
+
+/**
+ * The scenarios of the WebCrypto of @lakutata/crypto-compat (its tests, built with it)
+ */
+interface WebCryptoSupport {
+    WEBCRYPTO_EVALUATOR: string
+    webCryptoFixtures(subtle: unknown, iv: string): Promise<unknown>
+    webCryptoScenarios(fixtures: unknown, seed: number, iv: string, features: { getPublicKey: boolean, supports: boolean }): { label: string }[]
+    compareWebCrypto(scenarios: unknown[], expected: unknown[], actual: unknown[]): string[]
+}
 
 const require: NodeJS.Require = createRequire(import.meta.url)
 
@@ -262,7 +274,8 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.match(out.errors.encrypt, /made in JavaScript in the executables compiled by Bun, which crypto\.publicEncrypt\(\) cannot use/)
             assert.match(out.errors.clone, /cannot be sent to another thread/)
             for (const guarded of ['workerData', 'port', 'parentPort']) assert.match(out.errors[guarded], /cannot be sent to another thread/, guarded)
-            assert.match(out.errors.toCryptoKey, /made in JavaScript in the executables compiled by Bun, which WebCrypto cannot use/)
+            //The WebCrypto of Node.js: no CryptoKey of the curves it has not
+            assert.strictEqual(out.errors.toCryptoKey, 'error 9 Unrecognized namedCurve')
             assert.match(out.errors.post, /cannot be sent to another thread/)
             assert.strictEqual(out.errors.jwk, 'error ERR_CRYPTO_JWK_UNSUPPORTED_CURVE Unsupported JWK EC curve: brainpoolP256r1.')
             assert.strictEqual(out.errors.mixed, 'error ERR_CRYPTO_INCOMPATIBLE_KEY Incompatible key types for Diffie-Hellman: ec and ed25519')
@@ -286,6 +299,76 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.deepStrictEqual(compareKeyScenarios(crypto, fixtures, scenarios, expected, actual), [])
             //Each kind of result compared, its errors and its values
             assert.ok(expected.filter((entry: KeyScenarioResult): boolean => entry.error !== undefined).length > 200 && expected.filter((entry: KeyScenarioResult): boolean => entry.error === undefined).length > 600)
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('gives the executables the WebCrypto of Ed448 and X448 with the results of Node.js, on the natives of Bun', {skip: NO_BUN || (typeof (globalThis as { SubtleCrypto?: { supports?: unknown } }).SubtleCrypto?.supports !== 'function' && 'the WebCrypto of Node.js 24')}, async (): Promise<void> => {
+        //The scenarios of the tests of @lakutata/crypto-compat, which run them through its patch in Node.js
+        const support: WebCryptoSupport = await import(pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), 'dist', 'esm', 'tests', 'support', 'WebCryptoScenarios.js')).href)
+        const iv: string = '00112233445566778899aabb'
+        const subtle = crypto.webcrypto.subtle as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+        const fixtures: unknown = await support.webCryptoFixtures(subtle, iv)
+        const scenarios: { label: string }[] = support.webCryptoScenarios(fixtures, 20261226, iv, {getPublicKey: true, supports: true})
+        const environment: string = `{
+            call: (method, ...args) => crypto.webcrypto.subtle[method](...args),
+            supports: (...args) => SubtleCrypto.supports(...args),
+            keyObject: (der, type) => type === 'pkcs8' ? crypto.createPrivateKey({key: Buffer.from(der), format: 'der', type}) : crypto.createPublicKey({key: Buffer.from(der), format: 'der', type}),
+            fromCryptoKey: (key) => crypto.KeyObject.from(key),
+            isCryptoKey: (value) => value instanceof CryptoKey,
+            isKeyObject: (value) => value instanceof crypto.KeyObject
+        }`
+        const run: (environment: unknown, fixtures: unknown, scenarios: unknown) => Promise<unknown[]> = new Function('crypto', `return ${support.WEBCRYPTO_EVALUATOR}`)(crypto)
+        const expected: unknown[] = await run(new Function('crypto', `return ${environment}`)(crypto), fixtures, scenarios)
+        //What a CryptoKey of Node.js shows, and signs through node:crypto
+        const pkcs8: string = (fixtures as { keys: Record<string, { pkcs8: string }> }).keys.ed1.pkcs8
+        const nativeKey: unknown = await subtle.importKey('pkcs8', Buffer.from(pkcs8, 'hex'), 'Ed448', false, ['sign'])
+        const nativeSignature: string = crypto.sign(null, Buffer.from('m'), nativeKey as crypto.KeyObject).toString('hex')
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-webcrypto-'))
+        try {
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'webcrypto', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), `const crypto = require('node:crypto')
+const util = require('node:util')
+const {Worker, MessageChannel} = require('node:worker_threads')
+const tryIt = (call) => { try { call(); return 'no error' } catch (error) { return error.name + ' ' + error.message } }
+const run = ${support.WEBCRYPTO_EVALUATOR}
+const fixtures = ${JSON.stringify(fixtures)}
+run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results) => {
+    const key = await crypto.subtle.importKey('pkcs8', Buffer.from(fixtures.keys.ed1.pkcs8, 'hex'), 'Ed448', false, ['sign'])
+    console.log(key)
+    const keyObject = crypto.KeyObject.from(key)
+    const extra = {
+        inspect: util.inspect(key), nested: util.inspect({key}, {depth: 0}), tag: Object.prototype.toString.call(key),
+        types: [util.types.isCryptoKey(key), util.types.isKeyObject(key), util.types.isKeyObject(keyObject), util.types.isCryptoKey(keyObject)],
+        signature: crypto.sign(null, Buffer.from('m'), key).toString('hex'),
+        clone: tryIt(() => structuredClone({nested: [key]})),
+        port: tryIt(() => new MessageChannel().port1.postMessage(new Set([key]))),
+        workerData: tryIt(() => new Worker('1', {eval: true, workerData: {key}})),
+        hmac: (await crypto.subtle.sign('HMAC', await crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), Buffer.from('m'))).byteLength
+    }
+    console.log('RESULTS ' + JSON.stringify({results, extra}))
+    process.exit(0)
+})
+`)
+            const result = await buildExecutable({project: application})
+            const child = spawnSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 26})
+            const stdout: string = child.stdout.toString()
+            const line: string | undefined = stdout.split('\n').find((entry: string): boolean => entry.startsWith('RESULTS '))
+            assert.ok(line, stdout + child.stderr.toString())
+            const {results, extra} = JSON.parse(line.slice('RESULTS '.length))
+            assert.strictEqual(results.length, scenarios.length)
+            assert.deepStrictEqual(support.compareWebCrypto(scenarios, expected, results), [])
+            //What the executables alone show: their CryptoKeys printed, checked, signing through node:crypto, kept in their thread
+            const shown: string = util.inspect(nativeKey)
+            assert.ok(stdout.startsWith(`${shown}\n`), stdout.slice(0, 300))
+            const {clone, port, workerData, ...others} = extra
+            for (const refused of [clone, port, workerData]) assert.match(refused, /^DataCloneError A key made in JavaScript in the executables compiled by Bun cannot be sent to another thread/)
+            assert.deepStrictEqual(others, {inspect: shown, nested: util.inspect({key: nativeKey}, {depth: 0}), tag: '[object CryptoKey]', types: [true, false, true, false], signature: nativeSignature, hmac: 32})
+            //The warnings of Node.js for its experimental algorithms, once each
+            const stderr: string = child.stderr.toString()
+            for (const name of ['Ed448', 'X448']) assert.strictEqual(stderr.split(`ExperimentalWarning: The ${name} Web Crypto API algorithm is an experimental feature and might change at any time`).length, 2, stderr)
         } finally {
             rmSync(application, {recursive: true, force: true})
         }

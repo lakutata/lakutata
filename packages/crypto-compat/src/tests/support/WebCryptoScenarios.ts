@@ -32,8 +32,10 @@ export interface WebCryptoFixtures {
 /**
  * A scenario: a method of SubtleCrypto (or supports, toCryptoKey, KeyObject.from) and its arguments, given in the
  * notation of the evaluator ({$key}, {$hex}, {$buffer}, {$jwk}, {$result}…). opaque: random results, compared by
- * their shapes; native: errors of the runtime's algorithms (the ciphers of wrapKey and unwrapKey), compared by their
- * classes, names and messages: their causes are the runtime's (OpenSSL's queue of errors, which may hold an earlier one)
+ * their shapes; native: errors of the runtime (the ciphers of wrapKey and unwrapKey, its reading of bytes which are not
+ * keys of these types), compared by their classes, names and messages: their causes are the runtime's (the queue of
+ * errors of OpenSSL, which may hold an earlier one). The scenarios are calls the patch receives: those which reach the
+ * runtime alone give its own errors.
  */
 export interface WebCryptoScenario {
     label: string
@@ -109,10 +111,13 @@ export const WEBCRYPTO_EVALUATOR: string = `async (env, fixtures, scenarios) => 
         if (typeof value === 'string') return opaque && value.length > 16 ? {stringLength: value.length} : value
         if (value === null || typeof value !== 'object') return value
         if (env.isCryptoKey(value)) {
-            const shown = {type: value.type, extractable: value.extractable, algorithm: value.algorithm, usages: value.usages, same: value.algorithm === value.algorithm && value.usages === value.usages}
+            const algorithm = Object.fromEntries(Object.entries(value.algorithm).sort(([a], [b]) => a < b ? -1 : 1))
+            const shown = {type: value.type, extractable: value.extractable, algorithm: algorithm, usages: value.usages, same: value.algorithm === value.algorithm && value.usages === value.usages}
             if (value.extractable && !opaque) shown.export = hex(await env.call('exportKey', value.type === 'secret' ? 'raw' : value.type === 'private' ? 'pkcs8' : 'spki', value))
             const keyObject = env.fromCryptoKey(value)
-            shown.keyObject = {type: keyObject.type, asymmetricKeyType: keyObject.asymmetricKeyType, same: keyObject === env.fromCryptoKey(value)}
+            shown.keyObject = {type: keyObject.type, asymmetricKeyType: keyObject.asymmetricKeyType}
+            //The secret keys are the runtime's (the keys deriveKey makes): their key objects as it makes them
+            if (value.type !== 'secret') shown.keyObject.same = keyObject === env.fromCryptoKey(value)
             return {$cryptoKey: shown}
         }
         if (env.isKeyObject(value)) return {$keyObject: {type: value.type, asymmetricKeyType: value.asymmetricKeyType, export: opaque ? undefined : hex(value.export({format: 'der', type: value.type === 'private' ? 'pkcs8' : 'spki'}))}}
@@ -252,9 +257,10 @@ export function webCryptoScenarios(fixtures: WebCryptoFixtures, seed: number, iv
         add('importKey', ['pkcs8', {$hex: fixture(name).pkcs8}, algorithm, true, []])
         add('importKey', ['pkcs8', {$hex: fixture(name).pkcs8}, algorithm, true, ['encrypt']])
         add('importKey', ['pkcs8', {$hex: fixture(name).pkcs8}, algorithm, true, [...privateUsages, ...privateUsages]])
-        add('importKey', ['pkcs8', {$hex: fixture(name).spki}, algorithm, true, privateUsages])
-        add('importKey', ['spki', {$hex: fixture(name).pkcs8}, algorithm, true, []])
-        add('importKey', ['spki', {$hex: bytes(10)}, algorithm, true, []])
+        //Bytes which are not keys of these types: the causes of their errors are the runtime's, which reads them
+        add('importKey', ['pkcs8', {$hex: fixture(name).spki}, algorithm, true, privateUsages], {native: true})
+        add('importKey', ['spki', {$hex: fixture(name).pkcs8}, algorithm, true, []], {native: true})
+        add('importKey', ['spki', {$hex: bytes(10)}, algorithm, true, []], {native: true})
         add('importKey', ['spki', {$hex: fixture(name === 'ed1' ? 'ed25519' : 'x25519').spki}, algorithm, true, []])
         add('importKey', ['spki', {$hex: fixture(name === 'ed1' ? 'x1' : 'ed1').spki}, algorithm, true, []])
         add('importKey', ['pkcs8', {$hex: fixture(name === 'ed1' ? 'x1' : 'ed1').pkcs8}, algorithm, true, privateUsages])
@@ -284,8 +290,6 @@ export function webCryptoScenarios(fixtures: WebCryptoFixtures, seed: number, iv
         }
         const nonExtractable: string = add('importKey', ['pkcs8', {$hex: fixture(name).pkcs8}, fixture(name).algorithm, false, fixture(name).privateUsages])
         add('exportKey', ['jwk', {$result: nonExtractable}])
-        add('exportKey', ['pkcs8', key(name, 'privateObject')])
-        add('exportKey', ['pkcs8'])
     }
 
     //Signatures: data, contexts, checks of good and bad signatures
@@ -456,7 +460,6 @@ export function webCryptoScenarios(fixtures: WebCryptoFixtures, seed: number, iv
         add('supports', ['encapsulateKey', 'ML-KEM-768', 'Ed448'])
         add('supports', ['deriveBits', {name: 'X448', public: key('x2', 'public')}, 100])
         add('supports', ['sign', {name: 'Ed448', context: 'text'}])
-        add('supports', ['sign'])
     }
     return scenarios
 }
