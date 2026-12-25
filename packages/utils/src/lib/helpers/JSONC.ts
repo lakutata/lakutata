@@ -192,6 +192,7 @@ export class JSONC {
      * ```
      */
     public static parse(text: string, reviver?: (this: any, key: string, value: any) => any): any {
+        //Not Bun.JSONC.parse in the executables compiled by Bun: it takes strings in single quotes
         //A leading BOM is skipped, as TypeScript skips it in a tsconfig.json
         const source: string = String(text)
         const value: any = new JSONCParser(source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source).parse()

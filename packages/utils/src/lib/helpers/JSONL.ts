@@ -213,6 +213,7 @@ export class JSONL {
      * ```
      */
     public static parse(text: string, reviver?: (this: any, key: string, value: any) => any): unknown[] {
+        //Not Bun.JSONL.parse in the executables compiled by Bun: it gives the values before an invalid line, no error
         const parser: LineParser = new LineParser(reviver)
         parser.write(String(text))
         parser.close()

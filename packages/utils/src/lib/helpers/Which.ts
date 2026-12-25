@@ -68,6 +68,7 @@ function candidatesOf(base: string, extensions: string[]): string[] {
  */
 export function which(command: string, options: WhichOptions = {}): string | null {
     if (typeof command !== 'string' || !command.length) return null
+    //Not Bun.which in the executables compiled by Bun: it joins the paths without normalizing them (bin/./tool)
     const cwd: string = path.resolve(options.cwd ?? process.cwd())
     const extensions: string[] = (options.PATHEXT ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     const hasPath: boolean = command.includes('/') || (process.platform === 'win32' && command.includes('\\'))
