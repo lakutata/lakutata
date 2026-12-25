@@ -1,0 +1,368 @@
+/**
+ * The signatures of the keys the runtime lacks, as node:crypto makes and checks them with OpenSSL: Ed448 (RFC 8032,
+ * with a context), ECDSA on secp256k1 and brainpool r1 (DER or IEEE P1363), RSASSA-PSS (EMSA-PSS of RFC 8017 in
+ * JavaScript on the native RSA operation, with the restrictions of the key)
+ */
+import {nodeError, type NodeError} from '../internal/NodeErrors.js'
+import {ed448, WEIERSTRASS} from './Curves.js'
+import {CURVES, type JsCurve, type KeyMaterial, rsaNumbers, rsaPkcs8, rsaSpki} from './KeyFormats.js'
+import {type KeyEncryptionNatives} from './KeyEncryption.js'
+
+/**
+ * The natives of the runtime the signatures use: its digests, its random bytes, its raw RSA operation
+ */
+export interface SignatureNatives extends KeyEncryptionNatives {
+    createPrivateKey(input: { key: Uint8Array, format: 'der', type: 'pkcs8' }): unknown
+
+    createPublicKey(input: { key: Uint8Array, format: 'der', type: 'spki' }): unknown
+
+    privateDecrypt(key: { key: unknown, padding: number }, data: Uint8Array): Uint8Array
+
+    publicEncrypt(key: { key: unknown, padding: number }, data: Uint8Array): Uint8Array
+
+    constants: { RSA_NO_PADDING: number, RSA_PKCS1_PSS_PADDING: number }
+}
+
+/**
+ * The options of a signature, read from the key argument as Node.js reads them
+ */
+export interface SignatureOptions {
+    padding?: number
+    saltLength?: number
+    dsaEncoding: 'der' | 'ieee-p1363'
+    context?: Uint8Array
+}
+
+/**
+ * The salt lengths of OpenSSL with a meaning: the length of the digest; the largest when signing, any when checking;
+ * the largest; the length of the digest at most the largest when signing, any when checking
+ */
+const SALT_DIGEST: number = -1
+const SALT_AUTO: number = -2
+const SALT_MAX: number = -3
+const SALT_AUTO_DIGEST_MAX: number = -4
+
+/**
+ * The error of OpenSSL for a salt length it does not take
+ */
+function invalidSaltLength(): NodeError {
+    return openssl('ERR_OSSL_INVALID_SALT_LENGTH', 'error:1C800070:Provider routines::invalid salt length')
+}
+
+/**
+ * The error of OpenSSL for a salt length below the one of the restrictions of the key
+ */
+function saltTooSmall(): NodeError {
+    return openssl('ERR_OSSL_PSS_SALTLEN_TOO_SMALL', 'error:1C8000AC:Provider routines::pss saltlen too small')
+}
+
+/**
+ * An OpenSSL error, as Node.js gives it
+ * @param code
+ * @param message
+ */
+function openssl(code: string, message: string): NodeError {
+    return nodeError(Error, code, message)
+}
+
+/**
+ * The error of OpenSSL for an operation the type of key cannot do
+ */
+function notSupportedForKeyType(): NodeError {
+    return openssl('ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:03000096:digital envelope routines::operation not supported for this keytype')
+}
+
+/**
+ * The length of a digest of the runtime, or the error of Node.js for a name it does not know
+ * @param natives
+ * @param name
+ */
+export function digestLength(natives: KeyEncryptionNatives, name: string): number {
+    try {
+        return natives.createHash(name).update(new Uint8Array(0)).digest().length
+    } catch {
+        throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${name}`)
+    }
+}
+
+/**
+ * The digest of data
+ * @param natives
+ * @param name
+ * @param data
+ */
+function digestOf(natives: KeyEncryptionNatives, name: string, data: Uint8Array): Uint8Array {
+    return natives.createHash(name).update(data).digest()
+}
+
+/**
+ * MGF1 (RFC 8017, B.2.1)
+ * @param natives
+ * @param digest
+ * @param seed
+ * @param length
+ */
+function mgf1(natives: KeyEncryptionNatives, digest: string, seed: Uint8Array, length: number): Uint8Array {
+    const blocks: Uint8Array[] = []
+    let total: number = 0
+    for (let counter: number = 0; total < length; counter++) {
+        const block: Uint8Array = digestOf(natives, digest, Buffer.concat([seed, Uint8Array.of(counter >>> 24, (counter >>> 16) & 0xFF, (counter >>> 8) & 0xFF, counter & 0xFF)]))
+        blocks.push(block)
+        total += block.length
+    }
+    return Buffer.concat(blocks).subarray(0, length)
+}
+
+/**
+ * The native RSA keys of the RSA-PSS keys (read once)
+ */
+const RSA_KEYS: WeakMap<KeyMaterial, { private?: unknown, public?: unknown }> = new WeakMap()
+
+/**
+ * The native RSA key of an RSA-PSS key (its rsaEncryption form, which the runtime reads)
+ * @param natives
+ * @param material
+ * @param type
+ */
+function rsaKey(natives: SignatureNatives, material: KeyMaterial, type: 'private' | 'public'): unknown {
+    let keys: { private?: unknown, public?: unknown } | undefined = RSA_KEYS.get(material)
+    if (!keys) RSA_KEYS.set(material, keys = {})
+    if (type === 'private') return keys.private ??= natives.createPrivateKey({key: rsaPkcs8(material), format: 'der', type: 'pkcs8'})
+    return keys.public ??= natives.createPublicKey({key: rsaSpki(material), format: 'der', type: 'spki'})
+}
+
+/**
+ * The bits of the modulus of an RSA key
+ * @param material
+ */
+function modulusBits(material: KeyMaterial): number {
+    const {modulus} = rsaNumbers(material)
+    return modulus.length * 8 - Math.clz32(modulus[0]) + 24
+}
+
+/**
+ * The digest and the MGF1 digest of an RSA-PSS signature, checked against the restrictions of the key
+ * @param material
+ * @param algorithm
+ */
+function pssDigests(material: KeyMaterial, algorithm: string | null | undefined): { digest: string, mask: string } {
+    if (!material.pss) {
+        const digest: string = algorithm ?? 'sha256'
+        return {digest: digest, mask: digest}
+    }
+    if (algorithm != null && algorithm.toLowerCase() !== material.pss.hashAlgorithm) throw openssl('ERR_OSSL_DIGEST_NOT_ALLOWED', 'error:1C8000AE:Provider routines::digest not allowed')
+    return {digest: material.pss.hashAlgorithm, mask: material.pss.mgf1HashAlgorithm}
+}
+
+/**
+ * The padding of an RSA-PSS signature: PSS only
+ * @param natives
+ * @param padding
+ */
+function checkPssPadding(natives: SignatureNatives, padding: number | undefined): void {
+    if (padding !== undefined && padding !== natives.constants.RSA_PKCS1_PSS_PADDING) throw openssl('ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE', 'error:1C8000A5:Provider routines::illegal or unsupported padding mode')
+}
+
+/**
+ * The salt length of an RSA-PSS signature made: the one asked (or the key's, or the length of the digest), the
+ * special values of OpenSSL resolved, checked against the restrictions of the key and the size of the key
+ * @param material
+ * @param saltLength
+ * @param hashLength
+ * @param emLength
+ */
+function signingSaltLength(material: KeyMaterial, saltLength: number | undefined, hashLength: number, emLength: number): number {
+    const largest: number = emLength - hashLength - 2
+    //By default the key's, or the length of the digest at most the largest
+    let length: number = saltLength ?? (material.pss ? material.pss.saltLength : SALT_AUTO_DIGEST_MAX)
+    if (length < SALT_AUTO_DIGEST_MAX) throw invalidSaltLength()
+    //A restricted key takes no automatic length
+    if (material.pss && (length === SALT_AUTO || length === SALT_AUTO_DIGEST_MAX)) throw invalidSaltLength()
+    //The largest is not checked against the key's (OpenSSL resolves it after its check)
+    const checked: boolean = length !== SALT_MAX
+    if (length === SALT_DIGEST) length = hashLength
+    else if (length === SALT_AUTO || length === SALT_MAX) length = largest
+    else if (length === SALT_AUTO_DIGEST_MAX) length = Math.min(hashLength, largest)
+    if (checked && material.pss && length < material.pss.saltLength) throw saltTooSmall()
+    if (length > largest) throw openssl('ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE', 'error:0200006E:rsa routines::data too large for key size')
+    return length
+}
+
+/**
+ * Sign the digest of a message with an RSA-PSS key: EMSA-PSS-ENCODE, then the native RSA operation
+ * @param natives
+ * @param material
+ * @param algorithm
+ * @param hash The digest of the message, of the digest of the signature
+ * @param options
+ */
+function pssSign(natives: SignatureNatives, material: KeyMaterial, digests: { digest: string, mask: string }, hash: Uint8Array, options: SignatureOptions): Buffer {
+    checkPssPadding(natives, options.padding)
+    const bits: number = modulusBits(material) - 1
+    const emLength: number = Math.ceil(bits / 8)
+    const hashLength: number = hash.length
+    if (emLength < hashLength + 2) throw openssl('ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE', 'error:0200006E:rsa routines::data too large for key size')
+    const saltLength: number = signingSaltLength(material, options.saltLength, hashLength, emLength)
+    const salt: Uint8Array = natives.randomBytes(saltLength)
+    const h: Uint8Array = digestOf(natives, digests.digest, Buffer.concat([new Uint8Array(8), hash, salt]))
+    const db: Uint8Array = new Uint8Array(emLength - hashLength - 1)
+    db[db.length - saltLength - 1] = 1
+    db.set(salt, db.length - saltLength)
+    const mask: Uint8Array = mgf1(natives, digests.mask, h, db.length)
+    for (let index: number = 0; index < db.length; index++) db[index] ^= mask[index]
+    db[0] &= 0xFF >>> (8 * emLength - bits)
+    const em: Uint8Array = Buffer.concat([db, h, Uint8Array.of(0xBC)])
+    const size: number = Math.ceil(modulusBits(material) / 8)
+    const block: Uint8Array = Buffer.concat([new Uint8Array(size - em.length), em])
+    return Buffer.from(natives.privateDecrypt({key: rsaKey(natives, material, 'private'), padding: natives.constants.RSA_NO_PADDING}, block))
+}
+
+/**
+ * Check an RSA-PSS signature of the digest of a message: the native RSA operation, then EMSA-PSS-VERIFY with the salt
+ * length asked (or the key's), or any length (RSA_PSS_SALTLEN_AUTO) not shorter than the key's
+ * @param natives
+ * @param material
+ * @param digests
+ * @param hash
+ * @param signature
+ * @param options
+ */
+function pssVerify(natives: SignatureNatives, material: KeyMaterial, digests: { digest: string, mask: string }, hash: Uint8Array, signature: Uint8Array, options: SignatureOptions): boolean {
+    checkPssPadding(natives, options.padding)
+    const hashLength: number = hash.length
+    const bits: number = modulusBits(material) - 1
+    const emLength: number = Math.ceil(bits / 8)
+    //By default the key's, or any length; undefined for any
+    let expected: number | undefined = options.saltLength ?? material.pss?.saltLength ?? SALT_AUTO
+    if (expected < SALT_AUTO_DIGEST_MAX) throw invalidSaltLength()
+    //The largest is not checked against the key's, as when signing
+    const checked: boolean = expected !== SALT_MAX
+    if (expected === SALT_DIGEST) expected = hashLength
+    else if (expected === SALT_MAX) expected = emLength - hashLength - 2
+    else if (expected === SALT_AUTO || expected === SALT_AUTO_DIGEST_MAX) expected = undefined
+    if (checked && material.pss && expected !== undefined && expected < material.pss.saltLength) throw saltTooSmall()
+    const size: number = Math.ceil(modulusBits(material) / 8)
+    if (signature.length !== size) return false
+    let block: Uint8Array
+    try {
+        block = natives.publicEncrypt({key: rsaKey(natives, material, 'public'), padding: natives.constants.RSA_NO_PADDING}, signature)
+    } catch {
+        return false
+    }
+    const em: Uint8Array = block.subarray(block.length - emLength)
+    if (block.length - emLength && block[0] !== 0) return false
+    if (emLength < hashLength + 2 || em[emLength - 1] !== 0xBC) return false
+    const db: Uint8Array = new Uint8Array(em.subarray(0, emLength - hashLength - 1))
+    const h: Uint8Array = em.subarray(emLength - hashLength - 1, emLength - 1)
+    if (db[0] & ~(0xFF >>> (8 * emLength - bits))) return false
+    const mask: Uint8Array = mgf1(natives, digests.mask, h, db.length)
+    for (let index: number = 0; index < db.length; index++) db[index] ^= mask[index]
+    db[0] &= 0xFF >>> (8 * emLength - bits)
+    let separator: number = 0
+    while (separator < db.length && db[separator] === 0) separator++
+    if (separator === db.length || db[separator] !== 1) return false
+    const salt: Uint8Array = db.subarray(separator + 1)
+    if (expected !== undefined && salt.length !== expected) return false
+    if (expected === undefined && material.pss && salt.length < material.pss.saltLength) return false
+    const recomputed: Uint8Array = digestOf(natives, digests.digest, Buffer.concat([new Uint8Array(8), hash, salt]))
+    return Buffer.compare(Buffer.from(recomputed), Buffer.from(h)) === 0
+}
+
+/**
+ * The curve of noble of an EC key
+ * @param material
+ */
+function curveOf(material: KeyMaterial): (typeof WEIERSTRASS)[JsCurve] {
+    return WEIERSTRASS[material.curve as JsCurve]
+}
+
+/**
+ * Sign data, as `crypto.sign()` does with OpenSSL (its arguments checked by the caller)
+ * @param natives
+ * @param algorithm The digest; null for Ed448, SHA-256 for EC and RSA-PSS without one
+ * @param data
+ * @param material A private key
+ * @param options
+ */
+export function signData(natives: SignatureNatives, algorithm: string | null | undefined, data: Uint8Array, material: KeyMaterial, options: SignatureOptions): Buffer {
+    if (algorithm != null) digestLength(natives, algorithm)
+    if (material.kind !== 'ed448' && options.context?.length) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Context parameter is unsupported')
+    if (material.kind === 'x448') throw notSupportedForKeyType()
+    if (material.kind === 'ed448') {
+        //A digest is refused, unless a context is given (OpenSSL then signs the message, its digest ignored)
+        if (algorithm != null && !options.context?.length) throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
+        return Buffer.from(ed448.sign(data, material.privateKey!, options.context ? {context: options.context} : {}))
+    }
+    if (material.kind === 'ec') return signDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), options)
+    const digests = pssDigests(material, algorithm)
+    return pssSign(natives, material, digests, digestOf(natives, digests.digest, data), options)
+}
+
+/**
+ * Sign a digest (of `sign.sign()`, which hashed the data), with an EC or an RSA-PSS key
+ * @param natives
+ * @param material
+ * @param hash
+ * @param options
+ * @param algorithm The digest, for an RSA-PSS key
+ */
+export function signDigest(natives: SignatureNatives, material: KeyMaterial, hash: Uint8Array, options: SignatureOptions, algorithm?: string): Buffer {
+    if (material.kind === 'ec') {
+        const signature: Uint8Array = curveOf(material).sign(hash, material.privateKey!, {prehash: false, extraEntropy: true, format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
+        return Buffer.from(signature)
+    }
+    if (material.kind === 'rsa-pss') return pssSign(natives, material, pssDigests(material, algorithm), hash, options)
+    throw nodeError(Error, 'ERR_CRYPTO_UNSUPPORTED_OPERATION', 'Unsupported crypto operation')
+}
+
+/**
+ * Check a signature, as `crypto.verify()` does with OpenSSL: `false` for a signature which does not match or is not
+ * one
+ * @param natives
+ * @param algorithm
+ * @param data
+ * @param material A public key, or a private key (its public key)
+ * @param signature
+ * @param options
+ */
+export function verifyData(natives: SignatureNatives, algorithm: string | null | undefined, data: Uint8Array, material: KeyMaterial, signature: Uint8Array, options: SignatureOptions): boolean {
+    if (algorithm != null) digestLength(natives, algorithm)
+    if (material.kind !== 'ed448' && options.context?.length) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Context parameter is unsupported')
+    if (material.kind === 'x448') throw notSupportedForKeyType()
+    if (material.kind === 'ed448') {
+        if (algorithm != null && !options.context?.length) throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
+        if (signature.length !== 114) return false
+        try {
+            return ed448.verify(signature, data, material.publicKey, {context: options.context ?? new Uint8Array(0), zip215: false})
+        } catch {
+            return false
+        }
+    }
+    if (material.kind === 'ec') return verifyDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), signature, options)
+    const digests = pssDigests(material, algorithm)
+    return pssVerify(natives, material, digests, digestOf(natives, digests.digest, data), signature, options)
+}
+
+/**
+ * Check the signature of a digest (of `verify.verify()`), with an EC or an RSA-PSS key
+ * @param natives
+ * @param material
+ * @param hash
+ * @param signature
+ * @param options
+ * @param algorithm The digest, for an RSA-PSS key
+ */
+export function verifyDigest(natives: SignatureNatives, material: KeyMaterial, hash: Uint8Array, signature: Uint8Array, options: SignatureOptions, algorithm?: string): boolean {
+    if (material.kind === 'ec') {
+        const size: number = CURVES[material.curve as JsCurve].size
+        if (options.dsaEncoding === 'ieee-p1363' && signature.length !== size * 2) return false
+        try {
+            //OpenSSL takes the signatures with a high S too
+            return curveOf(material).verify(signature, hash, material.publicKey, {prehash: false, lowS: false, format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
+        } catch {
+            return false
+        }
+    }
+    if (material.kind === 'rsa-pss') return pssVerify(natives, material, pssDigests(material, algorithm), hash, signature, options)
+    throw nodeError(Error, 'ERR_CRYPTO_UNSUPPORTED_OPERATION', 'Unsupported crypto operation')
+}

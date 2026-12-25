@@ -396,6 +396,17 @@ function rsaPublicFromPrivate(der: Uint8Array): Uint8Array {
 }
 
 /**
+ * The RSAPrivateKey and the RSAPublicKey of the PrivateKeyInfo of an RSA key (rsaEncryption), as the runtime exports it
+ * @param der
+ */
+export function readRsaPkcs8(der: Uint8Array): { privateKey: Uint8Array, publicKey: Uint8Array } {
+    const [, algorithm, privateKey] = sequenceOf(readOnly(der, TAG.SEQUENCE), [TAG.INTEGER, TAG.SEQUENCE, TAG.OCTET_STRING, undefined, undefined], 3)
+    const [identifier] = sequenceOf(algorithm, [TAG.OID, TAG.NULL], 1)
+    if (oidText(identifier.content) !== OID.rsaEncryption) throw new DerError('Not an RSA key')
+    return {privateKey: new Uint8Array(privateKey.content), publicKey: rsaPublicFromPrivate(privateKey.content)}
+}
+
+/**
  * The modulus and the public exponent of an RSA-PSS key
  * @param material
  */
