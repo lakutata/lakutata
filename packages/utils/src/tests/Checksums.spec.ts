@@ -1,6 +1,8 @@
 import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import zlib from 'node:zlib'
+import {crcOf} from '../lib/helpers/internal/Crc.js'
+import {xxHash64Reference} from './support/XXH64Reference.js'
 import {crc32, crc32c} from '../lib/helpers/CRC32.js'
 import {xxHash32, xxHash64} from '../lib/helpers/XXHash.js'
 
@@ -59,9 +61,24 @@ describe('The checksums and the non-cryptographic hashes', (): void => {
         for (let round: number = 0; round < 200; round++) {
             const data: Uint8Array = bytes(Math.floor(random() * 5000))
             const initial: number = round % 3 ? 0 : Math.floor(random() * 0xFFFFFFFF)
+            //The one in JavaScript too (crc32 uses the native one where there is one)
+            if (native.crc32) assert.strictEqual(crcOf(data, initial, 0xEDB88320), native.crc32(data, initial))
             if (native.crc32) assert.strictEqual(crc32(data, initial), native.crc32(data, initial))
             if (native.crc32c) assert.strictEqual(crc32c(data, initial), native.crc32c(data, initial))
         }
+    })
+
+    it('give the XXH64 of the implementation on BigInt, on 32-bit halves, for random data and seeds', (): void => {
+        for (let round: number = 0; round < 3000; round++) {
+            //Every length up to 300 (the stripes of 32 bytes, the lanes of 8 and 4, the bytes left), then longer ones
+            const data: Uint8Array = bytes(round < 1500 ? round % 301 : Math.floor(random() * 20000))
+            const seed: bigint = round % 4 === 0 ? 0n : (BigInt(Math.floor(random() * 2 ** 32)) << 32n) | BigInt(Math.floor(random() * 2 ** 32))
+            assert.strictEqual(xxHash64(data, seed), xxHash64Reference(data, seed), `${data.length} ${seed}`)
+        }
+        //The largest seed, and a seed given as a number
+        const data: Uint8Array = bytes(100)
+        assert.strictEqual(xxHash64(data, 0xFFFFFFFFFFFFFFFFn), xxHash64Reference(data, 0xFFFFFFFFFFFFFFFFn))
+        assert.strictEqual(xxHash64(data, Number.MAX_SAFE_INTEGER), xxHash64Reference(data, BigInt(Number.MAX_SAFE_INTEGER)))
     })
 
     it('give the reference values of XXH32 and XXH64, with and without a seed', (): void => {

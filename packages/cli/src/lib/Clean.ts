@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs'
 import {readFile, rm} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import path from 'node:path'
+import {JSONC} from 'lakutata/utils'
 
 /**
  * The paths a clean never removes: the package itself, its sources, its dependencies and its manifest
@@ -20,45 +21,6 @@ export type CleanResult = {
      * The paths which did not exist
      */
     missing: string[]
-}
-
-/**
- * The text of a JSON with comments and trailing commas (a tsconfig.json) as JSON: the comments and the commas before a
- * closing bracket are removed outside of the strings
- * @param text
- */
-function stripJSONC(text: string): string {
-    let output: string = ''
-    for (let index: number = 0; index < text.length; index++) {
-        const char: string = text[index]
-        if (char === '"') {
-            //A string, its escaped quotes included
-            let end: number = index + 1
-            while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1
-            output += text.slice(index, end + 1)
-            index = end
-        } else if (char === '/' && text[index + 1] === '/') {
-            while (index < text.length && text[index] !== '\n') index++
-            output += '\n'
-        } else if (char === '/' && text[index + 1] === '*') {
-            index = text.indexOf('*/', index + 2)
-            if (index < 0) break
-            index++
-        } else if (char === ',') {
-            //A trailing comma: the next character, whitespaces and comments skipped, closes an object or an array
-            let next: number = index + 1
-            for (; ;) {
-                while (next < text.length && /\s/.test(text[next])) next++
-                if (text[next] === '/' && text[next + 1] === '/') next = text.indexOf('\n', next) < 0 ? text.length : text.indexOf('\n', next)
-                else if (text[next] === '/' && text[next + 1] === '*') next = text.indexOf('*/', next + 2) < 0 ? text.length : text.indexOf('*/', next + 2) + 2
-                else break
-            }
-            if (text[next] !== '}' && text[next] !== ']') output += char
-        } else {
-            output += char
-        }
-    }
-    return output
 }
 
 /**
@@ -89,7 +51,7 @@ function extendedConfiguration(from: string, specifier: string): string | undefi
  * @param depth
  */
 async function configurationOutputs(file: string, depth: number = 0): Promise<{ outDir?: string, declarationDir?: string }> {
-    const configuration: { extends?: string | string[], compilerOptions?: Record<string, unknown> } = JSON.parse(stripJSONC(await readFile(file, 'utf8')))
+    const configuration: { extends?: string | string[], compilerOptions?: Record<string, unknown> } = JSONC.parse(await readFile(file, 'utf8'))
     let outputs: { outDir?: string, declarationDir?: string } = {}
     const extended: string[] = configuration.extends === undefined ? [] : Array.isArray(configuration.extends) ? configuration.extends : [configuration.extends]
     if (depth < 8) {

@@ -1,3 +1,6 @@
+import {compiledBun} from './internal/BunNative.js'
+import {isStrictRange, isStrictVersion} from './internal/StrictSemVer.js'
+
 /**
  * Derived from classes/semver.js, classes/comparator.js, classes/range.js, internal/re.js and internal/identifiers.js
  * of semver 7.8.5 (ISC, see THIRD_PARTY_NOTICES.md): its strict parsing (no loose mode), its precedence and its range
@@ -512,6 +515,7 @@ export class SemVer {
      * ```
      */
     public static compare(a: string, b: string): -1 | 0 | 1 {
+        if (compiledBun && isStrictVersion(a) && isStrictVersion(b)) return compiledBun.semver.order(a, b)
         return compareVersions(parseVersion(a), parseVersion(b))
     }
 
@@ -584,6 +588,7 @@ export class SemVer {
      * ```
      */
     public static satisfies(version: string, range: string, options?: SemVerRangeOptions): boolean {
+        if (compiledBun && !options?.includePrerelease && isStrictVersion(version) && isStrictRange(range)) return compiledBun.semver.satisfies(version, range)
         const includePrerelease: boolean = !!options?.includePrerelease
         const alternatives: Comparator[][] | null = parseRange(range, includePrerelease)
         const parts: SemVerParts | null = tryParseVersion(version)

@@ -1,4 +1,4 @@
-import {stripVTControlCharacters} from 'node:util'
+import {stringWidth} from '@lakutata/utils'
 
 /**
  * The wide characters of the terminals: the Chinese, Japanese and Korean ones, the full width forms
@@ -15,8 +15,6 @@ const CLOSING: string = '、。，．：；！？）」』】〕〉》％,.:;!?)
  */
 const OPENING: string = '（「『【〔〈《(\\[{'
 
-const WIDE_CHARACTER: RegExp = new RegExp(`[${WIDE}]`, 'u')
-
 /**
  * The chunks of a line the wrapping keeps whole: a word, or a wide character, with the punctuation opening and
  * closing it
@@ -24,13 +22,12 @@ const WIDE_CHARACTER: RegExp = new RegExp(`[${WIDE}]`, 'u')
 const CHUNK: RegExp = new RegExp(`\\s*[${OPENING}]*(?:[${WIDE}]|[^\\s${WIDE}]+)[${CLOSING}]*`, 'gu')
 
 /**
- * The width of a text in a terminal, the wide characters taking two columns
+ * The width of a text in a terminal (stringWidth of utils: the wide characters and the emoji take two columns, the
+ * combining marks and the escape sequences none)
  * @param text
  */
 export function displayWidth(text: string): number {
-    let width: number = 0
-    for (const character of stripVTControlCharacters(text)) width += WIDE_CHARACTER.test(character) ? 2 : 1
-    return width
+    return stringWidth(text)
 }
 
 /**

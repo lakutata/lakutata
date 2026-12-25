@@ -1,3 +1,5 @@
+import {compiledBun} from './internal/BunNative.js'
+
 /**
  * Derived from lib/parse.js and lib/stringify.js of json5 2.2.3 (MIT, see THIRD_PARTY_NOTICES.md): its grammar, its
  * choice of quotes and its error messages, rewritten as a parser with its own stack
@@ -525,7 +527,16 @@ export class JSON5 {
      * ```
      */
     public static parse(text: string, reviver?: (this: any, key: string, value: any) => any): any {
-        const value: any = new JSON5Parser(String(text)).parse()
+        const source: string = String(text)
+        //Bun gives U+FFFD for a lone surrogate (isWellFormed(), which Bun has); the errors are the ones of the implementation in JavaScript
+        if (compiledBun && typeof reviver !== 'function' && (source as unknown as { isWellFormed(): boolean }).isWellFormed()) {
+            try {
+                return compiledBun.JSON5.parse(source)
+            } catch {
+                //Thrown below
+            }
+        }
+        const value: any = new JSON5Parser(source).parse()
         return typeof reviver === 'function' ? internalize({'': value}, '', reviver) : value
     }
 

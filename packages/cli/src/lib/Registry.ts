@@ -1,6 +1,7 @@
 import {mkdir, readdir, readFile, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {Settings} from './Settings.js'
+import {SemVer} from 'lakutata/utils'
 
 /**
  * A version of a package on the registry
@@ -35,20 +36,7 @@ function versionParts(version: string): { numbers: number[], prerelease: string[
  * @param b
  */
 export function compareVersions(a: string, b: string): number {
-    const [x, y] = [versionParts(a)!, versionParts(b)!]
-    const numbers: number = x.numbers[0] - y.numbers[0] || x.numbers[1] - y.numbers[1] || x.numbers[2] - y.numbers[2]
-    if (numbers) return numbers
-    if (!x.prerelease.length || !y.prerelease.length) return y.prerelease.length - x.prerelease.length
-    for (let index: number = 0; index < Math.max(x.prerelease.length, y.prerelease.length); index++) {
-        const [left, right] = [x.prerelease[index], y.prerelease[index]]
-        if (left === undefined || right === undefined) return left === undefined ? -1 : 1
-        if (left === right) continue
-        const [leftNumber, rightNumber] = [/^\d+$/.test(left), /^\d+$/.test(right)]
-        if (leftNumber && rightNumber) return Number(left) - Number(right)
-        if (leftNumber !== rightNumber) return leftNumber ? -1 : 1
-        return left < right ? -1 : 1
-    }
-    return 0
+    return SemVer.compare(a, b)
 }
 
 /**

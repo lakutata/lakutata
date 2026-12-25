@@ -4,6 +4,7 @@ import util from 'node:util'
 import escapeHtmlReference from 'escape-html'
 import {parseEnv} from '../lib/helpers/ParseEnv.js'
 import {escapeHTML, escapeRegExp} from '../lib/helpers/Escape.js'
+import {escapeRegExpText} from '../lib/helpers/internal/EscapeRegExp.js'
 
 /**
  * A pseudo random generator with a seed (mulberry32)
@@ -95,11 +96,13 @@ describe('The escapes of HTML and of regular expressions', (): void => {
     it('gives what RegExp.escape gives, for every character of the BMP and random texts', {skip: !nativeEscape && 'compared with RegExp.escape (Node.js 24)'}, (): void => {
         for (let code: number = 0; code <= 0xFFFF; code++) {
             const character: string = String.fromCharCode(code)
-            assert.strictEqual(escapeRegExp(character), nativeEscape!(character), `U+${code.toString(16)}`)
-            assert.strictEqual(escapeRegExp(`-${character}`), nativeEscape!(`-${character}`), `-U+${code.toString(16)}`)
+            //The one in JavaScript (escapeRegExp uses the native one where there is one)
+            assert.strictEqual(escapeRegExpText(character), nativeEscape!(character), `U+${code.toString(16)}`)
+            assert.strictEqual(escapeRegExpText(`-${character}`), nativeEscape!(`-${character}`), `-U+${code.toString(16)}`)
         }
         for (let round: number = 0; round < 3000; round++) {
             const text: string = randomText(Math.floor(random() * 30))
+            assert.strictEqual(escapeRegExpText(text), nativeEscape!(text), JSON.stringify(text))
             assert.strictEqual(escapeRegExp(text), nativeEscape!(text), JSON.stringify(text))
         }
     })
@@ -116,9 +119,12 @@ describe('The escapes of HTML and of regular expressions', (): void => {
             //Without lone surrogates: the u and v flags match code points
             const text: string = randomText(Math.floor(random() * 30)).replace(/[\ud800-\udfff]/g, 'x')
             for (const flag of flags) {
-                const expression: RegExp = new RegExp(`^${escapeRegExp(text)}$`, flag)
-                assert.ok(expression.test(text), `${JSON.stringify(text)} /${flag}`)
-                if (text.length) assert.ok(!expression.test(`${text}!`), `${JSON.stringify(text)} /${flag}`)
+                //The function, native where the runtime has RegExp.escape, and the one in JavaScript
+                for (const escape of [escapeRegExp, escapeRegExpText]) {
+                    const expression: RegExp = new RegExp(`^${escape(text)}$`, flag)
+                    assert.ok(expression.test(text), `${JSON.stringify(text)} /${flag}`)
+                    if (text.length) assert.ok(!expression.test(`${text}!`), `${JSON.stringify(text)} /${flag}`)
+                }
             }
         }
         assert.throws((): unknown => escapeRegExp(1 as unknown as string), TypeError)

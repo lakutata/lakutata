@@ -1,3 +1,4 @@
+import {compiledBun} from './internal/BunNative.js'
 import {
     MAX,
     NIL,
@@ -197,6 +198,8 @@ export class UUID {
     public static v7(options?: UUIDVersion7Options, buf?: undefined, offset?: number): string
     public static v7<TBuf extends Uint8Array = Uint8Array>(options: UUIDVersion7Options | undefined, buf: TBuf, offset?: number): TBuf
     public static v7(options?: UUIDVersion7Options, buf?: any, offset?: number): any {
+        //Without options, in the executables compiled by Bun: the generator of Bun, monotonic too, with a sequence of its own
+        if (compiledBun && options === undefined && buf === undefined && offset === undefined) return compiledBun.randomUUIDv7()
         return v7(options, buf, offset)
     }
 
