@@ -772,23 +772,23 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     })
 
     /**
-     * The error of the RSA encryption for a key made here, none of which is an RSA key: Node.js's checks of the key
-     * and the arguments, then its error for the type
+     * The error of the RSA encryption for a key of a type implemented here, none of which is an RSA key: Node.js's
+     * checks of the arguments, then its error for the type
      * @param name
      * @param options
-     * @param given The key object or the CryptoKey
+     * @param material The key, read as the operation reads it (its type checked)
      * @param buffer
      */
-    const encryptionRefused = (name: string, options: unknown, given: unknown, buffer: unknown): Error => {
-        const material: KeyMaterial = isJsCryptoKey(given) ? cryptoKeys.get(given)!.material : lookup(given)!
-        const kind: 'private' | 'public' = name.startsWith('private') ? 'private' : 'public'
-        if (kind === 'private' && material.type !== 'private') return nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${material.type}, expected private.`)
-        const {oaepHash, oaepLabel, encoding} = options === given ? {} as Record<string, undefined> : options as { oaepHash?: unknown, oaepLabel?: unknown, encoding?: string }
+    const encryptionRefused = (name: string, options: unknown, material: KeyMaterial, buffer: unknown): Error => {
+        const {oaepHash, oaepLabel, encoding} = options !== null && typeof options === 'object' && !isJsKey(options) ? options as { oaepHash?: unknown, oaepLabel?: unknown, encoding?: string } : {} as Record<string, undefined>
         if (oaepHash !== undefined && typeof oaepHash !== 'string') return invalidArgType('key.oaepHash', 'of type string', oaepHash)
         if (oaepLabel !== undefined) bytesOf(oaepLabel, 'key.oaepLabel', encoding)
         bytesOf(buffer, 'buffer', encoding)
         if (material.kind !== 'rsa-pss') return nodeError(Error, 'ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:03000096:digital envelope routines::operation not supported for this keytype')
-        return name === 'privateEncrypt' ? nodeError(Error, 'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE', 'error:1C8000A5:Provider routines::illegal or unsupported padding mode') : nodeError(Error, 'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:1C8000B2:Provider routines::operation not supported for this keytype')
+        if (name !== 'privateEncrypt') return nodeError(Error, 'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:1C8000B2:Provider routines::operation not supported for this keytype')
+        //PSS itself with a digest of OAEP: OpenSSL fails without an error of its own
+        const padding: unknown = (options as { padding?: unknown } | null)?.padding
+        return padding === crypto.constants.RSA_PKCS1_PSS_PADDING && oaepHash !== undefined ? new Error('error:00000000:lib(0)::reason(0)') : nodeError(Error, 'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE', 'error:1C8000A5:Provider routines::illegal or unsupported padding mode')
     }
     //The RSA encryption of the runtime cannot use the keys made here. OAEP on a digest the runtime lacks is done here,
     //with the runtime's keys; the other paddings take no digest of OAEP and are given to the runtime with another,
@@ -799,8 +799,11 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const decrypts: boolean = name === 'privateDecrypt'
         crypto[name] = shaped(operation, (self: unknown, args: any[]): unknown => {
             const [options, buffer] = args
-            const given: unknown = isJsKey(options) ? options : (options as { key?: unknown } | null)?.key
-            if (isJsKey(given)) throw encryptionRefused(name, options, given, buffer)
+            //A key of a type implemented here, in any form
+            if (mayBeJsKey(options, isJsKey)) {
+                const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(options), name.startsWith('private') ? 'consumePrivate' : 'consumePublic')
+                if (material) throw encryptionRefused(name, options, material, buffer)
+            }
             const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
             if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, args)
             const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(options, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])

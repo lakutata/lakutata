@@ -143,6 +143,17 @@ describe('the signatures implemented in JavaScript', (): void => {
         }
     })
 
+    it('check an RSA-PSS signature without its leading zero bytes, as OpenSSL reads it', (): void => {
+        const pair: crypto.KeyPairKeyObjectResult = crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024})
+        const data: Buffer = Buffer.from('m')
+        let signature: Buffer = crypto.sign('sha256', data, pair.privateKey)
+        for (let tries: number = 0; signature[0] !== 0 && tries < 5000; tries++) signature = crypto.sign('sha256', data, pair.privateKey)
+        assert.strictEqual(signature[0], 0)
+        for (const given of [signature, signature.subarray(1), Buffer.concat([Buffer.alloc(1), signature])]) {
+            assert.strictEqual(verifyData(NATIVES, 'sha256', data, material(pair.publicKey), given, {dsaEncoding: 'der'}), crypto.verify('sha256', data, pair.publicKey, given), `${given.length}`)
+        }
+    })
+
     it('make keys of RSA-PSS on a digest RSA-PSS has no identifier for as OpenSSL does: shown with SHA-1, encoded in no format, signing with no digest', (): void => {
         const data: Buffer = Buffer.from('m')
         const failure = (call: () => unknown): string | undefined => outcome(call).error

@@ -247,10 +247,11 @@ function pssVerify(natives: SignatureNatives, material: KeyMaterial, digests: { 
     else if (expected === SALT_AUTO || expected === SALT_AUTO_DIGEST_MAX) expected = undefined
     if (checked && material.pss && expected !== undefined && expected < material.pss.saltLength) throw saltTooSmall()
     const size: number = Math.ceil(modulusBits(material) / 8)
-    if (signature.length !== size) return false
+    //A shorter signature is the same number, as OpenSSL reads it for PSS (not for PKCS #1 v1.5)
+    if (signature.length > size) return false
     let block: Uint8Array
     try {
-        block = natives.publicEncrypt({key: rsaKey(natives, material, 'public'), padding: natives.constants.RSA_NO_PADDING}, signature)
+        block = natives.publicEncrypt({key: rsaKey(natives, material, 'public'), padding: natives.constants.RSA_NO_PADDING}, Buffer.concat([new Uint8Array(size - signature.length), signature]))
     } catch {
         return false
     }
