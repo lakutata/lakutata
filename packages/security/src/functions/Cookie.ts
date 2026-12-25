@@ -3,7 +3,7 @@
  */
 
 /**
- * A cookie name: a token of RFC 6265 (the visible ASCII characters but the separators `=` and `;`… as cookie checks them)
+ * A cookie name, as the cookie package checks it: visible ASCII characters other than `;` and `=`
  */
 const NAME: RegExp = /^[\u0021-\u003A\u003C\u003E-\u007E]+$/
 
@@ -28,12 +28,12 @@ const DOMAIN: RegExp = /^([.]?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)([.][a-z0-9]([a
 const PATH: RegExp = /^[\u0020-\u003A\u003D-\u007E]*$/
 
 /**
- * The options of {@link parseCookie}
+ * Options for {@link parseCookie}
  */
 export interface CookieParseOptions {
     /**
-     * The decoding of the values: `decodeURIComponent` by default, a value it cannot decode kept as it is. A function
-     * returning `undefined` skips the cookie (a later one of the same name is taken).
+     * Decodes the values: `decodeURIComponent` by default (a value it cannot decode is kept as is). A function
+     * returning `undefined` skips the cookie (a later cookie with the same name is used instead).
      */
     decode?: (value: string) => string | undefined
 }
@@ -43,17 +43,17 @@ export interface CookieParseOptions {
  */
 export interface CookieSerializeOptions {
     /**
-     * The `Max-Age` attribute, in seconds, an integer (`0` or less deletes the cookie). When given with `expires`,
-     * browsers take this one.
+     * The `Max-Age` attribute: an integer number of seconds (`0` or less deletes the cookie). When `expires` is also
+     * given, browsers use this one.
      */
     maxAge?: number
     /**
-     * The `Expires` attribute, a date of the years 1601 to 9999; without it (and without `maxAge`) the cookie is deleted
-     * when the browser closes.
+     * The `Expires` attribute: a date in the years 1601 to 9999. Without it (and without `maxAge`), the cookie is
+     * deleted when the browser closes.
      */
     expires?: Date
     /**
-     * The `Domain` attribute: the cookie is sent to this domain and its subdomains; the host only without it.
+     * The `Domain` attribute: the cookie is sent to this domain and its subdomains; without it, to the host only.
      */
     domain?: string
     /**
@@ -61,7 +61,7 @@ export interface CookieSerializeOptions {
      */
     path?: string
     /**
-     * The `HttpOnly` attribute: the scripts of the page cannot read the cookie (`document.cookie`).
+     * The `HttpOnly` attribute: page scripts cannot read the cookie (`document.cookie`).
      */
     httpOnly?: boolean
     /**
@@ -69,11 +69,12 @@ export interface CookieSerializeOptions {
      */
     secure?: boolean
     /**
-     * The `Partitioned` attribute (CHIPS): the cookie is kept apart for each top-level site embedding the page.
+     * The `Partitioned` attribute (CHIPS): the cookie is stored separately for each top-level site that
+     * embeds the page.
      */
     partitioned?: boolean
     /**
-     * The `Priority` attribute: `'low'`, `'medium'` (the default of browsers) or `'high'`.
+     * The `Priority` attribute: `'low'`, `'medium'` (the browser default) or `'high'`.
      */
     priority?: 'low' | 'medium' | 'high'
     /**
@@ -81,8 +82,9 @@ export interface CookieSerializeOptions {
      */
     sameSite?: boolean | 'strict' | 'lax' | 'none'
     /**
-     * The encoding of the value: by default `encodeURIComponent` for a value holding characters a cookie cannot hold
-     * (spaces, `;`, `,`, `"`, `\`, `%`, the characters beyond ASCII), the value as it is otherwise.
+     * Encodes the value. By default, a value containing characters that need encoding (spaces, `;`, `,`, `"`, `\`,
+     * `%`, control characters, characters beyond ASCII) is encoded with `encodeURIComponent`, and any other value is
+     * left as is.
      */
     encode?: (value: string) => string
 }
@@ -123,12 +125,14 @@ function encode(value: string): string {
 }
 
 /**
- * Parse a `Cookie` request header into its cookies, by name, as the `cookie` package parses it: the pairs split on `;`,
- * the spaces and tabs around names and values removed, the values decoded (`decodeURIComponent`, a value it cannot
- * decode kept as it is), the first cookie of a name kept, the pairs without `=` ignored.
- * @param header The value of the header (`'session=abc; theme=dark'`).
- * @param options `decode`, the decoding of the values.
- * @returns The cookies, by name, in an object without prototype; empty for an empty header.
+ * Parse a `Cookie` request header into its cookies, keyed by name, the way the `cookie` package parses it: pairs are
+ * split on `;`, spaces and tabs around names and values are removed, values are decoded (`decodeURIComponent`; a
+ * value it cannot decode is kept as is), the first cookie with a given name is kept, and pairs without `=` are
+ * ignored.
+ * @param header The header value (`'session=abc; theme=dark'`).
+ * @param options `decode`, the function that decodes the values.
+ * @returns The cookies, keyed by name, in an object without a prototype; empty for an empty header.
+ * @throws {TypeError} When the header is not a string.
  * @example
  * ```typescript
  * import {parseCookie} from 'lakutata/security'
@@ -162,15 +166,15 @@ export function parseCookie(header: string, options?: CookieParseOptions): Recor
 }
 
 /**
- * Write a `Set-Cookie` response header: the cookie and its attributes, as the `cookie` package writes them (its
- * stringifySetCookie), the name, the value once encoded, the domain, the path and the dates checked.
- * @param name The name of the cookie, a token of RFC 6265 (no space, `=`, `;`, `,`, `"`…).
+ * Write a `Set-Cookie` response header with the cookie and its attributes, the way the `cookie` package writes it
+ * (its stringifySetCookie), checking the name, the encoded value, the domain, the path and the dates.
+ * @param name The cookie name: visible ASCII characters other than `;` and `=` (the same check as the `cookie` package).
  * @param value The value; `undefined` gives an empty value.
- * @param options The attributes (`maxAge`, `expires`, `domain`, `path`, `httpOnly`, `secure`, `partitioned`, `priority`,
- * `sameSite`) and `encode`, the encoding of the value.
- * @returns The value of the header.
+ * @param options The attributes (`maxAge`, `expires`, `domain`, `path`, `httpOnly`, `secure`, `partitioned`,
+ * `priority`, `sameSite`) and `encode`, the function that encodes the value.
+ * @returns The header value.
  * @throws {TypeError} When the name, the encoded value, the domain, the path, `maxAge`, `expires`, `priority` or
- * `sameSite` is not valid (`cookie name is invalid: …`, the messages of the `cookie` package).
+ * `sameSite` is not valid (with the messages of the `cookie` package, such as `cookie name is invalid: …`).
  * @example
  * ```typescript
  * import {serializeCookie} from 'lakutata/security'

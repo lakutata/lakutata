@@ -485,10 +485,10 @@ class JSON5Writer {
 }
 
 /**
- * Read and write JSON5 (the JSON5 1.0.0 specification), JSON for configuration files written by hand: comments,
+ * Read and write JSON5 (the JSON5 1.0.0 specification), JSON for hand-written configuration files: comments,
  * unquoted property names, strings in single quotes, trailing commas, hexadecimal numbers, `Infinity` and `NaN`. Its
- * static methods work as `JSON.parse` and `JSON.stringify`, and as json5 2.2.3, the reference implementation: the same
- * values, the same text, the same error messages.
+ * static methods work like `JSON.parse` and `JSON.stringify`, and like json5 2.2.3, the reference implementation: the
+ * same values, the same text and the same error messages.
  * @example
  * ```typescript
  * import {JSON5} from 'lakutata/utils'
@@ -507,16 +507,16 @@ class JSON5Writer {
 export class JSON5 {
 
     /**
-     * Parse a JSON5 text into a value, as `JSON.parse` does a JSON text. The properties are own properties of the
-     * objects created, a `__proto__` key included; the last of the same name wins.
-     * @param text The JSON5 text: one value, with white space and comments around.
-     * @param reviver Called for each value, the innermost first (`this` is the object or the array holding it, the
-     * root's holder is `{'': root}`); what it returns replaces the value, `undefined` removes the property.
+     * Parse JSON5 text into a value, as `JSON.parse` parses JSON. The properties are own properties of the objects
+     * created, including a `__proto__` key; of several properties with the same name, the last wins.
+     * @param text The JSON5 text: one value, optionally surrounded by white space and comments.
+     * @param reviver Called for each value, innermost first (`this` is the object or array holding it; the root's
+     * holder is `{'': root}`); its return value replaces the value, and `undefined` removes the property.
      * @returns The value.
-     * @throws {SyntaxError} When the text is not JSON5: the message names the character and its position
-     * (`JSON5: invalid character 'x' at 3:7`, or `JSON5: invalid end of input at 1:12`), also given as the error's
-     * `lineNumber` and `columnNumber`: the line from 1, the column from 1 in UTF-16 code units (a line break is
-     * given as column 0 of the line it starts).
+     * @throws {SyntaxError} When the text is not valid JSON5: the message names the character and its position
+     * (`JSON5: invalid character 'x' at 3:7`, or `JSON5: invalid end of input at 1:12`); the position is also given as
+     * the error's `lineNumber` and `columnNumber`, with lines counted from 1 and columns counted from 1 in UTF-16 code
+     * units (a line break is reported as column 0 of the line it starts).
      * @example
      * ```typescript
      * import {JSON5} from 'lakutata/utils'
@@ -543,17 +543,18 @@ export class JSON5 {
     }
 
     /**
-     * Write a value as a JSON5 text, as `JSON.stringify` does a JSON text: the property names unquoted when they are
-     * identifiers, the strings in single quotes unless they hold more of them than double quotes, `Infinity`, `NaN`
-     * and `-Infinity` as they are (`-0` as `0`), a trailing comma after the last member when indented. `toJSON5()` is
-     * called on a value having it, else `toJSON()`; the functions, the symbols, the `bigint` values and `undefined`
-     * have no JSON5 form: their properties are left out, and they are `null` in an array.
+     * Write a value as JSON5 text, as `JSON.stringify` writes JSON: property names are unquoted when they are
+     * identifiers, strings are in single quotes unless they contain more single quotes than double quotes, `Infinity`,
+     * `NaN` and `-Infinity` are written as they are (`-0` as `0`), and the last member is followed by a trailing comma
+     * when the output is indented. `toJSON5()` is called on a value that has it, otherwise `toJSON()`. Functions,
+     * symbols, `bigint` values and `undefined` have no JSON5 form: properties holding them are left out, and in an
+     * array they become `null`.
      * @param value The value to write.
      * @param replacer A function called for each value (`this` is its holder) whose result is written instead, or the
-     * list of the property names to write (strings and numbers); `null` or omitted writes all the properties.
-     * @param space The indentation: a number of spaces (up to 10), or a string (its first 10 characters); omitted, 0
-     * or `''` writes the text on one line.
-     * @param options `quote`: the quote of all the strings and of the quoted property names, `'"'` or `"'"`.
+     * list of property names to write (strings and numbers); `null` or omitted writes all properties.
+     * @param space The indentation: a number of spaces (up to 10), or a string (its first 10 characters); when it is
+     * omitted, 0 or `''`, the text is written on one line.
+     * @param options `quote`: the quote character for all strings and quoted property names, `'"'` or `"'"`.
      * @returns The JSON5 text; `undefined` when the value itself has no JSON5 form.
      * @throws {TypeError} When the value holds a circular reference.
      * @example

@@ -69,14 +69,14 @@ function nativeFramesOf(data: Uint8Array): Uint8Array[] {
 }
 
 /**
- * Compress data with Zstandard (zstd, RFC 8878) into one frame, which every zstd decoder reads: the `zstd` command,
- * `node:zlib`, the zstd libraries of other languages. When `node:zlib` has zstd (Node.js 22.15 and 23.8 onward, and
- * Bun), it compresses the data; on older runtimes, an encoder in JavaScript does.
+ * Compress data with Zstandard (zstd, RFC 8878) into a single frame that any zstd decoder can read: the `zstd`
+ * command, `node:zlib`, zstd libraries in other languages. When `node:zlib` supports zstd (Node.js 22.15 and 23.8
+ * onward, and Bun), it compresses the data; on older runtimes, an encoder written in JavaScript does.
  * @param data The data: a string is compressed as UTF-8.
- * @param options `level`: the compression level, 3 by default, from 1 (the fastest) to 22 (the smallest); negative
- * levels are faster still, and levels outside the range are clamped. The level applies to the zstd of `node:zlib`: the
- * encoder in JavaScript always compresses as level 3. `checksum`: whether the frame carries the checksum of its
- * content, which decompression verifies (`true` by default).
+ * @param options `level`: the compression level, 3 by default, from 1 (the fastest) to 22 (the smallest output);
+ * negative levels are faster still, and levels above 22 or below zstd's minimum (-131072) are clamped. The level is
+ * used only when `node:zlib` compresses: the JavaScript encoder always compresses at level 3. `checksum`: whether the
+ * frame carries a checksum of its content, which decompression verifies (`true` by default).
  * @returns The compressed frame, as a `Buffer`.
  * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
  * @throws {RangeError} When the level is not an integer.
@@ -98,11 +98,11 @@ export function zstdCompressSync(data: string | Uint8Array, options?: { level?: 
 }
 
 /**
- * Decompress Zstandard (zstd) data: one frame, or several frames one after the other, whose contents are concatenated,
- * and skippable frames, which are skipped. When `node:zlib` has zstd (Node.js 22.15 and 23.8 onward, and Bun), it
- * decompresses the frames; on older runtimes, a decoder in JavaScript does. Frames which need a dictionary are not
- * supported.
- * @param data The compressed data; an empty one gives an empty `Buffer`.
+ * Decompress Zstandard (zstd) data: a single frame, or several consecutive frames whose contents are concatenated;
+ * skippable frames are skipped. When `node:zlib` supports zstd (Node.js 22.15 and 23.8 onward, and Bun), it
+ * decompresses the frames; on older runtimes, a decoder written in JavaScript does. Frames that need a dictionary are
+ * not supported.
+ * @param data The compressed data; empty data gives an empty `Buffer`.
  * @returns The decompressed content, as a `Buffer`.
  * @throws {TypeError} When the data is not a `Uint8Array`.
  * @throws {Error} When the data is not zstd data, is truncated or corrupt, has bytes after its last frame, or does not
@@ -111,7 +111,7 @@ export function zstdCompressSync(data: string | Uint8Array, options?: { level?: 
  * ```typescript
  * import {zstdCompressSync, zstdDecompressSync} from 'lakutata/utils'
  *
- * //Two frames one after the other decompress as one content
+ * //Two consecutive frames decompress into a single result
  * const frames: Buffer = Buffer.concat([zstdCompressSync('Hello, '), zstdCompressSync('world')])
  * console.log(zstdDecompressSync(frames).toString())
  * //Hello, world
@@ -126,15 +126,15 @@ export function zstdDecompressSync(data: Uint8Array): Buffer {
 }
 
 /**
- * Compress data with Zstandard (zstd, RFC 8878) into one frame, as {@link zstdCompressSync} does, without blocking the
- * thread when `node:zlib` has zstd (Node.js 22.15 and 23.8 onward, and Bun): it compresses in its thread pool. On older
- * runtimes, the encoder in JavaScript compresses on the calling thread.
+ * Compress data with Zstandard (zstd, RFC 8878) into a single frame, as {@link zstdCompressSync} does, without
+ * blocking the thread when `node:zlib` supports zstd (Node.js 22.15 and 23.8 onward, and Bun): `node:zlib` compresses
+ * in its thread pool. On older runtimes, the JavaScript encoder compresses on the calling thread.
  * @param data The data: a string is compressed as UTF-8.
- * @param options `level`: the compression level, 3 by default, from 1 (the fastest) to 22 (the smallest); negative
- * levels are faster still, and levels outside the range are clamped. The level applies to the zstd of `node:zlib`: the
- * encoder in JavaScript always compresses as level 3. `checksum`: whether the frame carries the checksum of its
- * content, which decompression verifies (`true` by default).
- * @returns A promise of the compressed frame, as a `Buffer`.
+ * @param options `level`: the compression level, 3 by default, from 1 (the fastest) to 22 (the smallest output);
+ * negative levels are faster still, and levels above 22 or below zstd's minimum (-131072) are clamped. The level is
+ * used only when `node:zlib` compresses: the JavaScript encoder always compresses at level 3. `checksum`: whether the
+ * frame carries a checksum of its content, which decompression verifies (`true` by default).
+ * @returns A promise that resolves to the compressed frame, as a `Buffer`.
  * @throws {TypeError} When the data is neither a string nor a `Uint8Array` (the promise rejects).
  * @throws {RangeError} When the level is not an integer (the promise rejects).
  * @example
@@ -161,11 +161,10 @@ export async function zstdCompress(data: string | Uint8Array, options?: { level?
 
 /**
  * Decompress Zstandard (zstd) data, as {@link zstdDecompressSync} does, without blocking the thread when `node:zlib`
- * has zstd (Node.js 22.15 and 23.8 onward, and Bun): it decompresses in its thread pool. On older runtimes, the decoder
- * in JavaScript decompresses on the calling thread.
- * @param data The compressed data: one frame or several, skippable frames included; an empty one gives an empty
- * `Buffer`.
- * @returns A promise of the decompressed content, as a `Buffer`.
+ * supports zstd (Node.js 22.15 and 23.8 onward, and Bun): `node:zlib` decompresses in its thread pool. On older
+ * runtimes, the JavaScript decoder decompresses on the calling thread.
+ * @param data The compressed data: one or more frames, skippable frames included; empty data gives an empty `Buffer`.
+ * @returns A promise that resolves to the decompressed content, as a `Buffer`.
  * @throws {TypeError} When the data is not a `Uint8Array` (the promise rejects).
  * @throws {Error} When the data is not zstd data, is truncated or corrupt, has bytes after its last frame, or does not
  * match the checksum of its content (the promise rejects).

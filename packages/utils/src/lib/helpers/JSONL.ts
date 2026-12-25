@@ -1,24 +1,26 @@
 import {TextDecoder} from 'node:util'
 
 /**
- * The incremental parser of a JSON Lines text, from `JSONL.parser()`: the text pushed in chunks as it comes (strings,
- * or UTF-8 bytes), the values of the lines it completes returned at once.
+ * An incremental JSON Lines parser, created by `JSONL.parser()`: the text is pushed in chunks as it arrives (strings
+ * or UTF-8 bytes), and the values of the lines each chunk completes are returned at once.
  */
 export interface JSONLParser {
     /**
      * Read the next chunk of the text.
-     * @param chunk A string, or UTF-8 bytes (a character may be split between two chunks; the bytes which are not
+     * @param chunk A string, or UTF-8 bytes (a character may be split between two chunks; bytes that are not valid
      * UTF-8 are read as U+FFFD, the replacement character).
-     * @returns The values of the lines this chunk ends, in their order: none while a line goes on.
-     * @throws {SyntaxError} When a line it ends is not JSON (see `JSONL.parse`): the values of the lines before it
-     * in the chunk are the error's `values`, the lines after it are read by the next call.
+     * @returns The values of the lines this chunk ends, in order; none while a line is still incomplete.
+     * @throws {SyntaxError} When a line it ends is not valid JSON (see `JSONL.parse`): the values of the lines before
+     * it in the chunk are the error's `values`, and the lines after it are read by the next call.
      */
     push(chunk: string | Uint8Array): unknown[]
 
     /**
-     * End the text: read its last line, when no newline ends it.
-     * @returns The value of the last line, or none (a newline ended the text, or the last line is blank).
-     * @throws {SyntaxError} When the last line is not JSON (its `values` empty).
+     * End the text: read whatever is still unread, the last line when no newline ends it and any lines left after a
+     * `push` that threw.
+     * @returns The values of these lines, in order; none when a newline ended the text and nothing is left.
+     * @throws {SyntaxError} When one of these lines is not valid JSON: the values of the lines before it are the
+     * error's `values`.
      */
     end(): unknown[]
 }
@@ -178,9 +180,9 @@ async function* chunksOf(source: AsyncIterable<string | Uint8Array> | ReadableSt
 }
 
 /**
- * Read and write JSON Lines (also called NDJSON): one JSON value per line, each line ended by a newline (`\n`, or
- * `\r\n`), the format of logs, of data exports and of streamed responses. A text is parsed at once (`parse`), in
- * chunks as it comes (`parser`), or from a stream (`read`).
+ * Read and write JSON Lines (also called NDJSON): one JSON value per line, each line ended by a newline (`\n` or
+ * `\r\n`), a format used for logs, data exports and streamed responses. Text is parsed all at once (`parse`), in
+ * chunks as it arrives (`parser`), or from a stream (`read`).
  * @example
  * ```typescript
  * import {JSONL} from 'lakutata/utils'
@@ -195,15 +197,15 @@ async function* chunksOf(source: AsyncIterable<string | Uint8Array> | ReadableSt
 export class JSONL {
 
     /**
-     * Parse a JSON Lines text: each line with `JSON.parse`. The lines are separated by `\n` (a `\r` before it is
-     * white space of the line); the blank lines (empty, or of spaces and tabs) are skipped, the last line too when a
-     * newline ends the text; a byte order mark at the start is skipped.
+     * Parse JSON Lines text, each line with `JSON.parse`. Lines are separated by `\n` (a `\r` before it counts as
+     * white space in the line); blank lines (empty, or only spaces and tabs) are skipped, and so is the last line when
+     * a newline ends the text; a byte order mark at the start is skipped.
      * @param text The JSON Lines text.
-     * @param reviver Passed to `JSON.parse` for each line: called for each value of the line, the innermost first.
-     * @returns The values of the lines, in their order.
-     * @throws {SyntaxError} When a line is not JSON: the message names its line (`JSONL: invalid JSON at line 3: …`,
-     * the lines counted from 1, blank ones included), also given as the error's `lineNumber`; the error of
-     * `JSON.parse` is its `cause`.
+     * @param reviver Passed to `JSON.parse` for each line: called for each value in the line, innermost first.
+     * @returns The values of the lines, in order.
+     * @throws {SyntaxError} When a line is not valid JSON: the message gives its line number
+     * (`JSONL: invalid JSON at line 3: …`, counting from 1 and including blank lines), which is also the error's
+     * `lineNumber`; the error from `JSON.parse` is its `cause`.
      * @example
      * ```typescript
      * import {JSONL} from 'lakutata/utils'
@@ -221,12 +223,12 @@ export class JSONL {
     }
 
     /**
-     * Write values as a JSON Lines text: each with `JSON.stringify` (which writes no newline), on a line of its own
-     * ended by `\n`.
+     * Write values as JSON Lines text: each with `JSON.stringify` (which writes no newline), on its own line ended by
+     * `\n`.
      * @param values The values, from an array or any other iterable (a generator, a `Set`…).
      * @param replacer Passed to `JSON.stringify` for each value: a function called for each value (`this` is its
-     * holder) whose result is written instead, or the list of the property names to write.
-     * @returns The text; `''` when there is no value.
+     * holder) whose result is written instead, or the list of property names to write.
+     * @returns The text; `''` when there are no values.
      * @throws {TypeError} When a value has no JSON form (`undefined`, a function, a symbol, or one the replacer turns
      * into `undefined`): the message gives its index. `JSON.stringify` throws its own `TypeError` for a `bigint` and a
      * circular reference.
@@ -252,11 +254,11 @@ export class JSONL {
     }
 
     /**
-     * Create an incremental parser: the chunks of a text pushed as they come (the data of a socket, of a child
-     * process…), each `push` returning the values of the lines it ends, `end` the value of a last line without a
-     * newline. The lines are read as by `parse`.
+     * Create an incremental parser: chunks of text are pushed as they arrive (data from a socket, a child process…);
+     * each `push` returns the values of the lines it ends, and `end` returns the value of a last line without a
+     * newline. Lines are read as by `parse`.
      * @param reviver Passed to `JSON.parse` for each line.
-     * @returns The parser, for one text.
+     * @returns The parser, for a single input.
      * @example
      * ```typescript
      * import {JSONL, type JSONLParser} from 'lakutata/utils'
@@ -275,14 +277,14 @@ export class JSONL {
     }
 
     /**
-     * Read the values of a JSON Lines stream, as they come: each line parsed as by `parse` when it ends. A source
-     * left before its end (a `break`, an invalid line) is stopped: a Node.js stream is destroyed, a web stream
-     * cancelled.
+     * Read the values of a JSON Lines stream as they arrive, each line parsed as by `parse` when it ends. A source
+     * abandoned before its end (by a `break` or an invalid line) is stopped: a Node.js stream is destroyed, and a web
+     * stream is cancelled.
      * @param source A Node.js readable stream (a file, a socket, the output of a child process), a web
      * `ReadableStream` (the body of a `fetch` response), or any async iterable of strings or UTF-8 bytes.
      * @param reviver Passed to `JSON.parse` for each line.
-     * @returns The values of the lines, in their order.
-     * @throws {SyntaxError} When a line is not JSON, after the values of the lines before it.
+     * @returns The values of the lines, in order.
+     * @throws {SyntaxError} When a line is not valid JSON, after the values of the lines before it.
      * @example
      * ```typescript
      * import {createReadStream} from 'node:fs'

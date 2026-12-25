@@ -11,9 +11,9 @@ const HTML_SPECIAL: RegExp = /[&<>"']/
 const HTML_SPECIALS: RegExp = /[&<>"']/g
 
 /**
- * Escape a text for HTML: `&`, `<`, `>`, `"` and `'` become `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;`, so that the
- * text can be put in the content of an element or in the value of a quoted attribute. The other characters are kept.
- * @param text The text to escape; another value is converted to a string first.
+ * Escape text for HTML: `&`, `<`, `>`, `"` and `'` become `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#x27;`, so that the
+ * text can be placed in the content of an element or in the value of a quoted attribute. Other characters are kept.
+ * @param text The text to escape; any other value is converted to a string first.
  * @returns The escaped text.
  * @example
  * ```typescript
@@ -35,10 +35,11 @@ export function escapeHTML(text: string): string {
 const nativeEscape: ((text: string) => string) | undefined = typeof (RegExp as { escape?: unknown }).escape === 'function' ? (RegExp as unknown as { escape: (text: string) => string }).escape : undefined
 
 /**
- * Escape a text so that a regular expression made from it matches the text literally, as `RegExp.escape` (ECMAScript
- * 2025) does: the syntax characters are escaped with a backslash, a leading digit or ASCII letter and the other
- * punctuators, white spaces and lone surrogates by their codes. The result works in any regular expression, with or
- * without the `u` and `v` flags.
+ * Escape a string so that a regular expression built from it matches the string literally, as `RegExp.escape`
+ * (ECMAScript 2025) does: syntax characters are escaped with a backslash; tab, line feed, vertical tab, form feed and
+ * carriage return become `\t`, `\n`, `\v`, `\f` and `\r`; a leading digit or ASCII letter, the other punctuators,
+ * the other white space and lone surrogates are escaped by their character codes. The result works in any regular
+ * expression, with or without the `u` and `v` flags.
  * @param text The text to escape.
  * @returns The escaped text.
  * @throws {TypeError} When `text` is not a string.

@@ -14,18 +14,22 @@ function trimSpaces(text: string): string {
  * Parse the content of a `.env` file into its variables, as Node.js parses it (`util.parseEnv`, `--env-file`,
  * `process.loadEnvFile`). The rules:
  * - one `NAME=value` per line; spaces around the name and the value are removed; `export NAME=value` is accepted;
- *   a value ends with its line, so `NAME=` followed by spaces only is an empty value;
- * - empty lines and lines starting with `#` are skipped, and so are the lines without `=` or with an empty name;
+ *   a value ends at the end of its line, so `NAME=` followed only by spaces is an empty value;
+ * - empty lines and lines starting with `#` are skipped, and so are the lines without `=`; in a line with an empty
+ *   name, the text up to the first `=` is dropped and the rest is parsed as a new line (`=A=1` sets `A`, as Node.js
+ *   does);
  * - an unquoted value ends at the first `#` (a comment);
  * - a value in single quotes, double quotes or backticks may span several lines; in double quotes, `\n` becomes a
- *   newline; whatever follows the closing quote on its line is ignored; an unclosed quote makes the rest of its line
- *   the value, the quote included;
+ *   newline; whatever follows the closing quote on its line is ignored; with an unclosed quote, the value is the rest
+ *   of the line, including the quote;
  * - `\r` is removed everywhere, so Windows line endings work;
- * - a name given several times keeps its last value; the names are in the order Node.js gives them (sorted by their
- *   UTF-8 bytes).
+ * - a name given several times keeps its last value; names are returned in the order Node.js gives them (sorted by
+ *   their UTF-8 bytes).
+ *
  * The variables are only returned: `process.env` is not changed.
  * @param content The content of the file.
- * @returns The variables, by their names.
+ * @returns The variables, keyed by name.
+ * @throws {TypeError} When the content is not a string.
  * @example
  * ```typescript
  * import {parseEnv} from 'lakutata/utils'

@@ -145,10 +145,10 @@ function internalize(holder: any, name: string, reviver: (this: any, key: string
 }
 
 /**
- * Read JSONC, JSON with comments: the dialect of `tsconfig.json` and of the settings of VS Code, JSON with `//` line
- * comments, `/*` block comments and a trailing comma allowed after the last element of an array and the last property
- * of an object. The rest is JSON: the strings and the property names in double quotes, no `Infinity`, no
- * hexadecimal.
+ * Read JSONC (JSON with comments), the dialect of `tsconfig.json` and of the VS Code settings: JSON with `//` line
+ * comments, `/*` block comments, and a trailing comma allowed after the last element of an array and the last
+ * property of an object. Everything else is JSON: strings and property names in double quotes, no `Infinity`, no
+ * hexadecimal numbers.
  * @example
  * ```typescript
  * import {JSONC} from 'lakutata/utils'
@@ -167,16 +167,16 @@ function internalize(holder: any, name: string, reviver: (this: any, key: string
 export class JSONC {
 
     /**
-     * Parse a JSONC text into a value, as `JSON.parse` does a JSON text: the same values for the same JSON, the last
-     * property of the same name winning, `__proto__` as an own property.
-     * @param text The JSONC text: one value, with white space and comments around.
-     * @param reviver Called for each value, the innermost first (`this` is the object or the array holding it, the
-     * root's holder is `{'': root}`); what it returns replaces the value, `undefined` removes the property.
+     * Parse JSONC text into a value, as `JSON.parse` parses JSON: the same JSON gives the same values, the last of
+     * several properties with the same name wins, and `__proto__` is an own property.
+     * @param text The JSONC text: one value, optionally surrounded by white space and comments.
+     * @param reviver Called for each value, innermost first (`this` is the object or array holding it; the root's
+     * holder is `{'': root}`); its return value replaces the value, and `undefined` removes the property.
      * @returns The value.
-     * @throws {SyntaxError} When the text is not JSONC: the message names the character and its position
-     * (`JSONC: invalid character 'x' at 3:7`, or `JSONC: invalid end of input at 1:12`), also given as the error's
-     * `lineNumber` and `columnNumber`: the line from 1, the column from 1 in UTF-16 code units (a line break is
-     * given as column 0 of the line it starts).
+     * @throws {SyntaxError} When the text is not valid JSONC: the message names the character and its position
+     * (`JSONC: invalid character 'x' at 3:7`, or `JSONC: invalid end of input at 1:12`); the position is also given as
+     * the error's `lineNumber` and `columnNumber`, with lines counted from 1 and columns counted from 1 in UTF-16 code
+     * units (a line break is reported as column 0 of the line it starts).
      * @example
      * ```typescript
      * import {JSONC} from 'lakutata/utils'

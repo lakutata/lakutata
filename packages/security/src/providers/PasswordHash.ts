@@ -80,27 +80,29 @@ function argon2String(hash: Argon2Hash): string {
 }
 
 /**
- * The password hashing provider: hashes passwords with bcrypt (the default) or Argon2id, a new random salt per hash, and
- * checks a password against a stored hash. Use it for user passwords: both are deliberately slow, so a stolen hash is
- * costly to brute-force. Do not use it to hash tokens or keys (use {@link hmac}) or to encrypt (use {@link Crypt}).
+ * The password hashing provider: hashes passwords with bcrypt (the default) or Argon2id, with a new random salt per
+ * hash, and checks a password against a stored hash. Use it for user passwords: both algorithms are deliberately
+ * slow, so a stolen hash is costly to brute-force. Do not use it to hash tokens or keys (use {@link hmac}) or to
+ * encrypt (use {@link Crypt}).
  *
- * Declare it in the `providers` of the application (`{class: PasswordHash, algorithm: 'argon2id'}`) and get it with
- * `@Inject` or `getObject()`; it is scoped, like every provider. A hash is a string holding its own algorithm, salt and
- * costs, so it is stored as is, in one column, and {@link PasswordHash.validate} needs nothing else:
- * - bcrypt: 60 characters (`$2b$10$` then the salt and the digest); the hashes of another cost, and the `$2a$` and `$2y$`
- *   variants of other bcrypt libraries, validate too;
- * - Argon2id: the PHC string format (`$argon2id$v=19$m=19456,t=2,p=1$` then the salt and the key in base64), the one of
- *   libargon2, Bun and the other Argon2 libraries; their `$argon2i$` and `$argon2d$` hashes validate too.
+ * Declare it in the application's `providers` (`{class: PasswordHash, algorithm: 'argon2id'}`) and get it with
+ * `@Inject` or `getObject()`; it is scoped (the default lifetime of providers). A hash is a string that holds its own algorithm,
+ * salt and costs, so it is stored as is, in one column, and {@link PasswordHash.validate} needs nothing else:
+ * - bcrypt: 60 characters (`$2b$10$` followed by the salt and the digest); hashes with another cost, and the `$2a$`
+ *   and `$2y$` variants from other bcrypt libraries, validate too;
+ * - Argon2id: the PHC string format (`$argon2id$v=19$m=19456,t=2,p=1$` followed by the salt and the key in base64),
+ *   the format libargon2, Bun and other Argon2 libraries use; their `$argon2i$` and `$argon2d$` hashes validate too.
  *
- * {@link PasswordHash.validate} tells the algorithm by the prefix of the hash, whatever the configured one: an
+ * {@link PasswordHash.validate} identifies the algorithm by the hash prefix, regardless of the configured one: an
  * application moving from bcrypt to Argon2id keeps validating its bcrypt hashes, and {@link PasswordHash.needsRehash}
- * tells which ones to hash again once their user signed in.
+ * tells which ones to hash again after their users sign in.
  *
- * bcrypt only reads the first 72 bytes of a password (UTF-8): {@link PasswordHash.hash} rejects a longer password with
- * {@link PasswordTooLongException} rather than hashing its prefix, and {@link PasswordHash.validate} gives `false` for
- * it; Argon2id takes passwords of any length. bcrypt runs in JavaScript on the main thread, in slices of at most 100 ms
- * between which the other requests proceed. Argon2id runs in the thread pool of the runtime when it has Argon2
- * (`crypto.argon2` of Node.js 24.7 and later, and of Bun), in worker threads otherwise (`@lakutata/crypto-compat`).
+ * bcrypt reads only the first 72 bytes of a password (UTF-8): {@link PasswordHash.hash} rejects a longer password
+ * with {@link PasswordTooLongException} rather than hashing its prefix, and {@link PasswordHash.validate} returns
+ * `false` for it; Argon2id accepts passwords of any length. bcrypt runs in JavaScript on the main thread, in slices
+ * of at most 100 ms, between which other requests proceed. Argon2id runs in the runtime's thread pool when the
+ * runtime has Argon2 (`crypto.argon2` in Node.js 24.7 and later, and in Bun), and in worker threads otherwise
+ * (`@lakutata/crypto-compat`).
  * @example
  * ```typescript
  * import {Application} from 'lakutata'
@@ -131,48 +133,49 @@ function argon2String(hash: Argon2Hash): string {
 export class PasswordHash extends Provider {
 
     /**
-     * The algorithm of the new hashes: `'bcrypt'` or `'argon2id'` (RFC 9106, the one OWASP recommends first). The
-     * existing hashes validate whatever the algorithm; {@link PasswordHash.needsRehash} tells the ones of another one.
+     * The algorithm for new hashes: `'bcrypt'` or `'argon2id'` (RFC 9106, OWASP's first recommendation). Existing
+     * hashes validate regardless of the configured algorithm; {@link PasswordHash.needsRehash} identifies those made
+     * with another one.
      * @default 'bcrypt'
      */
     @Configurable(DTO.String().valid('bcrypt', 'argon2id').optional().default('bcrypt'))
     public readonly algorithm: 'bcrypt' | 'argon2id'
 
     /**
-     * The bcrypt cost of the new hashes, as a base-2 logarithm: a hash runs 2^saltRounds iterations, so each extra round
-     * doubles the time of {@link PasswordHash.hash} (and of {@link PasswordHash.validate} on the hashes it makes). An
-     * integer from 4 (bcrypt's minimum) to 31. Raise it as far as the login latency allows (12 is a common choice); the
-     * existing hashes keep the cost they were made with.
+     * The bcrypt cost of new hashes, as a base-2 logarithm: a hash runs 2^saltRounds iterations, so each extra round
+     * doubles the running time of {@link PasswordHash.hash} (and of {@link PasswordHash.validate} on the hashes it
+     * makes). An integer from 4 (bcrypt's minimum) to 31. Raise it as far as login latency allows (12 is a common
+     * choice); existing hashes keep the cost they were made with.
      * @default 10
      */
     @Configurable(DTO.Number().integer().min(4).max(31).optional().default(10))
     public readonly saltRounds: number
 
     /**
-     * The memory of the new Argon2id hashes, in KiB: an integer from 8 × {@link PasswordHash.parallelism} to 1048576
-     * (1 GiB). With {@link PasswordHash.timeCost}, the default is one of the minimum configurations of OWASP
-     * (19 MiB, 2 passes; the others: 46 MiB and 1 pass, 12 MiB and 3 passes, 9 MiB and 4 passes, 7 MiB and 5 passes).
+     * The memory used by new Argon2id hashes, in KiB: an integer from 8 × {@link PasswordHash.parallelism} to 1048576
+     * (1 GiB). With {@link PasswordHash.timeCost}, the default is one of OWASP's minimum configurations (19 MiB,
+     * 2 passes; the others are 46 MiB and 1 pass, 12 MiB and 3 passes, 9 MiB and 4 passes, 7 MiB and 5 passes).
      * @default 19456
      */
     @Configurable(DTO.Number().integer().min(8).max(ARGON2_LIMITS.maxMemory).optional().default(19456))
     public readonly memoryCost: number
 
     /**
-     * The passes over the memory of the new Argon2id hashes, an integer from 1 to 100.
+     * The number of passes over memory for new Argon2id hashes: an integer from 1 to 100.
      * @default 2
      */
     @Configurable(DTO.Number().integer().min(1).max(ARGON2_LIMITS.maxTime).optional().default(2))
     public readonly timeCost: number
 
     /**
-     * The lanes of the new Argon2id hashes, an integer from 1 to 16; the memory must be at least 8 KiB per lane.
+     * The number of lanes for new Argon2id hashes: an integer from 1 to 16; the memory must be at least 8 KiB per lane.
      * @default 1
      */
     @Configurable(DTO.Number().integer().min(1).max(ARGON2_LIMITS.maxParallelism).optional().default(1))
     public readonly parallelism: number
 
     /**
-     * A new random bcrypt salt with the configured cost (`$2b$10$` and 22 characters), different at each read.
+     * A new random bcrypt salt with the configured cost (`$2b$10$` followed by 22 characters), different on each read.
      * @deprecated Not needed: {@link PasswordHash.hash} generates a salt for each hash, and the hash holds it for
      * {@link PasswordHash.validate}.
      */
@@ -185,10 +188,10 @@ export class PasswordHash extends Provider {
      * the same password differ: compare them with {@link PasswordHash.validate}, never with `===`.
      * @param password The password, as typed by the user. With bcrypt, at most 72 bytes once encoded in UTF-8 (72 ASCII
      * characters, fewer with accented letters or emoji). An empty password is hashed too: reject it beforehand if needed.
-     * @returns The hash, to store as is: 60 characters with bcrypt (`$2b$<cost>$<salt><digest>`, bcrypt's own base64
-     * alphabet), the PHC string with Argon2id (`$argon2id$v=19$m=<memory>,t=<passes>,p=<lanes>$<salt>$<key>`, a 16-byte
-     * salt and a 32-byte key in base64 without padding).
-     * @throws {PasswordTooLongException} When the password is longer than 72 bytes in UTF-8, with bcrypt.
+     * @returns The hash, to store as is: with bcrypt, 60 characters (`$2b$<cost>$<salt><digest>`, in bcrypt's own
+     * base64 alphabet); with Argon2id, the PHC string (`$argon2id$v=19$m=<memory>,t=<passes>,p=<lanes>$<salt>$<key>`,
+     * a 16-byte salt and a 32-byte key in base64 without padding).
+     * @throws {PasswordTooLongException} With bcrypt, when the password is longer than 72 bytes in UTF-8.
      * @throws {RangeError} When {@link PasswordHash.memoryCost} is less than 8 × {@link PasswordHash.parallelism} KiB.
      */
     public async hash(password: string): Promise<string> {
@@ -204,15 +207,15 @@ export class PasswordHash extends Provider {
     }
 
     /**
-     * Check a password against a stored hash, with the algorithm, the salt and the costs the hash holds, whatever the
+     * Check a password against a stored hash, using the algorithm, salt and costs the hash holds, regardless of the
      * configured ones: a bcrypt hash (`$2a$`, `$2b$`, `$2y$`) or an Argon2 hash in the PHC string format
-     * (`$argon2id$`, `$argon2i$`, `$argon2d$`, version 19). The final comparison takes a constant time.
-     * @param password The password to check. With a bcrypt hash, a password longer than 72 bytes in UTF-8 gives `false`:
-     * {@link PasswordHash.hash} refuses it, so no hash can be its own.
-     * @param hash The stored hash. A value which is not one of these hashes gives `false`, and so does an Argon2 hash
-     * whose costs exceed the bounds of the configuration (1 GiB of memory, 100 passes, 16 lanes), a salt of fewer than 8
-     * or more than 64 bytes, or a key of fewer than 4 or more than 64 bytes: a stored value never makes the check throw,
-     * and its costs are capped (1 GiB of memory, 100 passes).
+     * (`$argon2id$`, `$argon2i$`, `$argon2d$`, version 19). The final comparison runs in constant time.
+     * @param password The password to check. With a bcrypt hash, a password longer than 72 bytes in UTF-8 yields
+     * `false`: {@link PasswordHash.hash} refuses such a password, so no hash can belong to it.
+     * @param hash The stored hash. A value that is not one of these hashes yields `false`, and so does an Argon2 hash
+     * whose costs are outside the configuration bounds (1 GiB of memory, at least 8 KiB per lane, 100 passes,
+     * 16 lanes), whose salt is shorter than 8 or longer than 64 bytes, or whose key is shorter than 4 or longer than
+     * 64 bytes: a stored value never makes the check throw or allocate beyond these bounds.
      * @returns `true` when the password matches the hash.
      */
     public async validate(password: string, hash: string): Promise<boolean> {
@@ -230,12 +233,12 @@ export class PasswordHash extends Provider {
     }
 
     /**
-     * Whether a hash should be made again with the configured algorithm and costs: once its user signed in (with
+     * Whether a hash should be recreated with the configured algorithm and costs: after the user signs in (with
      * {@link PasswordHash.validate}), hash the password again and store the new hash.
      * @param hash The stored hash.
-     * @returns `true` when the hash is of another algorithm than {@link PasswordHash.algorithm} (an Argon2i or Argon2d
-     * hash too), of other costs (the bcrypt cost {@link PasswordHash.saltRounds}; the memory, the passes and the lanes
-     * of Argon2id), or not a hash {@link PasswordHash.validate} checks.
+     * @returns `true` when the hash uses an algorithm other than {@link PasswordHash.algorithm} (including Argon2i and
+     * Argon2d hashes) or other costs (the bcrypt cost {@link PasswordHash.saltRounds}; the Argon2id memory, passes
+     * and lanes), or is not a hash that {@link PasswordHash.validate} checks.
      */
     public needsRehash(hash: string): boolean {
         if (typeof hash !== 'string') return true

@@ -37,8 +37,8 @@ function round32(accumulator: number, lane: number): number {
 }
 
 /**
- * Compute the 32-bit xxHash (XXH32) of data: a fast non-cryptographic hash for cache keys, sharding and checksums, the
- * same value as the reference implementation and other libraries give.
+ * Compute the 32-bit xxHash (XXH32) of data: a fast non-cryptographic hash for cache keys, sharding and checksums,
+ * giving the same values as the reference implementation and other libraries.
  * @param data The data: a string is read as UTF-8.
  * @param seed The seed, an unsigned 32-bit integer (0 by default): different seeds give unrelated hashes.
  * @returns The hash, an unsigned 32-bit integer.
@@ -86,8 +86,8 @@ export function xxHash32(data: ChecksumInput, seed: number = 0): number {
 }
 
 /**
- * Compute the 64-bit xxHash (XXH64) of data: a fast non-cryptographic hash for cache keys, sharding and checksums, the
- * same value as the reference implementation and other libraries give.
+ * Compute the 64-bit xxHash (XXH64) of data: a fast non-cryptographic hash for cache keys, sharding and checksums,
+ * giving the same values as the reference implementation and other libraries.
  * @param data The data: a string is read as UTF-8.
  * @param seed The seed, an unsigned 64-bit integer as a `bigint` or a safe integer (0 by default).
  * @returns The hash, an unsigned 64-bit integer as a `bigint`.

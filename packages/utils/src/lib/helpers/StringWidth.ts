@@ -8,22 +8,21 @@
 import {EMOJI, EXTEND, MODIFIER_BASE, PICTOGRAPHIC, PREPEND, SPACING_MARK, WIDE, ZERO, widthClass} from './internal/WidthTable.js'
 
 /**
- * The options of `wrapAnsi`, with the defaults of wrap-ansi.
+ * Options for `wrapAnsi`, with the same defaults as wrap-ansi.
  */
 export type WrapAnsiOptions = {
     /**
-     * Whether a word longer than the columns is broken across lines: with `false`, it overflows its line.
+     * Whether a word wider than the line width is broken across lines; with `false`, it overflows its line.
      * @default false
      */
     hard?: boolean | undefined
     /**
-     * Whether the lines break between the words (at the spaces): with `false`, they break at the columns, inside the
-     * words.
+     * Whether lines break between words (at spaces); with `false`, they break at the line width, inside words.
      * @default true
      */
     wordWrap?: boolean | undefined
     /**
-     * Whether the spaces at the start and at the end of the lines are removed (and a line of spaces only becomes empty).
+     * Whether spaces at the start and end of each line are removed (and a line of only spaces becomes empty).
      * @default true
      */
     trim?: boolean | undefined
@@ -459,19 +458,19 @@ function applySgr(styles: Styles, parameters: string): void {
 }
 
 /**
- * Get the display width of a text in a terminal: the number of columns it takes.
+ * Get the display width of a string in a terminal: the number of columns it takes.
  *
- * The East Asian wide and fullwidth characters (CJK, Hangul, fullwidth forms) take two columns, the ambiguous ones
- * one; the combining marks, the zero-width characters (ZWSP, ZWNJ, ZWJ, BOM, the variation selectors and the other
- * default ignorable code points), the control characters (tab included) and the ANSI escape sequences (SGR styles,
- * OSC 8 hyperlinks ended by BEL or ESC \) take none. An emoji takes two columns, whether a single emoji or a
- * sequence: a ZWJ sequence, a keycap, a flag, a skin tone modifier sequence, an emoji in emoji presentation (VS16).
+ * East Asian wide and fullwidth characters (CJK, Hangul, fullwidth forms) take two columns, and ambiguous ones take
+ * one; combining marks, zero-width characters (ZWSP, ZWNJ, ZWJ, BOM, variation selectors and the other default
+ * ignorable code points), control characters (tab included) and ANSI escape sequences (SGR styles, OSC 8 hyperlinks
+ * ended by BEL or ESC \) take none. An emoji takes two columns, whether it is a single emoji or a sequence: a ZWJ
+ * sequence, a keycap, a flag, a skin tone modifier sequence, or an emoji in emoji presentation (VS16).
  *
- * The text is measured by graphemes (as the terminals draw it): by `Intl.Segmenter` when the runtime has it, else by a
- * simpler segmentation keeping the combining marks, the emoji sequences and the Hangul syllables together. The
- * classes of the characters come from a table of Unicode 16.0, the same on every runtime: only an emoji sequence newer
- * than the Unicode data of the runtime may be split into its parts by `Intl.Segmenter` (and an Indic conjunct, one
- * grapheme since Unicode 15.1, is two before it and without `Intl.Segmenter`).
+ * The text is measured in graphemes (as terminals draw it): with `Intl.Segmenter` when the runtime has it, otherwise
+ * with a simpler segmentation that keeps combining marks, emoji sequences and Hangul syllables together. Character
+ * classes come from a Unicode 16.0 table, the same on every runtime: only an emoji sequence newer than the runtime's
+ * Unicode data may be split into its parts by `Intl.Segmenter` (and an Indic conjunct, a single grapheme since Unicode
+ * 15.1, counts as two graphemes with older Unicode data or without `Intl.Segmenter`).
  * @param text The text to measure; it may contain ANSI escape sequences.
  * @returns The number of columns.
  * @example
@@ -626,19 +625,18 @@ function wrapLine(line: string, columns: number, options: WrapAnsiOptions): stri
 }
 
 /**
- * Wrap a text to a number of columns, by display width (as `stringWidth` measures it), with the semantics and the
- * defaults of wrap-ansi: the lines break between the words, a word longer than the columns overflows its line (unless
- * `hard`), and the spaces around the lines are trimmed. The ANSI style in effect at the end of a line (the last SGR
- * code of a single parameter, such as `\x1b[31m`) and the OSC 8 hyperlink are closed there and opened again on the
- * next line.
+ * Wrap text to a number of columns by display width (as `stringWidth` measures it), with the semantics and defaults
+ * of wrap-ansi: lines break between words, a word wider than the line width overflows its line (unless `hard`), and
+ * spaces around the lines are trimmed. The ANSI style in effect at the end of a line (the last single-parameter SGR
+ * code, such as `\x1b[31m`) and the OSC 8 hyperlink are closed there and reopened on the next line.
  *
- * Like wrap-ansi, the text is first normalized to NFC, and `\r\n` becomes `\n`; each line of the text is wrapped on its
- * own. A long word is broken between graphemes, never inside an emoji sequence or an escape sequence.
+ * As in wrap-ansi, the text is first normalized to NFC and `\r\n` becomes `\n`; each line of the text is wrapped
+ * separately. A long word is broken between graphemes, never inside an emoji sequence or an escape sequence.
  * @param text The text to wrap; it may contain line breaks and ANSI escape sequences.
- * @param columns The number of columns of the lines.
- * @param options Whether a long word is broken (`hard`), whether the lines break between the words (`wordWrap`), and
- * whether the spaces around the lines are removed (`trim`).
- * @returns The wrapped text, its lines separated by `\n`.
+ * @param columns The width of the lines, in columns.
+ * @param options Whether a long word is broken (`hard`), whether lines break between words (`wordWrap`), and whether
+ * spaces around the lines are removed (`trim`).
+ * @returns The wrapped text, with its lines separated by `\n`.
  * @example
  * ```typescript
  * import {wrapAnsi} from 'lakutata/utils'
@@ -671,16 +669,17 @@ function sliceColumn(value: number, total: number): number {
 }
 
 /**
- * Slice a text by display columns (as `stringWidth` measures them), like slice-ansi: the characters from the column
- * `start` to the column `end` (excluded). A wide character the slice would cut in half is left out, at either end. The
- * ANSI styles (SGR) and the OSC 8 hyperlink in effect at the start of the slice are opened at its start, and those in
- * effect at its end are closed there; the other escape sequences are kept inside the slice only.
+ * Slice a string by display columns (as `stringWidth` measures them), like slice-ansi: the characters from column
+ * `start` up to, but not including, column `end`. A wide character that the slice would cut in half is left out, at
+ * either end. The ANSI styles (SGR) and the OSC 8 hyperlink in effect at the start of the slice are opened at its
+ * start, and those in effect at its end are closed there; other escape sequences are kept only when they fall inside
+ * the slice.
  *
  * Negative columns count from the end of the text, as with `String.prototype.slice`.
  * @param text The text to slice; it may contain ANSI escape sequences.
  * @param start The first column of the slice.
  * @param end The column after the slice; the end of the text when left out.
- * @returns The slice, with its styles opened and closed; an empty string when it has no character.
+ * @returns The slice, with its styles opened and closed; an empty string when it contains no characters.
  * @example
  * ```typescript
  * import {sliceAnsi} from 'lakutata/utils'

@@ -2,21 +2,22 @@ import {accessSync, constants, statSync} from 'node:fs'
 import path from 'node:path'
 
 /**
- * The options of {@link which}
+ * Options for {@link which}
  */
 export type WhichOptions = {
     /**
-     * The directories searched, separated as in the `PATH` of the platform (`:`, `;` on Windows).
+     * The directories to search, separated as in the platform's `PATH` (`:`, or `;` on Windows).
      * @default process.env.PATH
      */
     PATH?: string
     /**
-     * The directory the relative directories of `PATH` and a command with a path are resolved from.
+     * The directory from which the relative directories of `PATH`, and a command with a path, are resolved.
      * @default process.cwd()
      */
     cwd?: string
     /**
-     * Windows: the extensions tried after a command without one, separated by `;`.
+     * Windows: the extensions tried for the command, separated by `;`. A command that already ends in one of them is
+     * tried as is first.
      * @default process.env.PATHEXT, else '.COM;.EXE;.BAT;.CMD'
      */
     PATHEXT?: string
@@ -51,12 +52,12 @@ function candidatesOf(base: string, extensions: string[]): string[] {
 }
 
 /**
- * Find the program a command runs, as a shell finds it: the first executable file of its name in the directories of
- * `PATH`, in their order (on Windows, with the extensions of `PATHEXT`). A command with a path (`./bin/tool`,
- * `/usr/bin/env`) is checked as it is, from `cwd`. The relative directories of `PATH` are resolved from `cwd`; its
- * empty entries are skipped. A link is followed to check its target, and its own path is returned.
+ * Find the program a command runs, as a shell finds it: the first executable file with that name in the directories
+ * of `PATH`, in order (on Windows, with the extensions of `PATHEXT`). A command with a path (`./bin/tool`,
+ * `/usr/bin/env`) is checked as given, resolved from `cwd`. Relative directories in `PATH` are resolved from `cwd`,
+ * and empty entries are skipped. A link is followed to check its target, but the link's own path is returned.
  * @param command The name of the program, or its path.
- * @param options The directories searched, the directory resolved from (see `WhichOptions`).
+ * @param options The directories to search and the directory to resolve from (see `WhichOptions`).
  * @returns The absolute path of the program, or `null` when none is found.
  * @example
  * ```typescript

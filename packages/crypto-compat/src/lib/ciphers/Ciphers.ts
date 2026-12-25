@@ -150,10 +150,10 @@ abstract class CompatCipherBase extends Transform {
     }
 
     /**
-     * Encrypt or decrypt data, as `cipher.update()` of node:crypto does.
+     * Encrypt or decrypt data, as `cipher.update()` in node:crypto does.
      * @param data The data: a string is read in `inputEncoding` (UTF-8 by default).
      * @param inputEncoding The encoding of a string.
-     * @param outputEncoding The encoding of the output, a `Buffer` without it.
+     * @param outputEncoding The encoding of the output; without it, the output is a `Buffer`.
      * @returns The output so far.
      */
     public update(data: string | NodeJS.ArrayBufferView, inputEncoding?: BufferEncoding, outputEncoding?: BufferEncoding): Buffer | string {
@@ -175,8 +175,8 @@ abstract class CompatCipherBase extends Transform {
     }
 
     /**
-     * End the encryption or the decryption, as `cipher.final()` of node:crypto does.
-     * @param outputEncoding The encoding of the output, a `Buffer` without it.
+     * End the encryption or decryption, as `cipher.final()` in node:crypto does.
+     * @param outputEncoding The encoding of the output; without it, the output is a `Buffer`.
      * @returns The rest of the output.
      */
     public final(outputEncoding?: BufferEncoding): Buffer | string {
@@ -189,7 +189,7 @@ abstract class CompatCipherBase extends Transform {
     }
 
     /**
-     * Turn the padding on or off, as `cipher.setAutoPadding()` of node:crypto does.
+     * Turn padding on or off, as `cipher.setAutoPadding()` in node:crypto does.
      * @param autoPadding
      * @returns The cipher.
      */
@@ -199,7 +199,7 @@ abstract class CompatCipherBase extends Transform {
     }
 
     /**
-     * Give the additional authenticated data, as `cipher.setAAD()` of node:crypto does.
+     * Set the additional authenticated data, as `cipher.setAAD()` in node:crypto does.
      * @param buffer The data: a string is read in `options.encoding`.
      * @param options `plaintextLength` (required by CCM), `encoding`.
      * @returns The cipher.
@@ -213,8 +213,9 @@ abstract class CompatCipherBase extends Transform {
 }
 
 /**
- * A cipher of the package, as the Cipheriv of node:crypto: a transform stream encrypting what is written to it, with
- * `update()`, `final()`, `setAAD()`, `getAuthTag()` and `setAutoPadding()`. Created by {@link createCipheriv}.
+ * A cipher implemented by the package, like node:crypto's Cipheriv: a transform stream that encrypts what is written
+ * to it, with `update()`, `final()`, `setAAD()`, `getAuthTag()` and `setAutoPadding()`. Created by
+ * {@link createCipheriv}.
  * @example
  * ```typescript
  * import {randomBytes} from 'node:crypto'
@@ -237,8 +238,8 @@ export class Cipheriv extends CompatCipherBase {
     }
 
     /**
-     * The authentication tag of an authenticated encryption, once it ended, as `cipher.getAuthTag()` of node:crypto
-     * gives it.
+     * Return the authentication tag of an authenticated encryption once it has ended, as `cipher.getAuthTag()` in
+     * node:crypto does.
      * @returns The tag.
      */
     public getAuthTag(): Buffer {
@@ -249,8 +250,9 @@ export class Cipheriv extends CompatCipherBase {
 }
 
 /**
- * A decipher of the package, as the Decipheriv of node:crypto: a transform stream decrypting what is written to it,
- * with `update()`, `final()`, `setAAD()`, `setAuthTag()` and `setAutoPadding()`. Created by {@link createDecipheriv}.
+ * A decipher implemented by the package, like node:crypto's Decipheriv: a transform stream that decrypts what is
+ * written to it, with `update()`, `final()`, `setAAD()`, `setAuthTag()` and `setAutoPadding()`. Created by
+ * {@link createDecipheriv}.
  * @example
  * ```typescript
  * import {createReadStream, createWriteStream} from 'node:fs'
@@ -276,7 +278,7 @@ export class Decipheriv extends CompatCipherBase {
     }
 
     /**
-     * Give the authentication tag of an authenticated decryption, as `decipher.setAuthTag()` of node:crypto does.
+     * Set the authentication tag of an authenticated decryption, as `decipher.setAuthTag()` in node:crypto does.
      * @param buffer The tag: a string is read in `encoding`.
      * @param encoding The encoding of a string tag (`'hex'`, `'base64'`…), UTF-8 by default.
      * @returns The decipher.
@@ -308,18 +310,19 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
 }
 
 /**
- * Create a cipher of the package, with the arguments, the behaviour and the errors of `crypto.createCipheriv` of
- * Node.js (24): ChaCha20-Poly1305, ChaCha20, AES-CCM, AES key wrap with and without padding. AES-CCM and the key
- * wraps run on the native AES of the runtime.
- * @param algorithm A name of {@link getCiphers}, in any case.
+ * Create a cipher implemented by the package, with the same arguments, behaviour and errors as `crypto.createCipheriv`
+ * in Node.js 24: ChaCha20-Poly1305, ChaCha20, AES-CCM, and AES key wrap with and without padding. AES-CCM and the
+ * key wraps run on the runtime's native AES.
+ * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key: a `Buffer`, a typed array, a `DataView`, an `ArrayBuffer`, a string (read in `options.encoding`),
  * or a secret `KeyObject` or `CryptoKey`.
- * @param iv The initialization vector, `null` for none.
+ * @param iv The initialization vector; every cipher in this package requires one.
  * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
  * options of a transform stream.
  * @returns The cipher, a transform stream.
- * @throws {Error} With the code of Node.js: `ERR_CRYPTO_UNKNOWN_CIPHER` for a name the package does not implement,
- * `ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`, `ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_INVALID_ARG_TYPE`.
+ * @throws {Error} With a Node.js error code: `ERR_CRYPTO_UNKNOWN_CIPHER` for a name the package does not implement,
+ * `ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`, `ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_INVALID_ARG_TYPE`,
+ * `ERR_INVALID_ARG_VALUE` (an invalid `authTagLength`).
  * @example
  * ```typescript
  * import {randomBytes} from 'node:crypto'
@@ -342,16 +345,17 @@ export function createCipheriv(algorithm: string, key: string | ArrayBuffer | No
 }
 
 /**
- * Create a decipher of the package, with the arguments, the behaviour and the errors of `crypto.createDecipheriv` of
- * Node.js (24); see {@link createCipheriv}. An authenticated decryption gives its plaintext as it goes
- * (ChaCha20-Poly1305) or once the tag matched (AES-CCM), and its `final()` throws when the tag does not match.
- * @param algorithm A name of {@link getCiphers}, in any case.
+ * Create a decipher implemented by the package, with the same arguments, behaviour and errors as
+ * `crypto.createDecipheriv` in Node.js 24; see {@link createCipheriv}. An authenticated decryption returns its
+ * plaintext as it goes (ChaCha20-Poly1305) or once the tag matches (AES-CCM), and its `final()` throws when the tag
+ * does not match.
+ * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key, as {@link createCipheriv} takes it.
- * @param iv The initialization vector, `null` for none.
+ * @param iv The initialization vector; every cipher in this package requires one.
  * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
  * options of a transform stream.
  * @returns The decipher, a transform stream.
- * @throws {Error} With the code of Node.js, as {@link createCipheriv}.
+ * @throws {Error} With a Node.js error code, as {@link createCipheriv} does.
  * @example
  * ```typescript
  * import {createDecipheriv} from '@lakutata/crypto-compat'
@@ -369,7 +373,7 @@ export function createDecipheriv(algorithm: string, key: string | ArrayBuffer | 
 }
 
 /**
- * The names of the ciphers of the package, as `crypto.getCiphers()` of Node.js lists them (sorted).
+ * The names of the ciphers the package implements, sorted, as `crypto.getCiphers()` in Node.js lists them.
  * @returns The names.
  * @example
  * ```typescript
@@ -384,9 +388,9 @@ export function getCiphers(): string[] {
 }
 
 /**
- * Whether the package implements a cipher (in any case of its name).
+ * Whether the package implements a cipher (the name is case-insensitive).
  * @param name The name of the cipher.
- * @returns Whether {@link createCipheriv} runs it in JavaScript.
+ * @returns Whether {@link createCipheriv} can create it.
  * @example
  * ```typescript
  * import {hasCipher} from '@lakutata/crypto-compat'
@@ -400,12 +404,13 @@ export function hasCipher(name: string): boolean {
 }
 
 /**
- * The information of a cipher of the package, with the arguments and the results of `crypto.getCipherInfo` of
- * Node.js: undefined for another cipher, or for a key or IV length the cipher does not take.
- * @param nameOrNid The name (in any case) or the numeric identifier of the cipher.
+ * Information about a cipher implemented by the package, with the same arguments and results as
+ * `crypto.getCipherInfo` in Node.js: undefined for any other cipher, or for a key or IV length the cipher does not
+ * accept.
+ * @param nameOrNid The cipher's name (case-insensitive) or numeric identifier.
  * @param options `keyLength` and `ivLength` to check (AES-CCM takes IVs of 7 to 13 bytes).
  * @returns The information, or undefined.
- * @throws {TypeError} When an argument is of another type.
+ * @throws {TypeError} When an argument has the wrong type.
  * @example
  * ```typescript
  * import {getCipherInfo} from '@lakutata/crypto-compat'

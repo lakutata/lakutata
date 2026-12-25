@@ -12,10 +12,10 @@ export type ChecksumInput = string | Uint8Array
 const nativeCrc32: ((data: Uint8Array, value: number) => number) | undefined = typeof (zlib as { crc32?: unknown }).crc32 === 'function' ? (zlib as unknown as { crc32: (data: Uint8Array, value: number) => number }).crc32 : undefined
 
 /**
- * Compute the CRC-32 checksum of data (ISO-HDLC, the one of zlib, gzip, ZIP and PNG). The checksum of a long input can
+ * Compute the CRC-32 checksum of data (ISO-HDLC, as used by zlib, gzip, ZIP and PNG). The checksum of a long input can
  * be computed in parts: pass the checksum of the previous parts as `initial`.
  * @param data The data: a string is read as UTF-8.
- * @param initial The checksum of the data before this part, 0 for the first part.
+ * @param initial The checksum of the preceding parts, or 0 for the first part.
  * @returns The checksum, an unsigned 32-bit integer.
  * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
  * @throws {RangeError} When `initial` is not an integer from 0 to 0xFFFFFFFF.
@@ -35,10 +35,11 @@ export function crc32(data: ChecksumInput, initial: number = 0): number {
 }
 
 /**
- * Compute the CRC-32C checksum of data (Castagnoli, the one of iSCSI, ext4, Kafka record batches and Google Cloud
- * Storage). The checksum of a long input can be computed in parts: pass the checksum of the previous parts as `initial`.
+ * Compute the CRC-32C checksum of data (Castagnoli, as used by iSCSI, ext4, Kafka record batches and Google Cloud
+ * Storage). The checksum of a long input can be computed in parts: pass the checksum of the previous parts as
+ * `initial`.
  * @param data The data: a string is read as UTF-8.
- * @param initial The checksum of the data before this part, 0 for the first part.
+ * @param initial The checksum of the preceding parts, or 0 for the first part.
  * @returns The checksum, an unsigned 32-bit integer.
  * @throws {TypeError} When the data is neither a string nor a `Uint8Array`.
  * @throws {RangeError} When `initial` is not an integer from 0 to 0xFFFFFFFF.

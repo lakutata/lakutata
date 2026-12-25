@@ -90,16 +90,18 @@ function matchesObject(subset: object, value: object, seen: WeakMap<object, Weak
 }
 
 /**
- * Tell whether a value contains a subset: every enumerable field of the subset (its string and symbol keys) is in the
- * value with a matching value, at every depth; the value may have more fields. The comparisons:
+ * Tell whether a value contains a subset: every enumerable field of the subset (string and symbol keys) is present in
+ * the value with a matching value, at every depth; the value may have additional fields. The comparisons:
  * - primitives: SameValueZero (`NaN` matches `NaN`, `0` matches `-0`); functions: the same function;
- * - arrays: an array of the same length, each element matching (an element may be a subset of the other);
+ * - arrays: an array of the same length, each element matching (an element may be a subset of the value's element);
  * - `Date`: the same time; `RegExp`: the same source and flags; typed arrays: the same type, length and elements;
- * - `Map`: every key of the subset in the value, its value matching; `Set`: every element of the subset in the value
- *   (an object element matching one of the value's);
- * - other objects, class instances too: their fields, whatever their prototypes (a field the value inherits counts).
+ * - `Map`: every key of the subset present in the value, with a matching value; `Set`: every element of the subset
+ *   present in the value (an object element must match one of the value's elements);
+ * - other objects, including class instances: their fields, whatever their prototypes (a field the value inherits
+ *   counts).
+ *
  * Circular references are compared once.
- * @param subset The fields expected.
+ * @param subset The expected fields.
  * @param value The value to check.
  * @returns `true` when the value contains the subset.
  * @example

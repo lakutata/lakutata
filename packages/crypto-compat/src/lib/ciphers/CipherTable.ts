@@ -1,5 +1,5 @@
 /**
- * What {@link getCipherInfo} gives of a cipher, as `crypto.getCipherInfo` of Node.js gives it
+ * The information {@link getCipherInfo} returns about a cipher, as `crypto.getCipherInfo` in Node.js returns it
  */
 export interface CompatCipherInfo {
     /**
@@ -11,7 +11,7 @@ export interface CompatCipherInfo {
      */
     nid: number
     /**
-     * Its block size in bytes; absent for the stream ciphers.
+     * Its block size in bytes; absent for stream ciphers.
      */
     blockSize?: number
     /**

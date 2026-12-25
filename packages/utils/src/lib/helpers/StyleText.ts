@@ -5,8 +5,8 @@
 import {inspect} from 'node:util'
 
 /**
- * A format of {@link styleText}: a name of `util.inspect.colors` of Node.js (a modifier, a foreground color or a
- * background color, their aliases included), `'none'` (no style), or a hexadecimal foreground color `'#rgb'` or
+ * A format for {@link styleText}: a name in Node.js's `util.inspect.colors` (a modifier, a foreground color or a
+ * background color, aliases included), `'none'` (no style), or a hexadecimal foreground color, `'#rgb'` or
  * `'#rrggbb'`.
  */
 export type StyleTextFormat =
@@ -22,15 +22,15 @@ export type StyleTextFormat =
     | `#${string}`
 
 /**
- * The options of {@link styleText}.
+ * Options for {@link styleText}.
  */
 export interface StyleTextOptions {
     /**
-     * Whether to style the text only when `stream` shows colors (`true` by default); `false` styles it always.
+     * Whether to style the text only when `stream` supports colors (`true` by default); `false` always styles it.
      */
     validateStream?: boolean
     /**
-     * The stream whose colors are checked when `validateStream` is `true`: a stream of Node.js or a web stream
+     * The stream whose color support is checked when `validateStream` is `true`: a Node.js stream or a web stream
      * (`process.stdout` by default).
      */
     stream?: NodeJS.WritableStream | NodeJS.ReadableStream | WritableStream | ReadableStream
@@ -190,30 +190,30 @@ function reopen(text: string, codes: StyleCodes): string {
 }
 
 /**
- * Style a text for a terminal, as `util.styleText` of Node.js 24.11 does, on Node.js 18.10 and later and on Bun: the
- * escape sequences of the formats around the text, applied from left to right. A styled text may be nested in another
- * one (`styleText('red', 'a ' + styleText('blue', 'b') + ' c')`): the outer style goes on after it, as in Node.js.
- * Hexadecimal foreground colors (`'#ff8800'`, `'#f80'`), which `util.styleText` takes from Node.js 24.16 and 26.1, are
- * accepted too, written as 24-bit colors.
+ * Style text for a terminal as Node.js 24.11's `util.styleText` does, on Node.js 18.10 and later and on Bun: the text
+ * is wrapped in the escape sequences of the formats, applied from left to right. Styled text may be nested in another
+ * call (`styleText('red', 'a ' + styleText('blue', 'b') + ' c')`): the outer style resumes after it, as in Node.js.
+ * Hexadecimal foreground colors (`'#ff8800'`, `'#f80'`), which `util.styleText` accepts from Node.js 24.16 and 26.1,
+ * are accepted too and written as 24-bit colors.
  *
- * With `validateStream` (the default), the text is returned without style unless `stream` shows colors: when
- * `FORCE_COLOR` is set, only its values `''`, `'1'`, `'true'`, `'2'` and `'3'` style it (whatever the stream);
- * otherwise the stream must be a terminal (`isTTY`) and, when it has a `getColorDepth()` (a terminal of Node.js, which
- * reads `NO_COLOR`, `NODE_DISABLE_COLORS` and `TERM=dumb`), of more than 2 colors.
+ * With `validateStream` (the default), the text is returned unstyled unless `stream` supports colors. When
+ * `FORCE_COLOR` is set, only the values `''`, `'1'`, `'true'`, `'2'` and `'3'` style it (whatever the stream);
+ * otherwise the stream must be a terminal (`isTTY`) and, when it has `getColorDepth()` (a Node.js terminal, which
+ * reads `NO_COLOR`, `NODE_DISABLE_COLORS` and `TERM=dumb`), support more than 2 colors.
  *
- * Two things differ from Node.js: the formats are those of `util.inspect.colors` in Node.js 24.11, so a format added to
- * `util.inspect.colors` at run time is not known; and no warning is emitted when `FORCE_COLOR` overrides `NO_COLOR` or
- * `NODE_DISABLE_COLORS` (Node.js emits one, once per process).
- * @param format A format, or an array of formats: a name of `util.inspect.colors` (a modifier such as `'bold'`,
+ * Two things differ from Node.js: the formats are those of `util.inspect.colors` in Node.js 24.11, so a format added
+ * to `util.inspect.colors` at run time is not recognized; and no warning is emitted when `FORCE_COLOR` overrides
+ * `NO_COLOR` or `NODE_DISABLE_COLORS` (Node.js emits one, once per process).
+ * @param format A format, or an array of formats: a name in `util.inspect.colors` (a modifier such as `'bold'`,
  * `'italic'` or `'underline'`, a foreground color such as `'red'` or `'redBright'`, a background color such as
- * `'bgRed'`, their aliases such as `'grey'`), `'none'` (no style) or a hexadecimal foreground color.
+ * `'bgRed'`, or an alias such as `'grey'`), `'none'` (no style) or a hexadecimal foreground color.
  * @param text The text to style.
- * @param options Whether to check the stream (`validateStream`, `true` by default) and the stream checked (`stream`,
+ * @param options Whether to check the stream (`validateStream`, `true` by default) and the stream to check (`stream`,
  * `process.stdout` by default).
- * @returns The styled text, or the text itself when the stream does not show colors.
+ * @returns The styled text, or the text itself when the stream does not support colors.
  * @throws {TypeError} With the code `ERR_INVALID_ARG_VALUE` when a format is unknown (or a hexadecimal color is
  * invalid), with the code `ERR_INVALID_ARG_TYPE` when `text` is not a string, `validateStream` is not a boolean or
- * `stream` is not a stream (checked only with `validateStream`), the messages of Node.js.
+ * `stream` is not a stream (checked only with `validateStream`), with the same messages as Node.js.
  * @example
  * ```typescript
  * import {styleText} from 'lakutata/utils'

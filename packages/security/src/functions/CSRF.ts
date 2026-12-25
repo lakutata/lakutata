@@ -65,19 +65,21 @@ function mac(secret: Buffer, session: Buffer, random: Buffer): Buffer {
 }
 
 /**
- * Generate a CSRF token, as the signed double-submit cookie pattern of OWASP makes them: a random value and its HMAC
- * bound to the session of the user. Give it to the client (in a cookie, or in the page), which sends it back in a
- * header or a form field of the requests that change something; {@link verifyCSRFToken} checks it with the same secret
- * and session value. The token holds no expiry: it stays valid for as long as the session, and a new session needs a new
+ * Generate a CSRF token following OWASP's signed double-submit cookie pattern: a random value and its HMAC, bound
+ * to the user's session. Give it to the client (in a cookie, or in the page), which sends it back in a header or a
+ * form field of each request that changes state; {@link verifyCSRFToken} checks it with the same secret and session
+ * value. The token has no expiry: it stays valid for as long as the session lasts, and a new session needs a new
  * token.
- * @param secret The secret of the tokens, kept on the server: a string (its UTF-8 bytes) or bytes, at least 16 bytes.
- * Use a random secret of 32 bytes, such as {@link generateSecret} returns, of its own (not the key of other HMACs).
- * @param session A value of the session of the user, changing with each sign-in: the session identifier kept on the
- * server, or a random value of the session. Not a value of the user (its identifier or its email), which does not change
- * between sessions. It is not in the token.
- * @returns The token: `v1.`, then the random value and the MAC (32 bytes each, base64url without padding), 89 characters.
+ * @param secret The secret for the tokens, kept on the server: a string (its UTF-8 bytes) or bytes, at least 16
+ * bytes. Use a dedicated random 32-byte secret, such as {@link generateSecret} returns (not a key used for other
+ * HMACs).
+ * @param session A value tied to the user's session that changes with each sign-in: the session identifier kept on
+ * the server, or a per-session random value. Not a value tied to the user (such as their identifier or email),
+ * which stays the same across sessions. It is not included in the token.
+ * @returns The token: `v1.`, then the random value and the MAC (32 bytes each, in base64url without
+ * padding), 90 characters.
  * @throws {TypeError} When the secret or the session value is neither a string nor bytes.
- * @throws {RangeError} When the secret is shorter than 16 bytes, or the session value empty.
+ * @throws {RangeError} When the secret is shorter than 16 bytes, or the session value is empty.
  * @example
  * ```typescript
  * import {generateCSRFToken, verifyCSRFToken} from 'lakutata/security'
@@ -103,12 +105,12 @@ export function generateCSRFToken(secret: string | Uint8Array, session: string |
 
 /**
  * Check a CSRF token sent back by the client (read from a header or a form field of the request, never from the cookie
- * alone), against the secret and the session value it was generated with, in a time that does not depend on the token.
- * @param token The token, as {@link generateCSRFToken} gave it. Anything else (another type, another format, base64url
- * that is not canonical) gives `false`.
+ * alone) against the secret and session value it was generated with, comparing the MAC in constant time.
+ * @param token The token, as {@link generateCSRFToken} returned it. Anything else (another type, another format,
+ * non-canonical base64url) yields `false`.
  * @param secret The secret the token was generated with.
- * @param session The value of the session of the request. A request without one (`undefined`, an empty value, a value
- * of another type) gives `false`.
+ * @param session The session value of the request. A request without one (`undefined`, an empty value, a value of
+ * another type) yields `false`.
  * @returns `true` when the token was generated with this secret for this session.
  * @throws {TypeError} When the secret is neither a string nor bytes.
  * @throws {RangeError} When the secret is shorter than 16 bytes.

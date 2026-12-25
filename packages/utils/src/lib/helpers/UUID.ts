@@ -28,8 +28,8 @@ export {
 
 /**
  * Generate, validate and convert UUIDs (RFC 9562), with static methods: `v4()` for random IDs, `v7()` for time-ordered
- * ones (the usual choice for database keys), `v1()` and `v6()` for the older time-based ones, `v3()` and `v5()` for the
- * stable ID of a name in a namespace. The UUIDs generated are in lower case.
+ * ones (the usual choice for database keys), `v1()` and `v6()` for the older time-based ones, `v3()` and `v5()` for a
+ * stable ID derived from a name in a namespace. Generated UUIDs are in lower case.
  * @example
  * ```typescript
  * import {UUID} from 'lakutata/utils'
@@ -175,8 +175,8 @@ export class UUID {
 
     /**
      * Generate a version 7 UUID: a 48-bit Unix timestamp in milliseconds, then a counter and random bits. The UUIDs
-     * sort by their creation time as strings and as bytes, which suits database keys. Without options, the UUIDs of the
-     * process created in the same millisecond keep increasing (a 32-bit counter starting at a random value).
+     * sort by creation time both as strings and as bytes, which suits database keys. Without options, UUIDs that the
+     * process creates within the same millisecond keep increasing (a 32-bit counter starting at a random value).
      * @param options The time, counter and random bytes of the UUID (see `UUIDVersion7Options`); `undefined` generates
      * them.
      * @param buf Omitted: the UUID is returned as a string. Given: the 16 bytes are written into it, and it is

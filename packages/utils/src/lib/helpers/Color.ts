@@ -3,7 +3,7 @@
  * tmux (ISC, see THIRD_PARTY_NOTICES.md)
  */
 /**
- * A color given by its channels, as {@link convertColor} reads it and gives it with the `'{rgba}'` format.
+ * A color given by its channels, as {@link convertColor} reads it and returns it in the `'{rgba}'` format.
  */
 export interface ColorObject {
     /**
@@ -19,26 +19,26 @@ export interface ColorObject {
      */
     b: number
     /**
-     * The alpha channel (the opacity), from `0` (transparent) to `1` (opaque); an absent alpha is `1`.
+     * The alpha channel (the opacity), from `0` (transparent) to `1` (opaque); `1` when absent.
      */
     a?: number
 }
 
 /**
- * A color given as an array of its channels, as {@link convertColor} reads it and gives it with the `'[rgba]'` format:
- * `[r, g, b]` or `[r, g, b, a]`, each from `0` to `255`, the alpha too (`255` is opaque, the default). A typed array
- * of the same channels (`Uint8Array`, `Uint8ClampedArray`) is read as well.
+ * A color given as an array of its channels, as {@link convertColor} reads it and returns it in the `'[rgba]'` format:
+ * `[r, g, b]` or `[r, g, b, a]`, each from `0` to `255`, the alpha included (`255`, the default, is opaque). A typed
+ * array of the same channels (`Uint8Array`, `Uint8ClampedArray`) is accepted as well.
  */
 export type ColorArray = readonly number[] | Uint8Array | Uint8ClampedArray
 
 /**
- * A color read by {@link convertColor}: a CSS color string, a `0xRRGGBB` number, a {@link ColorObject} or a
+ * A color accepted by {@link convertColor}: a CSS color string, a `0xRRGGBB` number, a {@link ColorObject} or a
  * {@link ColorArray}.
  */
 export type ColorInput = string | number | ColorObject | ColorArray
 
 /**
- * The value given by {@link convertColor} for each of its formats.
+ * The value {@link convertColor} returns for each of its formats.
  */
 export interface ColorFormatOutput {
     /**
@@ -58,8 +58,8 @@ export interface ColorFormatOutput {
      */
     'rgba': string
     /**
-     * `'hsl(h, s%, l%)'`, without the alpha: the hue in degrees from `0` to `360` (excluded), the saturation and the
-     * lightness in percent, each rounded to two decimals at most.
+     * `'hsl(h, s%, l%)'`, without the alpha: the hue in degrees from `0` to `360` (exclusive), the saturation and the
+     * lightness in percent, each rounded to at most two decimals.
      */
     'hsl': string
     /**
@@ -71,7 +71,7 @@ export interface ColorFormatOutput {
      */
     '{rgb}': {r: number, g: number, b: number}
     /**
-     * `{r, g, b, a}`: the channels from `0` to `255`, the alpha from `0` to `1` (the number of `'rgba'`).
+     * `{r, g, b, a}`: the channels from `0` to `255`, the alpha from `0` to `1` (the same number as in `'rgba'`).
      */
     '{rgba}': {r: number, g: number, b: number, a: number}
     /**
@@ -79,26 +79,26 @@ export interface ColorFormatOutput {
      */
     '[rgb]': [number, number, number]
     /**
-     * `[r, g, b, a]`, each from `0` to `255`, the alpha too.
+     * `[r, g, b, a]`, each from `0` to `255`, the alpha included.
      */
     '[rgba]': [number, number, number, number]
     /**
-     * The escape sequence of the foreground color of a terminal among the 16 standard colors: `'\x1b[3Nm'` for the
-     * colors 0 to 7, `'\x1b[9Nm'` for their bright variants 8 to 15.
+     * The terminal escape sequence for a foreground color among the 16 standard colors: `'\x1b[3Nm'` for colors 0 to
+     * 7, `'\x1b[9Nm'` for their bright variants 8 to 15.
      */
     'ansi-16': string
     /**
-     * The escape sequence of the foreground color of a terminal among 256 colors: `'\x1b[38;5;Nm'`.
+     * The terminal escape sequence for a foreground color among 256 colors: `'\x1b[38;5;Nm'`.
      */
     'ansi-256': string
     /**
-     * The escape sequence of a 24-bit foreground color of a terminal: `'\x1b[38;2;r;g;bm'`.
+     * The terminal escape sequence for a 24-bit foreground color: `'\x1b[38;2;r;g;bm'`.
      */
     'ansi-16m': string
 }
 
 /**
- * A format of {@link convertColor}: a key of {@link ColorFormatOutput}.
+ * A format for {@link convertColor}: a key of {@link ColorFormatOutput}.
  */
 export type ColorFormat = keyof ColorFormatOutput
 
@@ -445,47 +445,47 @@ const FORMATTERS: {readonly [F in ColorFormat]: (channels: Channels) => ColorFor
 }
 
 /**
- * Convert a color to another form: a CSS color string, a number, the channels as an object or an array, or the escape
- * sequence of the foreground color of a terminal. The formats are those of `Bun.color` (`'css'`, `'lab'` and `'ansi'`
- * aside), on any runtime; the colors are read and written by the rules of CSS Color 4 below.
+ * Convert a color to another form: a CSS color string, a number, the channels as an object or an array, or a terminal
+ * escape sequence for the foreground color. The formats are those of `Bun.color` (except `'css'`, `'lab'` and
+ * `'ansi'`), on any runtime; colors are read and written by the CSS Color 4 rules described below.
  *
  * The input may be:
- * - a CSS color string, of any case and with whitespace or comments around: one of the 148 named colors of CSS Color 4
- *   or `transparent`; a hexadecimal color `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; `rgb()` or `rgba()` (the same
- *   function) with numbers from `0` to `255` or percentages, separated by commas (all numbers or all percentages, the
- *   alpha after a fourth comma) or by spaces (mixed, `none` for `0`, the alpha after a `/`); `hsl()` or `hsla()` with a
- *   hue (a number of degrees, or an angle in `deg`, `grad`, `rad` or `turn`), a saturation and a lightness, separated
- *   likewise (percentages with commas, percentages or numbers with spaces). The alpha is a number from `0` to `1` or a
- *   percentage. `currentcolor`, the system colors, `calc()` and the other color functions (`hwb()`, `lab()`,
- *   `oklch()`, `color()`…) are not read;
+ * - a CSS color string, in any letter case and optionally surrounded by whitespace or comments: one of the 148 named
+ *   colors of CSS Color 4 or `transparent`; a hexadecimal color `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; `rgb()` or
+ *   `rgba()` (the same function) with numbers from `0` to `255` or percentages, separated by commas (all numbers or
+ *   all percentages, the alpha after a fourth comma) or by spaces (mixed, `none` for `0`, the alpha after a `/`);
+ *   `hsl()` or `hsla()` with a hue (a number of degrees, or an angle in `deg`, `grad`, `rad` or `turn`), a saturation
+ *   and a lightness, separated likewise (percentages with commas, percentages or numbers with spaces). The alpha is a
+ *   number from `0` to `1` or a percentage. `currentcolor`, system colors, `calc()` and other color functions
+ *   (`hwb()`, `lab()`, `oklch()`, `color()`…) are not recognized;
  * - a number `0xRRGGBB`: an integer from `0` to `0xFFFFFF`, opaque;
  * - a {@link ColorObject} `{r, g, b, a?}`, the alpha from `0` to `1`;
  * - a {@link ColorArray} `[r, g, b, a?]`, the alpha from `0` to `255`.
  *
- * The color is held as four integer channels from `0` to `255`, as `Bun.color` and the legacy colors of CSS hold it.
- * Each channel is clamped to `0`–`255` (a percentage of `rgb()` is `2.55` per percent) and each alpha to `0`–`1`
- * (`0%`–`100%`, `0`–`255` in an array), then rounded to the nearest integer channel, up when halfway: `127.5` is `128`,
- * an alpha of `0.5` is `128`, `{r: 1.5}` is `2`. The hue of `hsl()` is taken around the circle (`-120` is `240`, an
- * infinite hue is `0`); as CSS Color 4 does, a negative saturation is `0%` while the other saturations and lightnesses
- * are converted as they are, and the channels of the result are clamped and rounded. The outputs follow from these
- * channels: an alpha is written as CSS Color 4 writes an 8-bit alpha (two decimals when an integer percentage gives it,
- * three otherwise: `128` is `0.5`, `236` is `0.925`), and an HSL color is rounded to two decimals at most, which gives
- * back the same channels. `'ansi-256'` picks the color as tmux and `Bun.color` do (the nearest level of the 6×6×6 cube
- * for each channel, or the nearest of the 24 grays when it is nearer), and `'ansi-16'` takes the standard color of that
- * color in the table of tmux.
+ * The color is held as four integer channels from `0` to `255`, as in `Bun.color` and the legacy CSS colors. Each
+ * channel is clamped to `0`–`255` (in `rgb()`, one percent is `2.55`) and each alpha to `0`–`1` (`0%`–`100%`,
+ * `0`–`255` in an array), then rounded to the nearest integer channel, with halves rounded up: `127.5` is `128`, an
+ * alpha of `0.5` is `128`, `{r: 1.5}` is `2`. The hue of `hsl()` wraps around the circle (`-120` is `240`, an infinite
+ * hue is `0`); as in CSS Color 4, a negative saturation becomes `0%` while other saturations and lightnesses are
+ * converted unchanged, and the resulting channels are clamped and rounded. The outputs are derived from these
+ * channels: an alpha is written as CSS Color 4 serializes an 8-bit alpha (two decimals when an integer percentage
+ * produces it, three otherwise: `128` is `0.5`, `236` is `0.925`), and an HSL color is rounded to at most two
+ * decimals, which still gives back the same channels. `'ansi-256'` picks the color as tmux and `Bun.color` do (the
+ * nearest level of the 6×6×6 cube for each channel, or the nearest of the 24 grays when that is closer), and
+ * `'ansi-16'` takes the standard color that the tmux table assigns to that color.
  *
- * The outputs are those of `Bun.color` but in these cases: the alpha of `'rgba'` and `'{rgba}'` and the numbers of
- * `'hsl'`, which `Bun.color` writes with the digits of 32-bit floats (`0.5019608`, `50.000008%`); a saturation above
- * `100%`, which `Bun.color` clamps; the channels of an object or an array, which `Bun.color` truncates; and the inputs
- * which give `null` here, which `Bun.color` reads (the other color functions, `calc()`, text after a color, the numbers
- * outside `0`–`0xFFFFFF`) or refuses with an error (an object or an array without its channels).
+ * The outputs match those of `Bun.color` except in these cases: the alpha in `'rgba'` and `'{rgba}'` and the numbers
+ * in `'hsl'`, which `Bun.color` writes with the digits of 32-bit floats (`0.5019608`, `50.000008%`); a saturation
+ * above `100%`, which `Bun.color` clamps; the channels of an object or an array, which `Bun.color` truncates; and the
+ * inputs that give `null` here but that `Bun.color` accepts (other color functions, `calc()`, text after a color,
+ * numbers outside `0`–`0xFFFFFF`) or rejects with an error (an object or an array without its channels).
  * @param input The color: a CSS color string, a number, an object or an array.
- * @param format The form of the output: a key of {@link ColorFormatOutput}.
- * @returns The color in the format, or `null` when the input is not a color: a string which is not one of the forms
- * above or has more after it (`'red blue'`), a number which is not an integer from `0` to `0xFFFFFF`, an object or
- * an array whose channels (the alpha included) are not numbers or are `NaN`, an array of another length, any other
- * value.
- * @throws {TypeError} When `format` is not one of the formats.
+ * @param format The output format: a key of {@link ColorFormatOutput}.
+ * @returns The color in that format, or `null` when the input is not a color: a string that is not one of the forms
+ * above or has more text after it (`'red blue'`), a number that is not an integer from `0` to `0xFFFFFF`, an object
+ * or an array whose channels (the alpha included) are not numbers or are `NaN`, an array of another length, or any
+ * other value.
+ * @throws {TypeError} When `format` is not a supported format.
  * @example
  * ```typescript
  * import {convertColor} from 'lakutata/utils'

@@ -8,7 +8,7 @@ import {isStrictTest, isStrictVersion} from './internal/StrictSemVer.js'
  */
 
 /**
- * The parts of a version, as `SemVer.parse()` gives them.
+ * The parts of a version, as `SemVer.parse()` returns them.
  */
 export interface SemVerParts {
     /**
@@ -24,8 +24,8 @@ export interface SemVerParts {
      */
     patch: number
     /**
-     * The prerelease identifiers (`1.2.3-beta.1` gives `['beta', 1]`), empty for a release: the numeric ones as
-     * numbers, unless they reach `Number.MAX_SAFE_INTEGER`.
+     * The prerelease identifiers (`1.2.3-beta.1` gives `['beta', 1]`), empty for a release; numeric identifiers are
+     * numbers unless they reach `Number.MAX_SAFE_INTEGER`.
      */
     prerelease: (string | number)[]
     /**
@@ -33,7 +33,7 @@ export interface SemVerParts {
      */
     build: string[]
     /**
-     * The normalized version: `major.minor.patch` and the prerelease, without the `v`, the whitespace around it and the
+     * The normalized version: `major.minor.patch` and the prerelease, without a leading `v`, surrounding whitespace or
      * build metadata.
      */
     version: string
@@ -44,9 +44,9 @@ export interface SemVerParts {
  */
 export interface SemVerRangeOptions {
     /**
-     * Let a prerelease version satisfy a range whenever it is within its bounds. Without it, a prerelease version
-     * only satisfies a range through a comparator with a prerelease of the same `major.minor.patch`: `1.2.3-beta.2`
-     * satisfies `>=1.2.3-beta.1`, `1.2.4-beta.1` does not.
+     * Let a prerelease version satisfy a range whenever it is within the range's bounds. Without this option, a
+     * prerelease version satisfies a range only through a comparator that has a prerelease with the same
+     * `major.minor.patch`: `1.2.3-beta.2` satisfies `>=1.2.3-beta.1`, but `1.2.4-beta.1` does not.
      * @default false
      */
     includePrerelease?: boolean
@@ -434,10 +434,10 @@ function extremeSatisfying(versions: string[], range: string, options: SemVerRan
 }
 
 /**
- * Parse, compare and sort semantic versions (SemVer 2.0.0), and match them against ranges, with static methods: the
- * versions and the ranges of npm, parsed and matched as its `semver` package does in strict mode. A version is
- * `major.minor.patch`, with an optional prerelease (`-beta.1`) and build metadata (`+exp.5`); a leading `v` and the
- * whitespace around it are allowed. A range is a set of alternatives separated by `||`, each a list of comparators
+ * Parse, compare and sort semantic versions (SemVer 2.0.0), and match them against ranges, with static methods. The
+ * versions and ranges are those of npm, parsed and matched as npm's `semver` package does in strict mode. A version is
+ * `major.minor.patch`, with an optional prerelease (`-beta.1`) and build metadata (`+exp.5`); a leading `v` and
+ * surrounding whitespace are allowed. A range is a set of alternatives separated by `||`, each a list of comparators
  * separated by spaces: `<`, `<=`, `>`, `>=`, `=`, caret (`^1.2.3`), tilde (`~1.2.3`), x-ranges (`1.2.x`, `1.x`, `*`)
  * and hyphen ranges (`1.2.3 - 2.3.4`).
  * @example
@@ -459,7 +459,7 @@ export class SemVer {
     /**
      * Parse a version into its parts.
      * @param version The version: `major.minor.patch`, with an optional prerelease (`-beta.1`) and build metadata
-     * (`+exp.5`), a leading `v` and the whitespace around it allowed; 256 characters at most.
+     * (`+exp.5`); a leading `v` and surrounding whitespace are allowed; at most 256 characters.
      * @returns Its parts, or `null` when it is not a valid version.
      * @example
      * ```typescript
@@ -479,7 +479,7 @@ export class SemVer {
     }
 
     /**
-     * Normalize a version: without the `v`, the whitespace around it and the build metadata.
+     * Normalize a version: remove a leading `v`, surrounding whitespace and build metadata.
      * @param version The version (see `parse()`).
      * @returns The normalized version, or `null` when it is not a valid version.
      * @example
@@ -497,9 +497,9 @@ export class SemVer {
     }
 
     /**
-     * Compare two versions by their precedence (SemVer 2.0.0): major, minor and patch as numbers, then a prerelease
-     * before its release, the prereleases by their identifiers (the numeric ones as numbers and before the others,
-     * which are in ASCII order, a longer list after its prefix). The build metadata is ignored.
+     * Compare two versions by precedence (SemVer 2.0.0): major, minor and patch as numbers, then a prerelease before
+     * its release, and prereleases by their identifiers (numeric identifiers as numbers and before the others, which
+     * are in ASCII order; a longer list after its prefix). Build metadata is ignored.
      * @param a The first version.
      * @param b The second version.
      * @returns `-1` when `a` comes before `b`, `1` when it comes after, `0` when they have the same precedence.
@@ -520,9 +520,9 @@ export class SemVer {
     }
 
     /**
-     * Sort versions by their precedence (see `compare()`), the versions of the same precedence by their build
-     * metadata (as identifiers too). The versions which tie keep their order.
-     * @param versions The versions, not changed.
+     * Sort versions by precedence (see `compare()`), and versions of the same precedence by their build metadata
+     * (also compared as identifiers). Versions that tie keep their original order.
+     * @param versions The versions; the array is not modified.
      * @param order `'asc'` (the default) or `'desc'`.
      * @returns A new array of the versions, as given (not normalized).
      * @throws {TypeError} When one of the versions is invalid (a single version is returned without being checked).
@@ -554,25 +554,25 @@ export class SemVer {
     }
 
     /**
-     * Tell whether a version satisfies a range, as npm matches the range of a dependency. The range is a set of
-     * alternatives separated by `||`, the version satisfying one of them; an alternative is a list of comparators
-     * separated by spaces, the version satisfying all of them:
+     * Tell whether a version satisfies a range, as npm matches a dependency's range. The range is a set of
+     * alternatives separated by `||`, and the version must satisfy one of them; an alternative is a list of
+     * comparators separated by spaces, and the version must satisfy all of them:
      * - `<1.2.3`, `<=1.2.3`, `>1.2.3`, `>=1.2.3`, `=1.2.3` or `1.2.3`: compared by precedence (see `compare()`);
-     * - an x-range, `1.2.x`, `1.x` or `*` (`x`, `X` and `*` alike, a missing part as `x`: `1.2` is `1.2.x`): any
-     * version in that place, `1.x` being `>=1.0.0 <2.0.0-0`; with an operator, `>1.2` is `>=1.3.0` and `<=1.2` is
-     * `<1.3.0-0`;
+     * - an x-range, `1.2.x`, `1.x` or `*` (`x`, `X` and `*` are equivalent, and a missing part counts as `x`: `1.2` is
+     * `1.2.x`): any value in that position, so `1.x` is `>=1.0.0 <2.0.0-0`; with an operator, `>1.2` is `>=1.3.0` and
+     * `<=1.2` is `<1.3.0-0`;
      * - `~1.2.3` (or `~>1.2.3`): the patch updates, `>=1.2.3 <1.3.0-0`; `~1` is `>=1.0.0 <2.0.0-0`;
-     * - `^1.2.3`: the updates which keep the leftmost part that is not zero, `>=1.2.3 <2.0.0-0`; `^0.2.3` is
+     * - `^1.2.3`: updates that keep the leftmost non-zero part, `>=1.2.3 <2.0.0-0`; `^0.2.3` is
      * `>=0.2.3 <0.3.0-0` and `^0.0.3` is `>=0.0.3 <0.0.4-0`;
-     * - `1.2.3 - 2.3.4`: from the first to the second, both included; a partial bound is an x-range (`1.2 - 2.3` is
-     * `>=1.2.0 <2.4.0-0`).
+     * - `1.2.3 - 2.3.4`: from the first version to the second, both inclusive; a partial bound acts as an x-range
+     * (`1.2 - 2.3` is `>=1.2.0 <2.4.0-0`).
      *
-     * A prerelease version satisfies an alternative only when one of its comparators has a prerelease of the same
-     * `major.minor.patch` (`1.2.3-beta.2` satisfies `>=1.2.3-beta.1`, `1.2.4-beta.1` does not), unless
-     * `includePrerelease` is set. The build metadata is ignored, in the version and in the range.
+     * A prerelease version satisfies an alternative only when one of its comparators has a prerelease with the same
+     * `major.minor.patch` (`1.2.3-beta.2` satisfies `>=1.2.3-beta.1`, but `1.2.4-beta.1` does not), unless
+     * `includePrerelease` is set. Build metadata is ignored in both the version and the range.
      * @param version The version (see `parse()`).
      * @param range The range.
-     * @param options The matching of the prerelease versions (see `SemVerRangeOptions`).
+     * @param options How prerelease versions are matched (see `SemVerRangeOptions`).
      * @returns `true` when the version satisfies the range; `false` when it does not, or when the version or the range
      * is invalid.
      * @example
@@ -596,12 +596,12 @@ export class SemVer {
     }
 
     /**
-     * Find the highest of the versions satisfying a range (see `satisfies()`).
-     * @param versions The versions; the invalid ones are skipped.
+     * Find the highest version that satisfies a range (see `satisfies()`).
+     * @param versions The versions; invalid ones are skipped.
      * @param range The range.
-     * @param options The matching of the prerelease versions (see `SemVerRangeOptions`).
-     * @returns The highest version satisfying the range, as given (not normalized), the first one of the same
-     * precedence; `null` when none does or when the range is invalid.
+     * @param options How prerelease versions are matched (see `SemVerRangeOptions`).
+     * @returns The highest version that satisfies the range, as given (not normalized), and the first of those with
+     * the same precedence; `null` when none does or when the range is invalid.
      * @example
      * ```typescript
      * import {SemVer} from 'lakutata/utils'
@@ -617,12 +617,12 @@ export class SemVer {
     }
 
     /**
-     * Find the lowest of the versions satisfying a range (see `satisfies()`).
-     * @param versions The versions; the invalid ones are skipped.
+     * Find the lowest version that satisfies a range (see `satisfies()`).
+     * @param versions The versions; invalid ones are skipped.
      * @param range The range.
-     * @param options The matching of the prerelease versions (see `SemVerRangeOptions`).
-     * @returns The lowest version satisfying the range, as given (not normalized), the first one of the same
-     * precedence; `null` when none does or when the range is invalid.
+     * @param options How prerelease versions are matched (see `SemVerRangeOptions`).
+     * @returns The lowest version that satisfies the range, as given (not normalized), and the first of those with
+     * the same precedence; `null` when none does or when the range is invalid.
      * @example
      * ```typescript
      * import {SemVer} from 'lakutata/utils'

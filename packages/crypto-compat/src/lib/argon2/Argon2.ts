@@ -5,13 +5,13 @@ import {type WorkerPool} from '../internal/WorkerPool.js'
 import {type Argon2Answer} from './Argon2Worker.js'
 
 /**
- * A variant of Argon2 (RFC 9106): `'argon2id'` for passwords, `'argon2i'` and `'argon2d'`
+ * An Argon2 variant (RFC 9106): `'argon2id'` (for passwords), `'argon2i'` or `'argon2d'`
  */
 export type Argon2Algorithm = 'argon2d' | 'argon2i' | 'argon2id'
 
 /**
- * The input of {@link argon2} and {@link argon2Sync}, as `crypto.argon2` of Node.js takes it: the strings are read as
- * UTF-8, the other inputs as their bytes.
+ * The input of {@link argon2} and {@link argon2Sync}, the same as that of `crypto.argon2` in Node.js: strings are
+ * read as UTF-8, and other inputs as their bytes.
  */
 export interface Argon2Parameters {
     /**
@@ -27,7 +27,7 @@ export interface Argon2Parameters {
      */
     parallelism: number
     /**
-     * The length of the key derived, in bytes: at least 4.
+     * The length of the derived key, in bytes: at least 4, and at most 536870911 (2^29 - 1) in JavaScript.
      */
     tagLength: number
     /**
@@ -39,11 +39,11 @@ export interface Argon2Parameters {
      */
     passes: number
     /**
-     * A secret (a pepper) mixed into the derivation, optional.
+     * An optional secret (a pepper) mixed into the derivation.
      */
     secret?: string | ArrayBuffer | NodeJS.ArrayBufferView
     /**
-     * Data bound to the derivation (Argon2's associated data), optional.
+     * Optional data bound to the derivation (Argon2's associated data).
      */
     associatedData?: string | ArrayBuffer | NodeJS.ArrayBufferView
 }
@@ -105,22 +105,23 @@ function checked(algorithm: unknown, parameters: unknown): { variant: Argon2Algo
 }
 
 /**
- * Derive a key with Argon2 (RFC 9106, version 0x13), as `crypto.argon2Sync` of Node.js does (Node.js 24.7 and later),
- * in JavaScript: the same arguments, the same key, the same errors (their `code`) for the invalid arguments. The memory
- * is at most 4 GiB. It blocks the thread for the whole derivation: run it in a worker thread, or use {@link argon2}.
+ * Derive a key with Argon2 (RFC 9106, version 0x13) in JavaScript, as `crypto.argon2Sync` does in Node.js 24.7 and
+ * later: the same arguments, the same key, and the same errors (with the same `code`) for invalid arguments. The
+ * memory must be less than 4 GiB. It blocks the thread for the whole derivation: run it in a worker thread, or use
+ * {@link argon2}.
  * @param algorithm `'argon2id'` (for passwords), `'argon2i'` or `'argon2d'`.
- * @param parameters The password (`message`), the salt (`nonce`, 8 bytes at least), the costs (`passes`, `memory` in KiB,
- * `parallelism`), the length of the key (`tagLength`), and optionally a `secret` and `associatedData`.
+ * @param parameters The password (`message`), the salt (`nonce`, at least 8 bytes), the costs (`passes`, `memory`
+ * in KiB, `parallelism`), the key length (`tagLength`), and optionally a `secret` and `associatedData`.
  * @returns The key, as a `Buffer` of `tagLength` bytes.
- * @throws {TypeError} When an argument is of another type, or the algorithm is unknown (`code`
+ * @throws {TypeError} When an argument has the wrong type, or the algorithm is unknown (`code`
  * `'ERR_INVALID_ARG_TYPE'`, `'ERR_INVALID_ARG_VALUE'`).
- * @throws {RangeError} When a number is out of its range (`code` `'ERR_OUT_OF_RANGE'`).
+ * @throws {RangeError} When a number is out of range (`code` `'ERR_OUT_OF_RANGE'`).
  * @example
  * ```typescript
  * import {randomBytes} from 'node:crypto'
  * import {argon2Sync} from '@lakutata/crypto-compat'
  *
- * //The minimum of OWASP for passwords: 19 MiB, 2 passes, 1 lane
+ * //OWASP's minimum for passwords: 19 MiB, 2 passes, 1 lane
  * const key: Buffer = argon2Sync('argon2id', {message: 'correct horse battery staple', nonce: randomBytes(16), parallelism: 1, tagLength: 32, memory: 19456, passes: 2})
  * console.log(key.length)
  * //32
@@ -133,17 +134,17 @@ export function argon2Sync(algorithm: Argon2Algorithm, parameters: Argon2Paramet
 }
 
 /**
- * Derive a key with Argon2 (RFC 9106, version 0x13), as `crypto.argon2` of Node.js does (Node.js 24.7 and later), in
- * JavaScript: the same arguments, the same key, the same errors. The invalid arguments throw at once; the derivation
- * runs in a worker thread (as the native one runs in the thread pool of Node.js), up to 4 at a time, then the callback
- * is called. The memory is at most 4 GiB.
+ * Derive a key with Argon2 (RFC 9106, version 0x13) in JavaScript, as `crypto.argon2` does in Node.js 24.7 and later:
+ * the same arguments, the same key, the same errors. Invalid arguments throw immediately; the derivation runs in a
+ * worker thread (as the native one runs in the Node.js thread pool), up to 4 at a time, and then the callback is
+ * called. The memory must be less than 4 GiB.
  * @param algorithm `'argon2id'` (for passwords), `'argon2i'` or `'argon2d'`.
- * @param parameters The password (`message`), the salt (`nonce`, 8 bytes at least), the costs (`passes`, `memory` in KiB,
- * `parallelism`), the length of the key (`tagLength`), and optionally a `secret` and `associatedData`.
- * @param callback Called with `null` and the key (a `Buffer` of `tagLength` bytes), or with the error of the
- * derivation.
- * @throws {TypeError} When an argument is of another type, the algorithm is unknown or the callback is not a function.
- * @throws {RangeError} When a number is out of its range.
+ * @param parameters The password (`message`), the salt (`nonce`, at least 8 bytes), the costs (`passes`, `memory`
+ * in KiB, `parallelism`), the key length (`tagLength`), and optionally a `secret` and `associatedData`.
+ * @param callback Called with `null` and the key (a `Buffer` of `tagLength` bytes), or with the error if the
+ * derivation fails.
+ * @throws {TypeError} When an argument has the wrong type, the algorithm is unknown or the callback is not a function.
+ * @throws {RangeError} When a number is out of range.
  * @example
  * ```typescript
  * import {randomBytes} from 'node:crypto'
