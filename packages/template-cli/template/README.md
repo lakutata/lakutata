@@ -11,8 +11,8 @@ the other packages are those it uses (`npx lakutata add <name>` adds a TypeScrip
 npm run build                                    # build the packages in the order of their dependencies
 node packages/app/build/App.js greet --name you  # run a command of the built tool
 npm test                                         # build the packages and run their tests
-npm run package:exe                              # make the executable for this platform: dist/{$APP_ID} (.exe on Windows)
-./dist/{$APP_ID} greet --name you                # run a command of the executable (--help lists the commands)
+npm run package:exe                              # make the executable for this platform: dist/{$APP_ID}/{$APP_ID} (.exe on Windows)
+./dist/{$APP_ID}/{$APP_ID} greet --name you      # run a command of the executable (--help lists the commands)
 npm run package:bundle                           # make one JavaScript file with the dependencies: dist/{$APP_ID}.cjs
 node dist/{$APP_ID}.cjs greet --name you         # run a command of the bundle
 ```
@@ -30,15 +30,14 @@ the package a name of its own and remove its `"private": true`.
 ## The executables and the bundle
 
 `lakutata package bundle` bundles the compiled tool and its dependencies into `dist/{$APP_ID}.cjs`, which `node` runs
-without `node_modules`. `lakutata package exe` embeds the bundle in the Node.js binary that runs the command (a single
-executable application of Node.js): the executable runs on machines without Node.js, and the Node.js it embeds is the
-version that made it.
+without `node_modules`. `lakutata package exe` compiles the tool into machine code with Bun, which comes with
+`@lakutata/builder`: the executable runs on machines without Node.js. `dist/{$APP_ID}/` holds it with what it loads,
+and is distributed as a whole.
 
-- Native addons (`.node` files) are supported. The bundle has them next to it, in `dist/{$APP_ID}.native/`, which is
-  distributed with it; the executable embeds them and extracts them on its first run into its cache directory, which
-  `LAKUTATA_NATIVE_DIR` changes.
+- Native addons (`.node` files) built on Node-API are supported. The bundle has them next to it, in
+  `dist/{$APP_ID}.native/`, which is distributed with it; the executable has them in `dist/{$APP_ID}/native/`.
 - The bundle is a CommonJS module, so the sources cannot use top-level `await` (use `await` inside an async function).
-- The executables for macOS are signed ad hoc. The executables for Windows carry no valid signature: sign them before
+- The executables for macOS are signed ad hoc. The executables for Windows are not signed: sign them before
   distributing them.
 
 <!-- @if installer -->
@@ -91,5 +90,5 @@ architecture. The project is copied into the container, so its own `node_modules
 
 ```bash
 docker run --rm --platform linux/arm64 -v "$PWD":/source:ro -v "$PWD/dist":/source/dist node:22 sh -c \
-  "cp -r /source /project && cd /project && rm -rf node_modules && npm ci && npm run package:exe && cp dist/{$APP_ID} /source/dist/{$APP_ID}-linux-arm64"
+  "cp -r /source /project && cd /project && rm -rf node_modules && npm ci && npm run package:exe && cp -r dist/{$APP_ID} /source/dist/{$APP_ID}-linux-arm64"
 ```

@@ -23,8 +23,8 @@ Results and errors alike are answered as `{errno, errMsg, data}`, errors with st
 
 When the service is packed (`lakutata package exe`, the installers), the standalone build of Next.js
 (`packages/ui/.next/standalone`) is among its resources, declared with `"code": true` in `packages/app/package.json`.
-With `lakutata package exe --compile`, the scripts of that build are compiled into machine code with the service; its
-copy among the resources holds the files the server reads (its manifests, the files of the pages).
+In the executable, the scripts of that build are compiled into machine code with the service; its copy among the
+resources holds the files the server reads (its manifests, the files of the pages).
 
 Run `docker login <registry>` once before pushing; Docker keeps the credentials. Both scripts turn off the build
 attestations (`--provenance=false --sbom=false`): some registries, such as GitLab's, list a tag that carries them as

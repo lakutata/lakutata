@@ -14,15 +14,13 @@ npx lakutata package installer --target pkg     # only some of them
 ```
 
 ```
-› Node.js v24.11.1 embedded
+› Compiled into machine code by Bun 1.5.0
 › Resources: texts
-✔ dist/installer/greet-1.0.0-arm64.pkg (pkg, 36.0 MB)
+✔ dist/installer/greet-1.0.0-arm64.pkg (pkg, 27.2 MB)
 ```
 
-An installer holds the directory-layout executable (`lakutata package exe --layout directory`): the program, its native
-addons (`native/`) and its resources (`resources/`). The program is built with Node.js, or compiled into machine code by
-Bun when `lakutata.installer.compile` is `true` ([Packaging](Packaging.md), section 5). On Node.js older than 20.12,
-specify a newer one with `--node-program`, as for executables.
+An installer holds the executable that `lakutata package exe` makes: the program, compiled into machine code by Bun,
+its native addons (`native/`) and its resources (`resources/`) ([Packaging](Packaging.md), section 5).
 
 | Platform | Installers (default) | Their files | Made with |
 |---|---|---|---|
@@ -70,8 +68,7 @@ Installers are configured by `lakutata.installer` in the application's `package.
 | `description`, `homepage`, `license` | Those of the `package.json` | The package information |
 | `maintainer` | The `author` of the `package.json` | Its maintainer (`Name <email>`); without one, the tool warns |
 | `vendor` | None | Its vendor; on Windows, the publisher is the vendor, otherwise the maintainer |
-| `runtime` | `node` | `node` for the executable; `electron` for an Electron application (section 8), `nwjs` for an NW.js application (section 9) |
-| `compile` | `false` | `true`: the executable is compiled into machine code by Bun (`lakutata package exe --compile`); not with `electron` or `nwjs` |
+| `runtime` | `node` | `node` for the executable compiled by Bun; `electron` for an Electron application (section 8), `nwjs` for an NW.js application (section 9) |
 | `addToPath` | `true` | Put the program in the PATH: `/usr/bin/<program>` on Linux, `/usr/local/bin/<program>` on macOS, the machine-wide PATH on Windows |
 | `service` | None | `true`, or the service options (section 4) |
 | `linux.targets` | `deb`, `rpm`, `tar.gz`; on Alpine `apk`, `tar.gz` | The Linux installers (`deb`, `rpm`, `archlinux`, `tar.gz`; `apk`, `tar.gz` on Alpine) |
@@ -208,9 +205,8 @@ fi
 - **macOS**: `pkg` installers and `dmg` images are not signed, and the program or application they install is signed
   only ad hoc. The Developer ID signature and notarization, which distribution outside the organization's machines
   requires, are not performed yet.
-- **Windows**: NSIS and MSI installers are not signed; sign them with signtool before distributing them. A program built
-  with Node.js has no valid signature (the signature of `node.exe` no longer matches, and setting an icon removes it),
-  and the tool warns about it.
+- **Windows**: NSIS and MSI installers, and the program they install, are not signed; sign them with signtool before
+  distributing them. The tool warns that the program is not signed.
 - **Linux**: the packages are not signed.
 
 ## 7. Other platforms
@@ -241,8 +237,7 @@ FROM scratch
 COPY --from=build /installer /
 ```
 
-`apk` packages are built the same way on `node:22-alpine`, compiled by Bun (`"compile": true`) when the application has
-native addons (executables built with Node.js do not load them on musl). A CI matrix builds the rest, for example with GitHub Actions:
+`apk` packages are built the same way on `node:22-alpine`. A CI matrix builds the rest, for example with GitHub Actions:
 
 ```yaml
 jobs:

@@ -1,6 +1,6 @@
 # Upgrading from Lakutata 3.3
 
-This guide describes how to upgrade a project built on Lakutata 3.3 (3.3.0 to 3.3.3) to a later 3.x release: the
+This guide describes how to upgrade a project built on Lakutata 3.3 (3.3.0 to 3.3.4) to a later 3.x release: the
 packages to upgrade together, the removed packaging options, and the changes that bring the new features of the
 `web-next` and `web-nuxt` templates to projects created from them. The application code itself does not change.
 
@@ -22,16 +22,31 @@ the same release. The builder generates a table of the globs that the applicatio
 older `@lakutata/core` or `@lakutata/orm` does not read it: the packed application would not find the modules that its
 globs match, and no error is reported.
 
-## 2. Removed packaging options
+## 2. Executables compiled by Bun, and the removed packaging options
+
+Bun compiles every executable into machine code; Node.js is no longer embedded in them. An application packed by
+`lakutata package exe` or `lakutata package installer` therefore runs on Bun (JavaScriptCore, with Bun's implementation
+of the Node.js APIs) instead of Node.js: check it against
+[Bun's compatibility notes](https://bun.com/docs/compiler/compatibility) and run the executable before distributing it
+([Packaging](Packaging.md), section 5). Bun is installed with `@lakutata/builder` (its optional dependencies), so the
+project's `bun` package is no longer needed. A bundle, and a service deployed in a container image (the `Dockerfile` of
+the templates), still run on Node.js.
 
 | Before | Now |
 |---|---|
-| `lakutata package exe --runtime bun`, `"runtime": "bun"` in `lakutata.installer`, `buildExecutable({runtime: 'bun'})` | `--compile`, `"compile": true`, `compile: true`: Bun compiles the application into machine code. It needs Bun 1.5.0 or later: the project's `bun` package (`npm install --save-dev bun`), otherwise the system's `bun` ([Packaging](Packaging.md), section 5) |
-| `--runtime bun --layout file`: the executable of Bun in one file | Executables compiled by Bun always use the directory layout: the executable, `native/` and `resources/` |
-| `--external` of `package bundle`, `package exe` and `package installer`, and `external` in the builder API | Removed. Bun's built-in modules (`bun:sqlite`) are left to the runtime, and the builder finds the native addons; with `--compile`, an addon whose loader the builder cannot follow is declared in `lakutata.addons` ([Packaging](Packaging.md), section 3) |
+| The executable `dist/<name>` (`dist/<name>.exe` on Windows), in one file | `dist/<name>/<name>`, with `native/` and `resources/` next to it when the application has them: update the scripts, the paths of the CI artifacts and the Dockerfiles that copy it |
+| `--compile` of `package exe`, `"compile": true` in `lakutata.installer`, `buildExecutable({compile: true})` | Removed: every executable is compiled by Bun |
+| `--layout file` and `--layout directory`, `layout` in the builder API | Removed: the executable is always in a directory. Nothing is extracted at the first run, and the executables do not read `LAKUTATA_NATIVE_DIR` |
+| `--node-program`, `nodeProgram` in the builder API | Removed: no Node.js is embedded |
+| `--no-minify` of `package exe`, `minify` of `buildExecutable()` | Removed: the code that Bun compiles is not minified. `--no-minify` of `package installer` applies to Electron and NW.js applications |
+| `lakutata package exe --runtime bun`, `"runtime": "bun"` in `lakutata.installer`, `buildExecutable({runtime: 'bun'})` | Removed: `lakutata package exe` always compiles with Bun |
+| `--external` of `package bundle`, `package exe` and `package installer`, and `external` in the builder API | Removed. Bun's built-in modules (`bun:sqlite`) are left to the runtime, and the builder finds the native addons; an addon whose loader the builder cannot follow is declared in `lakutata.addons` ([Packaging](Packaging.md), section 3) |
+| An executable with a native addon built on the Node.js V8 API (better-sqlite3) | The build fails and names the package: use a package built on Node-API instead, and for SQLite the database type `sqlite` (section 6) |
+| Executables for 32-bit systems | Not supported: the executables are made for 64-bit macOS, Windows and Linux |
 
-The command line rejects the removed options as unknown options; `"runtime": "bun"` and the `runtime: 'bun'` of the
-builder API fail with an error that names `compile`.
+The command line rejects the removed options as unknown options. The options `compile`, `layout`, `nodeProgram`,
+`minify` and `runtime` of `buildExecutable()`, `nodeProgram` of `buildInstaller()`, and `compile` and `"runtime": "bun"`
+in `lakutata.installer` fail with an error that names the option and what to do instead.
 
 ## 3. Globs in packed applications
 
@@ -45,9 +60,9 @@ it in one of these forms, or list the classes instead ([Packaging](Packaging.md)
 
 ## 4. Projects created from the `web-next` template
 
-A 3.3 project keeps working after the packages are upgraded. Two changes bring the template's new behavior: with
-`lakutata package exe --compile`, the server code of Next.js is compiled into the executable instead of being loaded
-from its resources, and the packed application optimizes images on Windows too.
+A 3.3 project keeps working after the packages are upgraded. Two changes bring the template's new behavior: in the
+executable (`lakutata package exe`), the server code of Next.js is compiled with the application instead of being
+loaded from its resources, and the packed application optimizes images on Windows too.
 
 - In `packages/app/package.json`, declare the standalone build as code:
 
@@ -93,7 +108,7 @@ Then rebuild the workspace (`npm run build`) before packing.
 ## 5. Projects created from the `web-nuxt` template
 
 A 3.3 project keeps working after the packages are upgraded. Four changes bring the template's new behavior: the Nitro
-build is bundled with the service (with `--compile`, compiled into machine code with it), the files of the pages are
+build is bundled with the service (in the executable, compiled into machine code with it), the files of the pages are
 inlined in it, and the packed application serves them as they were built. The `ui` package imports the build by its
 path, so the application no longer declares it as a resource.
 
@@ -123,15 +138,15 @@ module.
 
 ## 6. SQLite without a driver package
 
-This step is optional. The database type `sqlite` uses the SQLite built into the runtime: `node:sqlite` of Node.js
-22.13 and later, and `bun:sqlite` of Bun. It needs no driver package, it reads and writes the same database files as
-`better-sqlite3`, and it is the type to use in executables compiled by Bun, which cannot load better-sqlite3
-([Database drivers](DatabaseDrivers.md)). The SQLite store of the cache uses `node:sqlite` when better-sqlite3 is not
+An application packed into an executable needs this step when it uses better-sqlite3; for the others it is optional.
+The database type `sqlite` uses the SQLite built into the runtime: `node:sqlite` of Node.js 22.13 and later, and
+`bun:sqlite` of Bun. It needs no driver package, it reads and writes the same database files as `better-sqlite3`, and
+it is the type to use in executables, which cannot load better-sqlite3 ([Database drivers](DatabaseDrivers.md)). The SQLite store of the cache uses `node:sqlite` when better-sqlite3 is not
 installed.
 
 ## 7. Checking the upgrade
 
 - `npm run build` and the tests of the project pass.
 - Pack the application as it is distributed (`npm run package`, `lakutata package exe` or `lakutata package installer`)
-  and run the result from another directory: a packed application that reads a glob it does not have throws when it
-  reads it.
+  and run the result from another directory: an executable runs on Bun, not on Node.js, and a packed application that
+  reads a glob it does not have throws when it reads it.

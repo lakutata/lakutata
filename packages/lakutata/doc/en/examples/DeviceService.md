@@ -543,8 +543,8 @@ app │ ℹ pass 4
 
 ## 10. Install it on the device
 
-The installers contain an executable that embeds Node.js, built for the system and architecture of the machine that
-builds them ([Packaging](../Packaging.md)). The `installer` feature's two scripts write the installers to
+The installers contain the executable compiled into machine code by Bun, built for the system and architecture of the
+machine that builds them ([Packaging](../Packaging.md)). The `installer` feature's two scripts write the installers to
 `dist/installer`:
 
 - `npm run package:linux` builds the Linux packages in a Docker container (`Dockerfile.installer`), on macOS and Windows

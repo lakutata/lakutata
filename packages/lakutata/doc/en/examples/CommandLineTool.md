@@ -645,9 +645,9 @@ node tally.cjs stats sales.csv --column units --format json
 ```
 
 - The bundle is a CommonJS file, so the sources cannot use top-level `await`.
-- `npm run package:exe` builds `dist/tally`, an executable that runs without Node.js installed: Node.js is embedded in
-  it (about 110 MB). It runs on the platform it is built on; the project's README shows how to build it for other
-  platforms ([Packaging](../Packaging.md)).
+- `npm run package:exe` builds `dist/tally/tally`, an executable that runs without Node.js installed: Bun compiles the
+  application into machine code, and `dist/tally/` holds the executable with what it loads. It runs on the platform it
+  is built on; the project's README shows how to build it for other platforms ([Packaging](../Packaging.md)).
 - The template's `installer` feature (`lakutata create --with installer`) builds the installers, each system's packages
   (deb, rpm, pkg, msi…) that put `tally` in the PATH ([Installers](../Installers.md)).
 

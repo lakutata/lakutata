@@ -226,7 +226,5 @@ The application depends on the addon package, and imports it like any other pack
 - **Mobile applications** (React Native): `lakutata mobile stage` builds the addons from their sources for Android, iOS
   and HarmonyOS, against the libnode the application embeds (see the `lakutata mobile` commands in the `@lakutata/cli`
   README).
-- **Bun**: Bun loads Node-API addons; for an executable compiled by Bun (`--compile`), the tool warns about addons built
-  on the Node.js V8 API, which Bun may not load.
-- **Alpine (musl)**: executables built with Node.js do not load native addons there; compile the executables with Bun
-  (`--compile`).
+- **Bun and the executables**: Bun loads Node-API addons. The executables, which Bun compiles (`lakutata package exe`),
+  fail to build when a package's addon is built on the Node.js V8 API, and the error names the package.

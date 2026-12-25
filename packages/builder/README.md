@@ -10,11 +10,9 @@ import {buildExecutable, buildInstaller, buildNwjsApp, bundleProject} from '@lak
 
 //dist/<name>.cjs, run by node, with its native addons and its resources next to it
 await bundleProject({project: process.cwd()})
-//An executable that runs without Node.js installed, with Node.js embedded. With layout 'directory':
-//dist/<name>/<name>, its native addons and resources next to it; with 'file' (the default): dist/<name>
-await buildExecutable({project: process.cwd(), layout: 'directory'})
-//The application compiled into machine code by Bun (1.5.0 or later), laid out in a directory: dist/<name>/<name>
-await buildExecutable({project: process.cwd(), compile: true})
+//An executable that runs without Node.js installed, the application compiled into machine code by Bun (installed with
+//the builder): dist/<name>/<name>, its native addons and resources next to it
+await buildExecutable({project: process.cwd()})
 //dist/installer: the installers for the current platform (deb, rpm, apk, archlinux, tar.gz on Linux; pkg, tar.gz on
 //macOS; nsis, msi, zip on Windows), which also register the application's service when it declares one
 await buildInstaller({project: process.cwd()})

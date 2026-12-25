@@ -614,5 +614,5 @@ node tally.cjs stats sales.csv --column units --format json
 ```
 
 - 单文件包是 CommonJS 文件，因此源码中不能使用顶层 `await`。
-- `npm run package:exe` 生成 `dist/tally`，这是一个无需安装 Node.js 即可运行的可执行文件，因为 Node.js 已嵌入其中（约 110 MB）。该文件只能在生成时所在的平台上运行，项目的 README 说明了如何为其他平台生成可执行文件（见[打包](../Packaging.md)）。
+- `npm run package:exe` 生成 `dist/tally/tally`，这是一个无需安装 Node.js 即可运行的可执行文件：Bun 将应用编译为机器码，`dist/tally/` 中是可执行文件及其加载的内容。该文件只能在生成时所在的平台上运行，项目的 README 说明了如何为其他平台生成可执行文件（见[打包](../Packaging.md)）。
 - 模板的 `installer` 功能（`lakutata create --with installer`）可以生成安装包，即各个系统的软件包（deb、rpm、pkg、msi 等），这些软件包会将 `tally` 加入 PATH（见[安装包](../Installers.md)）。

@@ -9,11 +9,9 @@ import {buildExecutable, buildInstaller, buildNwjsApp, bundleProject} from '@lak
 
 //dist/<name>.cjs，由 node 运行，原生插件和资源放在它旁边
 await bundleProject({project: process.cwd()})
-//不需要安装 Node.js 就能运行的可执行文件，内嵌 Node.js。
-//layout 为 'directory' 时：dist/<name>/<name>，原生插件和资源放在它旁边；为 'file'（默认）时：dist/<name>
-await buildExecutable({project: process.cwd(), layout: 'directory'})
-//由 Bun（1.5.0 或更高版本）将应用编译为机器码，采用目录布局：dist/<name>/<name>
-await buildExecutable({project: process.cwd(), compile: true})
+//不需要安装 Node.js 就能运行的可执行文件，由 Bun（随打包工具一起安装）将应用编译为机器码：
+//dist/<name>/<name>，原生插件和资源放在它旁边
+await buildExecutable({project: process.cwd()})
 //dist/installer：当前平台的安装包（Linux 上是 deb、rpm、apk、archlinux、tar.gz；macOS 上是 pkg、tar.gz；
 //Windows 上是 nsis、msi、zip），应用声明了服务时，安装包还会注册这个服务
 await buildInstaller({project: process.cwd()})

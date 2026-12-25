@@ -114,7 +114,7 @@ export const db = buildDatabaseOptions({
 ## SQLite: the SQLite built into the runtime
 
 The `sqlite` type uses the SQLite built into the runtime: `node:sqlite` on Node.js 22.13 and later, `bun:sqlite` on Bun
-and in the executables compiled by Bun (`lakutata package exe --compile`). Nothing is installed for it. It runs the
+and in the executables, which Bun compiles (`lakutata package exe`). Nothing is installed for it. It runs the
 better-sqlite3 driver on the built-in SQLite: the same file, the same SQL and the same results (rows, numbers,
 `Buffer`s for the BLOBs, errors named `SqliteError` with the codes of better-sqlite3, such as `SQLITE_CONSTRAINT_UNIQUE`),
 so a database file written with one type is read with the other.

@@ -506,7 +506,7 @@ app │ ℹ pass 4
 
 ## 10. 安装到设备上
 
-安装包中是一个内嵌 Node.js 的可执行文件，该文件按制作安装包的机器的系统和架构构建（见[打包](../Packaging.md)）。`installer` 功能的两个脚本将安装包写入 `dist/installer`：
+安装包中是由 Bun 编译为机器码的可执行文件，该文件按制作安装包的机器的系统和架构构建（见[打包](../Packaging.md)）。`installer` 功能的两个脚本将安装包写入 `dist/installer`：
 
 - `npm run package:linux` 在 Docker 容器中（`Dockerfile.installer`）制作 Linux 软件包，在 macOS 和 Windows 上同样可用；软件包的架构即为 Docker 的架构，在采用 Apple 芯片的 Mac 上为 arm64，与运行 64 位系统的树莓派 4、5 相同。文件名由包名、版本和架构组成：`telemetry_0.0.1_arm64.deb`、`telemetry-0.0.1-1.aarch64.rpm` 和 `telemetry-0.0.1-linux-arm64.tar.gz`。如需为 x64 机器制作软件包，请为 Docker 指定对应的平台：`docker buildx build --platform linux/amd64 --file Dockerfile.installer --output type=local,dest=dist/installer .`
 - `npm run package:host` 制作当前机器的安装包：在 Linux 上为同样的软件包；在 macOS 上为 `pkg` 安装包（launchd 服务）和 tar.gz 压缩包；在 Windows 上为 NSIS 和 MSI 安装程序（Windows 服务）以及 zip 压缩包。

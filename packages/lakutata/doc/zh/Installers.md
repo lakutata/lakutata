@@ -11,12 +11,12 @@ npx lakutata package installer --target pkg     # 只制作其中几种
 ```
 
 ```
-› Node.js v24.11.1 embedded
+› Compiled into machine code by Bun 1.5.0
 › Resources: texts
-✔ dist/installer/greet-1.0.0-arm64.pkg (pkg, 36.0 MB)
+✔ dist/installer/greet-1.0.0-arm64.pkg (pkg, 27.2 MB)
 ```
 
-安装包中是目录布局的可执行文件（`lakutata package exe --layout directory`）：程序本身及其原生插件（`native/`）和资源（`resources/`）。程序使用 Node.js 制作；`lakutata.installer.compile` 为 `true` 时由 Bun 编译为机器码（见[打包](Packaging.md)第 5 节）。在低于 20.12 的 Node.js 上，与制作可执行文件时一样，请用 `--node-program` 指定一个更新的 Node.js。
+安装包中是 `lakutata package exe` 生成的可执行文件：由 Bun 编译为机器码的程序本身，及其原生插件（`native/`）和资源（`resources/`）（见[打包](Packaging.md)第 5 节）。
 
 | 平台 | 安装包（默认） | 文件名 | 制作工具 |
 |---|---|---|---|
@@ -56,8 +56,7 @@ npx lakutata package installer --target pkg     # 只制作其中几种
 | `description`、`homepage`、`license` | 取自 `package.json` | 软件包的信息 |
 | `maintainer` | `package.json` 的 `author` | 维护者（`Name <email>`）；未设置时工具会发出警告 |
 | `vendor` | 无 | 供应商；在 Windows 上，发布者为供应商，未设置供应商时为维护者 |
-| `runtime` | `node` | 可执行文件使用 `node`；Electron 应用使用 `electron`（第 8 节），NW.js 应用使用 `nwjs`（第 9 节） |
-| `compile` | `false` | 为 `true` 时由 Bun 将可执行文件编译为机器码（`lakutata package exe --compile`）；不能与 `electron`、`nwjs` 同时使用 |
+| `runtime` | `node` | 由 Bun 编译的可执行文件使用 `node`；Electron 应用使用 `electron`（第 8 节），NW.js 应用使用 `nwjs`（第 9 节） |
 | `addToPath` | `true` | 将程序加入 PATH：Linux 上是 `/usr/bin/<program>`，macOS 上是 `/usr/local/bin/<program>`，Windows 上是机器的 PATH |
 | `service` | 无 | `true`，或服务的选项（第 4 节） |
 | `linux.targets` | `deb`、`rpm`、`tar.gz`；Alpine 上是 `apk`、`tar.gz` | Linux 的安装包（`deb`、`rpm`、`archlinux`、`tar.gz`；Alpine 上是 `apk`、`tar.gz`） |
@@ -171,7 +170,7 @@ fi
 ## 6. 签名
 
 - **macOS**：`pkg` 安装包和 `dmg` 磁盘映像未签名，其安装的程序或应用也仅有临时签名（ad hoc）。在组织以外的机器上分发所需的 Developer ID 签名和公证，目前尚未提供。
-- **Windows**：NSIS 和 MSI 安装包未签名，分发前请用 signtool 签名。用 Node.js 制作的程序没有有效的签名（`node.exe` 的签名已不再匹配，设置图标时该签名还会被移除），工具会对此发出警告。
+- **Windows**：NSIS 和 MSI 安装包及其安装的程序都未签名，分发前请用 signtool 签名。工具会就此发出警告。
 - **Linux**：软件包未签名。
 
 ## 7. 其他平台
@@ -199,7 +198,7 @@ FROM scratch
 COPY --from=build /installer /
 ```
 
-`apk` 软件包以同样的方法在 `node:22-alpine` 上制作；应用含有原生插件时，由 Bun 编译（`"compile": true`，Node.js 的可执行文件在 musl 上无法加载原生插件）。其余的安装包由 CI 的矩阵制作，例如使用 GitHub Actions：
+`apk` 软件包以同样的方法在 `node:22-alpine` 上制作。其余的安装包由 CI 的矩阵制作，例如使用 GitHub Actions：
 
 ```yaml
 jobs:

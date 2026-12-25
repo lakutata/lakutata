@@ -101,7 +101,7 @@ export const db = buildDatabaseOptions({
 
 ## SQLite：运行时自带的 SQLite
 
-`sqlite` 类型使用运行时自带的 SQLite：在 Node.js 22.13 及以后版本上是 `node:sqlite`，在 Bun 和由 Bun 编译的可执行文件（`lakutata package exe --compile`）中是 `bun:sqlite`。使用这个类型无需安装任何包。它在自带的 SQLite 上运行 better-sqlite3 驱动：数据库文件、SQL 和结果都与 better-sqlite3 相同（数据行、数字、BLOB 对应的 `Buffer`，以及名为 `SqliteError`、带有 better-sqlite3 错误码的错误，例如 `SQLITE_CONSTRAINT_UNIQUE`），因此用一种类型写入的数据库文件可以用另一种类型读取。
+`sqlite` 类型使用运行时自带的 SQLite：在 Node.js 22.13 及以后版本上是 `node:sqlite`，在 Bun 和由 Bun 编译的可执行文件（`lakutata package exe`）中是 `bun:sqlite`。使用这个类型无需安装任何包。它在自带的 SQLite 上运行 better-sqlite3 驱动：数据库文件、SQL 和结果都与 better-sqlite3 相同（数据行、数字、BLOB 对应的 `Buffer`，以及名为 `SqliteError`、带有 better-sqlite3 错误码的错误，例如 `SQLITE_CONSTRAINT_UNIQUE`），因此用一种类型写入的数据库文件可以用另一种类型读取。
 
 ```typescript
 import {buildDatabaseOptions} from 'lakutata/com/database'

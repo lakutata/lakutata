@@ -3,7 +3,7 @@
 编译后的应用可以不附带 `node_modules` 发布，共有三种形式：
 
 - **单文件包**（bundle）：一个由 Node.js 运行的 JavaScript 文件；
-- **可执行文件**：一个无需安装 Node.js 即可运行的程序；
+- **可执行文件**：由 Bun 编译为机器码的应用，无需安装 Node.js 即可运行；
 - **安装包**：系统的软件包（deb、rpm、pkg、msi 等），用于安装可执行文件、将程序加入 PATH，并可将程序注册为服务（见[安装包](Installers.md)）。
 
 服务也常以容器镜像的形式部署，见第 7 节。
@@ -53,7 +53,7 @@ node dist/greet.cjs
 
 这些包的类型声明、source map、TypeScript 源码和文档会被排除。插件针对本机的平台和架构构建，并依赖构建时所针对的系统库，因此每个平台的应用需要在该平台上打包。
 
-在由 Bun 编译的可执行文件中（`--compile`，见第 5 节），这些包的 JavaScript 与应用一起编译，`native/` 中只有它们的插件、插件链接的库和数据文件。工具会找出包的加载器所加载的文件（`bindings`、`node-gyp-build`、`node-pre-gyp`，或者以常量写出的 `.node` 路径，单独写出或写在查找表中）。如果某个包以其他方式计算路径，构建会失败，错误信息会指出该包、所在的文件和行号。这时请在 `package.json` 的 `lakutata.addons` 中声明它的插件：写出插件相对于包目录的路径，或者列出依次尝试的路径（加载第一个存在的文件）：
+在可执行文件中（见第 5 节），这些包的 JavaScript 与应用一起编译，`native/` 中只有它们的插件、插件链接的库和数据文件。工具会找出包加载的文件：通过加载器（`bindings`、`node-gyp-build`、`node-pre-gyp`）加载的文件，以常量写出的 `.node` 路径（单独写出或写在查找表中），以及由模块所在目录构造的路径（`` path.join(__dirname, 'prebuilds', `${process.platform}-${process.arch}`, 'addon.node') ``）。如果某个包以其他方式计算路径，构建会失败，错误信息会指出该包、所在的文件和行号。这时请在 `package.json` 的 `lakutata.addons` 中声明它的插件：写出插件相对于包目录的路径，或者列出依次尝试的路径（加载第一个存在的文件）：
 
 ```json
 {
@@ -100,35 +100,33 @@ const defaults: Record<string, unknown> = JSON.parse(readFileSync(new URL('./def
 ## 5. 可执行文件
 
 ```bash
-npx lakutata package exe              # dist/<name>（Windows 上是 dist/<name>.exe），使用 Node.js
-npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为机器码
+npx lakutata package exe    # dist/<name>/<name>（Windows 上是 <name>.exe）
 ```
 
 ```
-› Node.js v24.11.1 embedded
-› Resources embedded, extracted at the first run: texts
-› Scripts run on their own embedded, extracted at the first run: build/child.js
-✔ dist/greet (darwin-arm64, 112.9 MB)
+› Compiled into machine code by Bun 1.5.0
+› Resources next to the executable: texts
+› Scripts run on their own compiled into the executable: build/child.js
+✔ dist/greet: the executable and what it loads, distributed together
+✔ dist/greet/greet (darwin-arm64, 60.9 MB)
 ```
 
-可执行文件只能针对制作时所在的平台生成。其他平台的可执行文件需要在相应平台上制作，因为其原生插件需要在该平台上构建。为此，可以使用 CI 的矩阵（Linux、macOS、Windows 的机器），Linux 也可以使用对应架构的容器（`docker run --platform linux/arm64`）；`cli` 模板的 README 给出了这两种做法。
+Bun 将应用、它依赖的包以及应用单独运行的脚本（worker、子进程）编译为机器码。生成的可执行文件无需安装 Node.js 或 Bun 即可运行，其运行时为 Bun：JavaScriptCore，以及 Bun 自身实现的 Node.js API（见 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)）。可执行文件位于 `dist/<name>/` 中；应用有原生插件或按路径读取的文件时，旁边有 `native/`（插件、插件链接的库、数据文件以及第 4 节所述的文件），应用有资源时，旁边有 `resources/`。请将整个目录一并发布。工具使用随 `@lakutata/builder` 一起安装的 Bun，版本由构建器声明，而不是本机上的 Bun。
+
+可执行文件只能针对制作时所在的平台生成。其他平台的可执行文件需要在相应平台上制作，因为其原生插件需要在该平台上构建。为此，可以使用 CI 的矩阵（Linux、macOS、Windows 的机器），Linux 也可以使用对应架构的容器（`docker run --platform linux/arm64`）；`cli` 模板的 README 给出了这两种做法。支持的平台均为 64 位：macOS（x64、arm64）、Windows（x64、arm64），以及使用 glibc 或 musl 的 Linux（x64、arm64）。
 
 | 选项 | 含义 |
 |---|---|
-| （默认） | 将单文件包嵌入运行本工具的 Node.js（或 `--node-program` 指定的 Node.js）的副本中（Node.js 的单可执行文件应用） |
-| `--compile` | 由 Bun 将应用编译为机器码，包括应用、它依赖的包以及应用单独运行的脚本。需要 Bun 1.5.0 或更高版本：优先使用项目中的 `bun` 包（`npm install --save-dev bun`），否则使用系统中的 `bun`。此时的运行时为 Bun，可执行文件采用目录布局 |
-| `--layout file`（默认） | 单个文件：原生插件、按路径读取的文件和资源都嵌入其中，启动时解压。不能与 `--compile` 同时使用 |
-| `--layout directory` | `dist/<name>/` 中包含可执行文件、`native/` 和 `resources/`，直接从该目录加载，不经解压（安装包采用的即是这种布局） |
-| `--outdir <directory>` | 可执行文件的输出目录，默认 `dist` |
-| `--node-program <path>` | 嵌入另一个 Node.js，而非运行本工具的 Node.js：要求 Node.js 20.12、21.7 或更高版本（例如 `$(nvm which 22)`），从而使较旧的 Node.js 也能运行该命令；单文件包采用被嵌入的 Node.js 所支持的语法生成。不能与 `--compile` 同时使用 |
-| `--entry`、`--no-minify` | 与单文件包相同 |
+| `--outdir <directory>` | 输出目录，默认 `dist`（可执行文件在其中的 `<name>/` 下） |
+| `--entry <file>` | 应用编译后的入口，与单文件包相同 |
 
-- **解压**：单文件布局的可执行文件在首次运行时，将嵌入的内容解压到缓存目录中一个以内容命名的子目录，因此每个版本只解压一次。缓存目录在 macOS 上为 `~/Library/Caches/<name>`，在 Windows 上为 `%LOCALAPPDATA%\<name>\Cache`，在 Linux 上为 `$XDG_CACHE_HOME/<name>` 或 `~/.cache/<name>`，也可以通过 `LAKUTATA_NATIVE_DIR` 指定。缓存目录不可写时，可执行文件改用临时目录中的 `<name>`（指定了 `LAKUTATA_NATIVE_DIR` 时则不会改用）。
-- **由 Bun 编译**：应用、它依赖的包以及应用单独运行的脚本（worker、子进程）的 JavaScript 都编译进可执行文件，`native/` 中不含 JavaScript。声明为代码的资源目录（见第 6 节）中的脚本也一并编译。应用在运行时生成的代码（`new Function`、`eval`）以及从磁盘加载的其他 JavaScript 照常运行，但不会预先编译。内置对象的部分方法是只读的：替换这些方法（`Array.prototype.includes`、`Promise.prototype.then`、`Object.keys`）会抛出 `TypeError`；添加属性，以及替换 `globalThis.fetch` 这样的全局对象，则不受影响（见 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility)）。
-- **原生插件**：Bun 可以加载基于 Node-API 的插件，但不一定能够加载基于 Node.js V8 API 的插件。工具会对这类插件发出警告，可执行文件在加载这类包（例如 better-sqlite3）时会失败。使用 SQLite 时，请改用数据库类型 `sqlite`（见[数据库驱动](DatabaseDrivers.md)）。在 Alpine（musl）上，Node.js 的可执行文件无法加载原生插件，因此请由 Bun 编译可执行文件（`--compile`）；这样的可执行文件需要系统中的 `libstdc++`（`apk add libstdc++`）。
-- **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数，两种布局均是如此；`require.main` 即为该脚本，与 Node.js 中的行为一致。
-- **不读取 `.env`**：可执行文件不会加载运行时所在目录中的 `.env`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。由 Bun 编译的可执行文件也不会加载该目录中的 `bunfig.toml`。
-- **图标与签名**：`package.json` 中的 `lakutata.icon`（256 像素或更大的正方形 PNG）会用作 Windows 可执行文件的图标。macOS 的可执行文件使用临时签名（ad hoc）。用 Node.js 制作的 Windows 可执行文件没有有效的签名（`node.exe` 的签名已不再匹配，设置 `lakutata.icon` 时该签名还会被移除），因此发布前请用 signtool 签名。
+- **编译的代码**：声明为代码的资源目录（见第 6 节）中的脚本也一并编译。应用在运行时生成的代码（`new Function`、`eval`）以及从磁盘加载的其他 JavaScript 照常运行，但不会预先编译。内置对象的部分方法是只读的：替换这些方法（`Array.prototype.includes`、`Promise.prototype.then`、`Object.keys`）会抛出 `TypeError`；添加属性，以及替换 `globalThis.fetch` 这样的全局对象，则不受影响。
+- **原生插件**：可执行文件只能加载基于 Node-API 的插件。如果某个包的插件基于 Node.js 的 V8 API（例如 better-sqlite3），构建会失败，错误信息会指出该包：请改用基于 Node-API 的包；使用 SQLite 时，请改用数据库类型 `sqlite`（见[数据库驱动](DatabaseDrivers.md)）。在 Alpine（musl）上，可执行文件需要系统中的 `libstdc++`（`apk add libstdc++`）。
+- **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数；`require.main` 即为该脚本，与 Node.js 中的行为一致。
+- **环境**：`process.env.NODE_ENV` 在应用运行时读取，与 Node.js 中相同。可执行文件不会加载运行时所在目录中的 `.env` 和 `bunfig.toml`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。
+- **图标与签名**：`package.json` 中的 `lakutata.icon`（256 像素或更大的正方形 PNG）会用作 Windows 可执行文件的图标。macOS 的可执行文件使用临时签名（ad hoc）。Windows 的可执行文件没有签名，发布前请用 signtool 签名。
+
+部署到云端的服务通常改为在容器镜像中由 Node.js 运行（见第 7 节）。
 
 ## 6. 运行时
 
@@ -152,7 +150,7 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
 }
 ```
 
-在由 Bun 编译的可执行文件中（`--compile`），该目录中的脚本（`.js`、`.cjs` 和 `.mjs` 文件）与应用一起编译进可执行文件。该目录仍会复制到资源中，因为其中的模块要按路径读取自己的文件（manifest、JSON 文件、原生插件）。每个模块的 `__dirname`、`__filename` 和 `import.meta.url` 指向它在这份副本中的位置，模块发出的请求按 Node.js 的规则在副本上解析，解析到的脚本则从可执行文件中加载。应用可以用 `createRequire()` 传入副本中的路径进入该目录，也可以对指向副本的绝对路径使用 `require()` 或 `import()`。目录中没有的包不会从项目中打包进来：加载这样的包会抛出 `MODULE_NOT_FOUND`。其他打包形式与未声明时一样，从副本加载该目录。
+在可执行文件中，该目录中的脚本（`.js`、`.cjs` 和 `.mjs` 文件）与应用一起编译进可执行文件。该目录仍会复制到资源中，因为其中的模块要按路径读取自己的文件（manifest、JSON 文件、原生插件）。每个模块的 `__dirname`、`__filename` 和 `import.meta.url` 指向它在这份副本中的位置，模块发出的请求按 Node.js 的规则在副本上解析，解析到的脚本则从可执行文件中加载。应用可以用 `createRequire()` 传入副本中的路径进入该目录，也可以对指向副本的绝对路径使用 `require()` 或 `import()`。目录中没有的包不会从项目中打包进来：加载这样的包会抛出 `MODULE_NOT_FOUND`。其他打包形式（单文件包、Electron、NW.js）与未声明时一样，从副本加载该目录。
 
 `isPackaged()` 和 `resourcesPath()`（来自 `lakutata`）反映应用的运行方式：
 
@@ -160,8 +158,7 @@ npx lakutata package exe --compile    # dist/<name>/<name>，由 Bun 编译为�
 |---|---|---|
 | 未打包（`node build/App.js`、`electron .`） | `false` | `undefined` |
 | 单文件包 | `true` | 单文件包旁边的 `dist/<name>.resources` |
-| 可执行文件，单文件布局 | `true` | 资源的解压目录 |
-| 可执行文件，目录布局，或已安装的应用 | `true` | 可执行文件旁边的 `resources` |
+| 可执行文件，或已安装的应用 | `true` | 可执行文件旁边的 `resources` |
 | 打包后的 Electron 应用 | `true` | Electron 资源目录中的 `main.resources` |
 | NW.js 应用（由 `lakutata nwjs run` 运行，或已打包） | `true` | 应用目录中的 `resources` |
 

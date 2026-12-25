@@ -9,8 +9,6 @@ existing project and write an application manually.
   - the Fastify adapter: Fastify 5 requires Node.js 18.19, 19.9, 20 or later (the Express adapter has no further
     requirement);
   - the Kafka driver of `@lakutata/queue`: Node.js 22.22, 24.6 or later, as required by `@platformatic/kafka`;
-  - Node.js executables (`lakutata package exe`, the installers): built by Node.js 20.12, 21.7 or later, or with
-    `--node-program` pointing to such a Node.js program;
   - `await using` with framework objects: Node.js 18.18, 20.4 or later;
   - `@lakutata/mongo-embedded`: Node.js 20.19 or later;
   - the database type `sqlite` (the SQLite built into the runtime), and the cache's SQLite store without

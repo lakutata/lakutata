@@ -144,9 +144,8 @@ To ship a library with a packaged application, put it in the package.json resour
 }
 ```
 
-The bundles, executables (Node.js and Bun) and Electron installers that `lakutata package` makes carry it, along with
-koffi and its binary for the platform. On Alpine, compile the executable with Bun (`--compile`): Node.js executables
-do not load native addons on musl. Under the Node.js permission model, run with `--allow-addons`.
+The bundles, executables and Electron installers that `lakutata package` makes carry it, along with koffi and its
+binary for the platform. Under the Node.js permission model, run with `--allow-addons`.
 
 ## 3. Calling functions
 
