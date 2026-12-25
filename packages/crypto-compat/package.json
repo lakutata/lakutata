@@ -1,0 +1,70 @@
+{
+  "name": "@lakutata/crypto-compat",
+  "version": "3.3.2",
+  "description": "Pure JavaScript implementations of the node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-CCM, AES key wrap), with the interface of node:crypto; added to the executables of @lakutata/builder.",
+  "keywords": [
+    "lakutata",
+    "crypto",
+    "argon2",
+    "chacha20-poly1305",
+    "aes-ccm",
+    "aes-kw",
+    "bun",
+    "typescript"
+  ],
+  "homepage": "https://lakutata.com/packages/crypto-compat",
+  "bugs": {
+    "url": "https://github.com/lakutata/lakutata/issues",
+    "email": "admin@lakutata.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lakutata/lakutata.git",
+    "directory": "packages/crypto-compat"
+  },
+  "author": "alex.ma",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./dist/cjs/executable/Executable.js"
+  ],
+  "main": "./dist/cjs/exports/CryptoCompat.js",
+  "types": "./dist/cjs/exports/CryptoCompat.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/types/exports/CryptoCompat.d.ts",
+        "default": "./dist/esm/exports/CryptoCompat.js"
+      },
+      "require": {
+        "types": "./dist/cjs/exports/CryptoCompat.d.ts",
+        "default": "./dist/cjs/exports/CryptoCompat.js"
+      }
+    },
+    "./executable": {
+      "default": "./dist/cjs/executable/Executable.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\"",
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:cjs-pkg": "node ../../scripts/package-build/cjs-package.mjs",
+    "build:js": "npm run build:cjs && npm run build:esm && npm run build:cjs-pkg",
+    "rebuild": "npm run clean && npm run build:js",
+    "compile": "npm run rebuild",
+    "test:unit": "npm run compile && node --test \"dist/esm/tests/*.spec.js\""
+  },
+  "engines": {
+    "node": ">=18.10.0"
+  },
+  "files": [
+    "dist",
+    "!dist/*/tests",
+    "*.md",
+    "LICENSE",
+    "package.json",
+    "THIRD_PARTY_NOTICES.md"
+  ]
+}

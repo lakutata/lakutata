@@ -75,7 +75,9 @@ export const APIS = [
     {api: 'crypto.hash', pattern: /\bcrypto\.hash\(|\{[^}]*\bhash\b[^}]*\}\s*from\s*['"](node:)?crypto['"]/, added: ['v21.7.0', 'v20.12.0'], source: 'node'},
     {
         api: 'crypto (global)', change: 'without its flag', pattern: /(?<![\w.$])crypto\.(getRandomValues|randomUUID|subtle)\b|\bglobalThis\.crypto\b/, added: ['v19.0.0'], source: 'node', binding: 'crypto', allow: [
-            {file: 'packages/orm/vendor/typeorm/util/RandomGenerator.ts', reason: 'checks for globalThis.crypto and its methods, else falls back'}
+            {file: 'packages/orm/vendor/typeorm/util/RandomGenerator.ts', reason: 'checks for globalThis.crypto and its methods, else falls back'},
+            {file: 'packages/crypto-compat/src/vendor/noble-ciphers/utils.ts', reason: 'randomBytes checks for crypto.getRandomValues (and is not called: the package draws no random bytes)'},
+            {file: 'packages/crypto-compat/src/vendor/noble-hashes/utils.ts', reason: 'randomBytes checks for crypto.getRandomValues (and is not called: the package draws no random bytes)'}
         ]
     },
     //The globals of the web
@@ -139,7 +141,9 @@ export const APIS = [
     {api: 'ArrayBuffer.prototype.transfer', pattern: /\.transfer(ToFixedLength)?\(\)|\bmaxByteLength\b/, added: ['v20.0.0'], source: 'ecmascript'},
     {
         api: 'RegExp.escape', pattern: /\bRegExp\.escape\(|\bError\.isError\(|\bFloat16Array\b|\bMath\.sumPrecise\(|\bUint8Array\.from(Base64|Hex)\(|\.to(Base64|Hex)\(\)/, added: ['v24.0.0'], source: 'ecmascript', allow: [
-            {file: 'packages/orm/vendor/typeorm/util/Uint8ArrayUtils.ts', reason: 'checks for Uint8Array.prototype.toHex, else falls back'}
+            {file: 'packages/orm/vendor/typeorm/util/Uint8ArrayUtils.ts', reason: 'checks for Uint8Array.prototype.toHex, else falls back'},
+            {file: 'packages/crypto-compat/src/vendor/noble-ciphers/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'},
+            {file: 'packages/crypto-compat/src/vendor/noble-hashes/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'}
         ]
     }
 ]

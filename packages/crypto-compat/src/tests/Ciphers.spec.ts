@@ -1,0 +1,169 @@
+import {describe, it} from 'node:test'
+import assert from 'node:assert'
+import crypto from 'node:crypto'
+import {createCipheriv, createDecipheriv, getCipherInfo, getCiphers, hasCipher} from '../exports/CryptoCompat.js'
+import {decryptionOf, generator, CIPHERS, run, scenarioOf, type Scenario, type Step} from './support/CipherScenarios.js'
+
+/**
+ * The versions of Node.js whose errors the ciphers reproduce: Node.js 24 is the reference, 22 gives the same errors;
+ * older versions word some of them otherwise (the errors of OpenSSL for an IV of another length, the unknown output
+ * encodings)
+ */
+const REFERENCE: string | false = Number(process.versions.node.split('.')[0]) >= 22 ? false : 'node:crypto of Node.js before 22 words some errors otherwise'
+
+describe('the ciphers', (): void => {
+
+    it('give the outcomes of node:crypto, call by call, for random uses', {skip: REFERENCE}, (): void => {
+        const random = generator(20261226)
+        //The outcomes met: each kind is met often enough for the comparison to mean something
+        const met: Record<string, number> = {created: 0, refused: 0, finished: 0, tags: 0, authentication: 0, update: 0, state: 0}
+        for (let round: number = 0; round < 6000; round++) {
+            const cipher = random.pick(CIPHERS)
+            const scenario: Scenario | undefined = round % 2 ? scenarioOf(random, cipher) : decryptionOf(random, cipher)
+            if (!scenario) continue
+            const expected: string[] = run(crypto, scenario)
+            const actual: string[] = run({createCipheriv, createDecipheriv}, scenario)
+            assert.deepStrictEqual(actual, expected, JSON.stringify({round, algorithm: scenario.algorithm, decrypt: scenario.decrypt, options: scenario.options, steps: scenario.steps.map((step: Step): string => step.op)}))
+            met[expected[0].startsWith('error') ? 'refused' : 'created']++
+            if (expected.some((line: string): boolean => /^final: (buffer|string)/.test(line))) met.finished++
+            if (expected.some((line: string): boolean => /^getAuthTag: buffer/.test(line))) met.tags++
+            if (expected.some((line: string): boolean => line.includes('unable to authenticate data'))) met.authentication++
+            if (expected.some((line: string): boolean => line.includes('Trying to add data in unsupported state'))) met.update++
+            if (expected.some((line: string): boolean => line.includes('ERR_CRYPTO_INVALID_STATE'))) met.state++
+        }
+        for (const [kind, minimum] of Object.entries({created: 4500, refused: 150, finished: 3000, tags: 300, authentication: 250, update: 150, state: 150})) {
+            assert.ok(met[kind] >= minimum, `${kind}: ${met[kind]} of ${JSON.stringify(met)}`)
+        }
+    })
+
+    it('give the errors of node:crypto for the invalid arguments', {skip: REFERENCE}, (): void => {
+        const key: Buffer = Buffer.alloc(32, 1)
+        const scenarios: Scenario[] = [
+            {decrypt: false, algorithm: 'nope', key: key, iv: Buffer.alloc(12), steps: []},
+            {decrypt: false, algorithm: 5 as unknown as string, key: key, iv: Buffer.alloc(12), steps: []},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: 5, iv: Buffer.alloc(12), steps: []},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: crypto.createSecretKey(key), iv: Buffer.alloc(12), steps: [{op: 'update', data: 'a'}, {op: 'final'}, {op: 'getAuthTag'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: 5, steps: []},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: 'abcdefghijkl', steps: [{op: 'update', data: 'abc'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), options: {authTagLength: '16'}, steps: []},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), options: {authTagLength: null}, steps: [{op: 'final'}, {op: 'getAuthTag'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), options: {encoding: 5}, steps: []},
+            {decrypt: false, algorithm: 'CHACHA20-POLY1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'update', data: 5 as unknown as Buffer}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'update', data: 'abc', inputEncoding: 'hex'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'update', data: 'abcd', inputEncoding: 'nope'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'update', data: 'abcd', outputEncoding: 'base64'}, {op: 'update', data: 'a', outputEncoding: 'hex'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'update', data: 'abcd', outputEncoding: 'nope'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'setAAD', data: Buffer.alloc(2), options: {plaintextLength: -2}}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'setAAD', data: 'ab', options: {encoding: 'hex'}}, {op: 'final'}, {op: 'getAuthTag'}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'setAAD', data: 5 as unknown as Buffer}]},
+            {decrypt: true, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'setAuthTag', tag: '00'.repeat(16), encoding: 'hex'}, {op: 'setAuthTag', tag: Buffer.alloc(16)}]},
+            {decrypt: true, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'setAuthTag', tag: 5 as unknown as Buffer}]},
+            {decrypt: false, algorithm: 'chacha20-poly1305', key: key, iv: Buffer.alloc(12), steps: [{op: 'final'}, {op: 'setAutoPadding', value: true}]},
+            {decrypt: false, algorithm: 'aes-128-ccm', key: Buffer.alloc(16), iv: Buffer.alloc(13), options: {authTagLength: 16}, steps: [{op: 'update', data: Buffer.alloc(65536)}]},
+            {decrypt: false, algorithm: 'aes-128-ccm', key: Buffer.alloc(16), iv: Buffer.alloc(13), options: {authTagLength: 16}, steps: [{op: 'setAAD', data: Buffer.alloc(1), options: {plaintextLength: 65536}}]},
+            {decrypt: false, algorithm: 'AES-128-CCM', key: Buffer.alloc(16), iv: Buffer.alloc(12), steps: []},
+            {decrypt: false, algorithm: 'aes-128-ccm', key: Buffer.alloc(16), iv: Buffer.alloc(12), options: {authTagLength: 8}, steps: [{op: 'final'}]},
+            {decrypt: true, algorithm: 'aes-128-ccm', key: Buffer.alloc(16), iv: Buffer.alloc(12), options: {authTagLength: 8}, steps: [{op: 'final'}]},
+            {decrypt: false, algorithm: 'chacha20', key: key, iv: Buffer.alloc(16), options: {authTagLength: 16}, steps: [{op: 'setAAD', data: Buffer.alloc(1)}]},
+            {decrypt: true, algorithm: 'id-aes128-wrap', key: Buffer.alloc(16), iv: Buffer.alloc(8), steps: [{op: 'setAuthTag', tag: Buffer.alloc(16)}]},
+            {decrypt: false, algorithm: 'id-aes128-wrap', key: Buffer.alloc(16), iv: null, steps: []}
+        ]
+        for (const scenario of scenarios) assert.deepStrictEqual(run({createCipheriv, createDecipheriv}, scenario), run(crypto, scenario), JSON.stringify(scenario.algorithm) + ' ' + JSON.stringify(scenario.steps))
+    })
+
+    it('unwrap with padding only the keys whose length field is within their last block (RFC 5649 §4.2)', (): void => {
+        const kek: Buffer = crypto.randomBytes(16)
+        const iv: Buffer = Buffer.from('a65959a6', 'hex')
+        //A wrapped key of its blocks, its length field as given: one block encrypted alone, more by the W function
+        const wrapped = (length: number, plaintext: Buffer): Buffer => {
+            const check: Buffer = Buffer.concat([iv, Buffer.alloc(4)])
+            check.writeUInt32BE(length, 4)
+            if (plaintext.length === 8) {
+                const ecb: crypto.Cipher = crypto.createCipheriv('aes-128-ecb', kek, null)
+                ecb.setAutoPadding(false)
+                return ecb.update(Buffer.concat([check, plaintext]))
+            }
+            return crypto.createCipheriv('id-aes128-wrap', kek, check).update(plaintext)
+        }
+        for (const [length, size] of [[0, 8], [1, 8], [8, 8], [9, 8], [8, 16], [9, 16], [16, 16], [17, 16], [15, 16]]) {
+            for (const fill of [0, 1]) {
+                const plaintext: Buffer = Buffer.alloc(size, fill)
+                const scenario: Scenario = {decrypt: true, algorithm: 'id-aes128-wrap-pad', key: kek, iv: iv, steps: [{op: 'update', data: wrapped(length, plaintext)}, {op: 'final'}]}
+                assert.deepStrictEqual(run({createCipheriv, createDecipheriv}, scenario), run(crypto, scenario), `${length} ${size} ${fill}`)
+            }
+        }
+    })
+
+    it('carry the overflow of the block counter of ChaCha20 into the nonce, as OpenSSL does', (): void => {
+        const key: Buffer = crypto.randomBytes(32)
+        for (const counter of [0xffffffff, 0xfffffffe]) {
+            const iv: Buffer = crypto.randomBytes(16)
+            iv.writeUInt32LE(counter, 0)
+            iv.writeUInt32LE(0xffffffff, 4)
+            const data: Buffer = crypto.randomBytes(300)
+            const expected: Buffer = crypto.createCipheriv('chacha20', key, iv).update(data)
+            const cipher = createCipheriv('chacha20', key, iv)
+            const actual: Buffer = Buffer.concat([cipher.update(data.subarray(0, 70)) as Buffer, cipher.update(data.subarray(70)) as Buffer])
+            assert.strictEqual(actual.toString('hex'), expected.toString('hex'))
+        }
+    })
+
+    it('give the outputs of the test vectors of RFC 8439, RFC 3610, RFC 3394 and RFC 5649', (): void => {
+        //RFC 8439 §2.8.2
+        const key: Buffer = Buffer.from('808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f', 'hex')
+        const aead = createCipheriv('chacha20-poly1305', key, Buffer.from('070000004041424344454647', 'hex'))
+        aead.setAAD(Buffer.from('50515253c0c1c2c3c4c5c6c7', 'hex'))
+        const text: string = 'Ladies and Gentlemen of the class of \'99: If I could offer you only one tip for the future, sunscreen would be it.'
+        const sealed: Buffer = Buffer.concat([aead.update(text) as Buffer, aead.final() as Buffer])
+        assert.strictEqual(sealed.subarray(0, 16).toString('hex'), 'd31a8d34648e60db7b86afbc53ef7ec2')
+        assert.strictEqual(aead.getAuthTag().toString('hex'), '1ae10b594f09e26a7e902ecbd0600691')
+        //RFC 3610, packet vector #1
+        const ccm = createCipheriv('aes-128-ccm', Buffer.from('c0c1c2c3c4c5c6c7c8c9cacbcccdcecf', 'hex'), Buffer.from('00000003020100a0a1a2a3a4a5', 'hex'), {authTagLength: 8})
+        ccm.setAAD(Buffer.from('0001020304050607', 'hex'), {plaintextLength: 23})
+        const ccmOutput: Buffer = Buffer.concat([ccm.update(Buffer.from('08090a0b0c0d0e0f101112131415161718191a1b1c1d1e', 'hex')) as Buffer, ccm.final() as Buffer])
+        assert.strictEqual(ccmOutput.toString('hex'), '588c979a61c663d2f066d0c2c0f989806d5f6b61dac384')
+        assert.strictEqual(ccm.getAuthTag().toString('hex'), '17e8d12cfdf926e0')
+        //RFC 3394 §4.1
+        const kw = createCipheriv('id-aes128-wrap', Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex'), Buffer.from('a6a6a6a6a6a6a6a6', 'hex'))
+        assert.strictEqual((kw.update(Buffer.from('00112233445566778899aabbccddeeff', 'hex')) as Buffer).toString('hex'), '1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5')
+        //RFC 5649 §6
+        const kek: Buffer = Buffer.from('5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8', 'hex')
+        assert.strictEqual((createCipheriv('id-aes192-wrap-pad', kek, Buffer.from('a65959a6', 'hex')).update(Buffer.from('c37b7e6492584340bed12207808941155068f738', 'hex')) as Buffer).toString('hex'), '138bdeaa9b8fa7fc61f97742e72248ee5ae6ae5360d1ae6a5f54f373fa543b6a')
+        assert.strictEqual((createCipheriv('id-aes192-wrap-pad', kek, Buffer.from('a65959a6', 'hex')).update(Buffer.from('466f7250617369', 'hex')) as Buffer).toString('hex'), 'afbeb0f07dfbf5419200f2ccb50bb24f')
+    })
+
+    it('stream through pipes, as the ciphers of node:crypto do', async (): Promise<void> => {
+        const key: Buffer = crypto.randomBytes(32)
+        const iv: Buffer = crypto.randomBytes(12)
+        const data: Buffer = crypto.randomBytes(10000)
+        const {Readable, Writable} = await import('node:stream')
+        const {pipeline} = await import('node:stream/promises')
+        const chunks: Buffer[] = []
+        const cipher = createCipheriv('chacha20-poly1305', key, iv)
+        await pipeline(Readable.from([data.subarray(0, 3000), data.subarray(3000)]), cipher, new Writable({
+            write(chunk: Buffer, encoding: BufferEncoding, callback: () => void): void {
+                chunks.push(chunk)
+                callback()
+            }
+        }))
+        const native: crypto.DecipherChaCha20Poly1305 = crypto.createDecipheriv('chacha20-poly1305', key, iv)
+        native.setAuthTag(cipher.getAuthTag())
+        assert.ok(Buffer.concat([native.update(Buffer.concat(chunks)), native.final()]).equals(data))
+    })
+
+    it('list their names and give their information as node:crypto does', (): void => {
+        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-ccm|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?)$/i.test(name))
+        //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
+        assert.deepStrictEqual(getCiphers().filter((name: string): boolean => names.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), names)
+        for (const name of names) {
+            assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
+            assert.deepStrictEqual(getCipherInfo(name.toUpperCase()), crypto.getCipherInfo(name.toUpperCase()), name)
+            assert.deepStrictEqual(getCipherInfo(crypto.getCipherInfo(name)!.nid), crypto.getCipherInfo(crypto.getCipherInfo(name)!.nid), name)
+            for (const ivLength of [1, 4, 7, 8, 12, 13, 14, 16]) assert.deepStrictEqual(getCipherInfo(name, {ivLength}), crypto.getCipherInfo(name, {ivLength}), `${name} ${ivLength}`)
+            for (const keyLength of [16, 24, 32]) assert.deepStrictEqual(getCipherInfo(name, {keyLength}), crypto.getCipherInfo(name, {keyLength}), `${name} ${keyLength}`)
+        }
+        assert.strictEqual(getCipherInfo('aes-128-gcm'), undefined)
+        assert.strictEqual(hasCipher('ID-AES128-WRAP'), true)
+        assert.strictEqual(hasCipher('id-aes128-GCM'), false)
+    })
+})

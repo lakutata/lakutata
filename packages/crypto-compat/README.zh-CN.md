@@ -1,0 +1,91 @@
+# @lakutata/crypto-compat
+
+[English](README.md) | 中文
+
+用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、AES-CCM，以及带填充和不带填充的 AES 密钥包装。`@lakutata/builder` 用 Bun 编译的可执行文件，其 `node:crypto` 本身就带有这些算法，应用和依赖包中用到这些算法的代码，在可执行文件里的运行结果与在 Node.js 上相同。应用不需要安装这个包：打包工具会把它放进可执行文件。
+
+## 安装
+
+```shell
+npm install @lakutata/crypto-compat
+```
+
+可在 Node.js 18.10 及以上版本、Bun、Electron 和 NW.js 上运行，没有依赖。
+
+## 用法
+
+### Argon2
+
+`argon2Sync` 和 `argon2` 的参数与 Node.js 的 `crypto.argon2Sync`、`crypto.argon2` 相同，得到的密钥也相同：
+
+```typescript
+import {randomBytes} from 'node:crypto'
+import {argon2, argon2Sync} from '@lakutata/crypto-compat'
+
+const parameters = {message: 'correct horse battery staple', nonce: randomBytes(16), parallelism: 1, tagLength: 32, memory: 19456, passes: 2}
+//在整个派生过程中阻塞线程
+const key: Buffer = argon2Sync('argon2id', parameters)
+//每隔几毫秒让出事件循环
+argon2('argon2id', parameters, (error: Error | null, derived?: Buffer): void => {
+    if (error) throw error
+    console.log(derived!.equals(key))
+})
+```
+
+### 加密算法
+
+`createCipheriv` 和 `createDecipheriv` 返回的加密对象与 `node:crypto` 的行为一致：它们是转换流（transform stream），提供 `update()`、`final()`、`setAAD()`、`getAuthTag()` 和 `setAuthTag()`，每次调用的输出相同，抛出的错误（包括 `code`）也相同：
+
+```typescript
+import {randomBytes} from 'node:crypto'
+import {createCipheriv, createDecipheriv} from '@lakutata/crypto-compat'
+
+const key: Buffer = randomBytes(16)
+const nonce: Buffer = randomBytes(13)
+const aad: Buffer = Buffer.from('frame 42')
+const message: Buffer = Buffer.from('temperature 21.5')
+//AES-CCM，蓝牙、Zigbee 等设备协议采用这种用法：明文长度随附加数据一起给出
+const cipher = createCipheriv('aes-128-ccm', key, nonce, {authTagLength: 8})
+cipher.setAAD(aad, {plaintextLength: message.length})
+const ciphertext: Buffer = Buffer.concat([cipher.update(message) as Buffer, cipher.final() as Buffer])
+const decipher = createDecipheriv('aes-128-ccm', key, nonce, {authTagLength: 8})
+decipher.setAuthTag(cipher.getAuthTag())
+decipher.setAAD(aad, {plaintextLength: ciphertext.length})
+console.log((decipher.update(ciphertext) as Buffer).toString())
+decipher.final()
+```
+
+| 算法 | 名称（不区分大小写） | 密钥 | IV | 标签 |
+|---|---|---|---|---|
+| ChaCha20-Poly1305（RFC 8439） | `chacha20-poly1305` | 32 字节 | 12 字节 | 1 至 16 字节，默认 16 |
+| ChaCha20（OpenSSL 的 IV：32 位块计数器，后接 nonce） | `chacha20` | 32 字节 | 16 字节 | 无 |
+| AES-CCM（RFC 3610） | `aes-128-ccm`、`aes-192-ccm`、`aes-256-ccm`、`id-aes128-CCM` 等 | 16、24、32 字节 | 7 至 13 字节 | 4 至 16 字节，偶数，必须指定 |
+| AES 密钥包装（RFC 3394） | `id-aes128-wrap`、`aes128-wrap` 等 | 16、24、32 字节 | 8 字节（`a6a6a6a6a6a6a6a6`） | 无 |
+| 带填充的 AES 密钥包装（RFC 5649） | `id-aes128-wrap-pad`、`aes128-wrap-pad` 等 | 16、24、32 字节 | 4 字节（`a65959a6`） | 无 |
+
+AES-CCM 和密钥包装中的 AES 分组运算使用运行时的原生 AES，外层的模式用 JavaScript 实现。各种调用顺序下的行为与 `node:crypto` 所用的 OpenSSL 一致：CCM 的消息只能在一次 update 中给出；CCM 解密只有在标签匹配时才给出明文；密钥包装的每次 update 都单独包装所给的数据。
+
+### 在 Bun 编译的可执行文件中
+
+`@lakutata/builder` 在每个可执行文件（及其每个 worker 线程）启动时，把这些算法加入 Bun 的 `node:crypto`。`crypto.getCiphers()` 会列出它们，`crypto.getCipherInfo()` 会给出它们的信息；OpenSSL 为 Bun 已有算法起的其他名称（`aes128`、`des3`、`id-aes128-GCM` 等）也可以使用。Bun 已有的算法仍使用原生实现。CFB、OFB 模式的三重 DES 和三重 DES 密钥包装不提供：调用时抛出错误，说明是哪个算法，并建议改用 AES-GCM 或 ChaCha20-Poly1305。
+
+## API
+
+| 导出 | 说明 |
+|---|---|
+| `argon2`、`argon2Sync` | Argon2（RFC 9106），与 Node.js 的 `crypto.argon2`、`crypto.argon2Sync` 相同 |
+| `Argon2Algorithm`、`Argon2Parameters` | 派生的变体（`'argon2id'`、`'argon2i'`、`'argon2d'`）和输入 |
+| `createCipheriv`、`createDecipheriv` | 上述算法的加密对象 |
+| `Cipheriv`、`Decipheriv` | 加密对象的类：转换流，与 `node:crypto` 的相同 |
+| `getCiphers`、`hasCipher`、`getCipherInfo` | 算法的名称、某个名称是否属于这些算法、算法的信息 |
+| `CompatCipherInfo` | `getCipherInfo` 的结果：名称、数字标识、模式、分组大小、密钥和 IV 的长度 |
+
+类型声明为每个声明提供了文档和示例。
+
+## 错误
+
+报错与 `node:crypto` 相同，带有它的错误码：`ERR_CRYPTO_INVALID_IV`、`ERR_CRYPTO_INVALID_KEYLEN`、`ERR_CRYPTO_INVALID_AUTH_TAG`、`ERR_CRYPTO_INVALID_STATE`、`ERR_INVALID_ARG_TYPE`、`ERR_OUT_OF_RANGE` 等。认证失败时，`final()` 抛出 `Error: Unsupported state or unable to authenticate data`，与 OpenSSL 相同。
+
+## 许可证
+
+MIT。ChaCha20 的分组函数、Poly1305 和 Argon2 来自 `@noble/ciphers` 和 `@noble/hashes`（MIT），按发布时的原样收录；加密对象和报错依照 Node.js（MIT），CCM 模式依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
