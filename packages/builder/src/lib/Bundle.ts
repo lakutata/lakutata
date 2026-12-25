@@ -7,6 +7,7 @@ import {codeBanner} from './CodeRuntime.js'
 import {hashNativeTree, NativeCollector, type NativeFile, type NativeTree, writeNativeTree} from './Native.js'
 import {EMBEDDED_RESOURCES, nativeBanner, packagedBanner} from './NativeRuntime.js'
 import {FILES_DIRECTORY, FileCollector} from './Files.js'
+import {keepNeededNames} from './Names.js'
 import {GlobCollector} from './Globs.js'
 
 /**
@@ -271,7 +272,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
             platform: 'node',
             target: `node${options.node?.replace(/^v/, '') ?? process.versions.node.split('.')[0]}`,
             format: 'cjs',
-            minify: options.minify ?? true,
+            //Compiled by Bun into machine code: not minified, whose renamed identifiers would all need their names set
+            minify: compile ? false : options.minify ?? true,
             //The names of the classes are the ones of the objects of the container and of the errors
             keepNames: true,
             external: provided,
@@ -307,7 +309,9 @@ export async function bundleApplication(options: BundleOptions, provided: string
             return existsSync(absolute) ? realpathSync(absolute) : absolute
         }).filter((input: string): boolean => !codeDirectories?.isDeclared(input)))
         warnings.push(...result.warnings)
-        return {code: result.outputFiles[0].text, inputs: inputs}
+        //Compiled by Bun: the names set only where esbuild renamed (setting them slows the compiled code)
+        const text: string = result.outputFiles[0].text
+        return {code: compile ? keepNeededNames(text, output) : text, inputs: inputs}
     }
     const application = await bundle(entry, outfile, true)
     //The table of the directories declared as code is registered by the first import of the entry
