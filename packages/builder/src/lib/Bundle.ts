@@ -164,11 +164,13 @@ async function cryptoPatch(build: typeof import('esbuild').build): Promise<strin
  * @param body The code run in each thread
  */
 function threadStart(body: string): string {
+    //In the code of a worker: its require, or one when its code runs without (as an ES module); its "use strict" kept first
+    const run: string = '__lakutataThreadStart(typeof require===\'function\'?require:process.getBuiltinModule(\'node:module\').createRequire(process.execPath));'
     return 'var __lakutataThreadStart=function(require){' + body + ';var threads=require(\'node:worker_threads\'),mark=Symbol.for(\'lakutata.threadStart\');if(threads.Worker[mark])return;' +
-        'var Native=threads.Worker,Wrapped=new Proxy(Native,{construct:function(target,args,newTarget){if(args[1]&&args[1].eval&&typeof args[0]===\'string\')' +
-        'args=[\'var __lakutataThreadStart=\'+__lakutataThreadStart.toString()+\';__lakutataThreadStart(require);\'+args[0]].concat(args.slice(1));' +
+        'var Native=threads.Worker,Wrapped=new Proxy(Native,{construct:function(target,args,newTarget){if(args[1]&&args[1].eval&&typeof args[0]===\'string\'){' +
+        'var strict=/^\\s*([\'"])use strict\\1/.test(args[0]);args=[(strict?\'"use strict";\':\'\')+\'var __lakutataThreadStart=\'+__lakutataThreadStart.toString()+\';\'+' + JSON.stringify(run) + '+args[0]].concat(args.slice(1))}' +
         'return Reflect.construct(target,args,newTarget===Wrapped?target:newTarget)},get:function(target,key,receiver){return key===mark?true:Reflect.get(target,key,receiver)}});' +
-        'threads.Worker=Wrapped};__lakutataThreadStart(require);'
+        'threads.Worker=Wrapped};' + run
 }
 
 /**

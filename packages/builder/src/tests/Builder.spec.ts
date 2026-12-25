@@ -116,10 +116,11 @@ out.listed = crypto.getCiphers().includes('chacha20-poly1305') && crypto.getCiph
 const worker = new Worker(require('node:path').join(__dirname, 'worker.js'), {workerData: out.chacha})
 worker.once('message', (plain) => {
     out.worker = plain
-    //A worker started from a string of code, and its own worker
-    const evaluated = new Worker("const {Worker, parentPort} = require('node:worker_threads'); const inner = new Worker(\\"require('node:worker_threads').parentPort.postMessage(require('node:crypto').getCiphers().includes('chacha20-poly1305'))\\", {eval: true}); inner.once('message', (has) => parentPort.postMessage([require('node:crypto').getCiphers().includes('aes-128-ccm'), has]))", {eval: true})
-    evaluated.once('message', (has) => {
-        out.evaluated = has
+    //A worker started from a string of code (strict), and its own worker: each one encrypts and decrypts
+    const roundTrip = "function roundTrip(name) { const crypto = require('node:crypto'); const key = Buffer.alloc(32, 5), nonce = Buffer.alloc(12, 6); const cipher = crypto.createCipheriv(name, key, nonce); const sealed = Buffer.concat([cipher.update('in a worker'), cipher.final()]); const decipher = crypto.createDecipheriv(name, key, nonce); decipher.setAuthTag(cipher.getAuthTag()); return Buffer.concat([decipher.update(sealed), decipher.final()]).toString() + ' ' + (function () { return this === undefined })() }"
+    const evaluated = new Worker("'use strict'; " + roundTrip + "; const {Worker, parentPort} = require('node:worker_threads'); const inner = new Worker(" + JSON.stringify(roundTrip + "; require('node:worker_threads').parentPort.postMessage(roundTrip('chacha20-poly1305'))") + ", {eval: true}); inner.once('message', (result) => parentPort.postMessage([roundTrip('chacha20-poly1305'), result]))", {eval: true})
+    evaluated.once('message', (results) => {
+        out.evaluated = results
         console.log(JSON.stringify(out))
     })
 })
@@ -133,7 +134,8 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
 `)
             const expected: Record<string, unknown> = JSON.parse(execFileSync(process.execPath, [path.join(application, 'build', 'index.js')]).toString())
             assert.strictEqual(expected.worker, 'a message of the main thread')
-            assert.deepStrictEqual(expected.evaluated, [true, true])
+            //The outer worker strict, the inner one not
+            assert.deepStrictEqual(expected.evaluated, ['in a worker true', 'in a worker false'])
             const result = await buildExecutable({project: application})
             assert.deepStrictEqual(JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString()), expected)
             //Left out on purpose: an error with the reason
