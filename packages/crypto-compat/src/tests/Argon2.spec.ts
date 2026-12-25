@@ -1,7 +1,11 @@
 import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import crypto from 'node:crypto'
+import {execFile} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import {argon2, argon2Sync, type Argon2Algorithm, type Argon2Parameters} from '../exports/CryptoCompat.js'
+import {argon2Pool} from '../lib/argon2/Argon2.js'
+import {WorkerPool} from '../lib/internal/WorkerPool.js'
 
 /**
  * The argon2 of node:crypto (Node.js 24.7 and later), the reference
@@ -100,6 +104,39 @@ describe('argon2', (): void => {
             throw new Error('thrown by the callback')
         })
         assert.strictEqual((await uncaught).message, 'thrown by the callback')
+    })
+
+    it('derives asynchronously in worker threads, up to 4 at a time, the keys of node:crypto', {skip: !native && 'node:crypto has no argon2'}, async (): Promise<void> => {
+        assert.ok(argon2Pool(), 'the code of the worker thread is built')
+        const derive = (algorithm: Argon2Algorithm, parameters: Argon2Parameters): Promise<Buffer> => new Promise((resolve: (key: Buffer) => void, reject: (error: Error) => void): void => {
+            argon2(algorithm, parameters, (error: Error | null, key?: Buffer): void => error ? reject(error) : resolve(key!))
+        })
+        const jobs: { algorithm: Argon2Algorithm, parameters: Argon2Parameters }[] = Array.from({length: 10}, (_: unknown, index: number) => ({
+            algorithm: (['argon2d', 'argon2i', 'argon2id'] as const)[index % 3],
+            parameters: {message: crypto.randomBytes(index), nonce: crypto.randomBytes(16), parallelism: 1 + index % 3, tagLength: 16 + index, memory: 64 + index * 8, passes: 1 + index % 2, ...index % 2 ? {secret: crypto.randomBytes(8)} : {}}
+        }))
+        const keys: Buffer[] = await Promise.all(jobs.map(({algorithm, parameters}) => derive(algorithm, parameters)))
+        for (const [index, {algorithm, parameters}] of jobs.entries()) assert.strictEqual(keys[index].toString('hex'), native!(algorithm, parameters).toString('hex'))
+        assert.ok(argon2Pool()!.workers.length >= 1 && argon2Pool()!.workers.length <= 4)
+    })
+
+    it('rejects the job of a worker thread which fails or exits, and replaces the worker', async (): Promise<void> => {
+        const exiting: WorkerPool = new WorkerPool('require(\'node:worker_threads\').parentPort.on(\'message\', () => process.exit(3))', 1)
+        await assert.rejects(exiting.run({}), /The worker thread exited \(code 3\)/)
+        await assert.rejects(exiting.run({}), /The worker thread exited \(code 3\)/)
+        const throwing: WorkerPool = new WorkerPool('require(\'node:worker_threads\').parentPort.on(\'message\', () => { throw new Error(\'failed in the worker\') })', 1)
+        await assert.rejects(throwing.run({}), /failed in the worker/)
+        const answering: WorkerPool = new WorkerPool('const {parentPort} = require(\'node:worker_threads\'); parentPort.on(\'message\', (message) => parentPort.postMessage({id: message.id, twice: message.value * 2}))', 2)
+        assert.deepStrictEqual(await Promise.all([1, 2, 3].map((value: number) => answering.run<{ twice: number }>({value: value}).then((answer) => answer.twice))), [2, 4, 6])
+    })
+
+    it('lets a process which derived a key exit by itself (its idle worker threads do not keep it alive)', async (): Promise<void> => {
+        const entry: string = fileURLToPath(new URL('../exports/CryptoCompat.js', import.meta.url))
+        const script: string = `import(${JSON.stringify(entry)}).then(({argon2}) => argon2('argon2id', {message: 'p', nonce: 'saltsalt', parallelism: 1, tagLength: 16, memory: 64, passes: 1}, (error, key) => console.log(error ? error.message : key.length)))`
+        const output: string = await new Promise((resolve: (output: string) => void, reject: (error: Error) => void): void => {
+            execFile(process.execPath, ['-e', script], {timeout: 20000}, (error: Error | null, stdout: string): void => error ? reject(error) : resolve(stdout))
+        })
+        assert.strictEqual(output.trim(), '16')
     })
 
     it('refuses a memory above 4 GiB with a range error, before allocating it', (): void => {

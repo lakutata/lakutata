@@ -1,5 +1,8 @@
-import {argon2d, argon2dAsync, argon2i, argon2iAsync, argon2id, argon2idAsync} from '../vendor/noble-hashes/argon2.js'
-import {bytesOf, invalidArgType, invalidArgValue, nodeError, outOfRange, validateInteger} from './internal/NodeErrors.js'
+import {argon2d, argon2dAsync, argon2i, argon2iAsync, argon2id, argon2idAsync} from '../../vendor/noble-hashes/argon2.js'
+import {bytesOf, invalidArgType, invalidArgValue, nodeError, outOfRange, validateInteger} from '../internal/NodeErrors.js'
+import {WorkerPool} from '../internal/WorkerPool.js'
+import {argon2WorkerCode} from './Argon2WorkerCode.js'
+import {type Argon2Answer} from './Argon2Worker.js'
 
 /**
  * A variant of Argon2 (RFC 9106): `'argon2id'` for passwords, `'argon2i'` and `'argon2d'`
@@ -130,10 +133,23 @@ export function argon2Sync(algorithm: Argon2Algorithm, parameters: Argon2Paramet
 }
 
 /**
+ * The worker threads of the derivations, started when first used
+ */
+let pool: WorkerPool | undefined
+
+/**
+ * The worker threads of the derivations (undefined when their code is not built: in the sources run without the build)
+ */
+export function argon2Pool(): WorkerPool | undefined {
+    if (!argon2WorkerCode) return undefined
+    return pool ??= new WorkerPool(argon2WorkerCode)
+}
+
+/**
  * Derive a key with Argon2 (RFC 9106, version 0x13), as `crypto.argon2` of Node.js does (Node.js 24.7 and later), in
  * JavaScript: the same arguments, the same key, the same errors. The invalid arguments throw at once; the derivation
- * runs on the calling thread, giving way to the other tasks of the event loop every few milliseconds, then calls the
- * callback. The memory is at most 4 GiB.
+ * runs in a worker thread (as the native one runs in the thread pool of Node.js), up to 4 at a time, then the callback
+ * is called. The memory is at most 4 GiB.
  * @param algorithm `'argon2id'` (for passwords), `'argon2i'` or `'argon2d'`.
  * @param parameters The password (`message`), the salt (`nonce`, 8 bytes at least), the costs (`passes`, `memory` in KiB,
  * `parallelism`), the length of the key (`tagLength`), and optionally a `secret` and `associatedData`.
@@ -156,7 +172,14 @@ export function argon2(algorithm: Argon2Algorithm, parameters: Argon2Parameters,
     const {variant, password, salt, options} = checked(algorithm, parameters)
     if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
     //Called out of the promise: an error the callback throws is uncaught, as with Node.js
-    VARIANTS[variant].async(password, salt, options).then(
+    const workers: WorkerPool | undefined = argon2Pool()
+    const derivation: Promise<Uint8Array> = workers
+        ? workers.run<Argon2Answer>({variant: variant, password: Uint8Array.from(password), salt: Uint8Array.from(salt), options: options}).then((answer: Argon2Answer): Uint8Array => {
+            if (answer.error) throw Object.assign(new Error(answer.error.message), {name: answer.error.name})
+            return answer.key!
+        })
+        : VARIANTS[variant].async(password, salt, options)
+    derivation.then(
         (key: Uint8Array): void => process.nextTick(callback, null, Buffer.from(key.buffer, key.byteOffset, key.byteLength)),
         (error: Error): void => process.nextTick(callback, error)
     )
