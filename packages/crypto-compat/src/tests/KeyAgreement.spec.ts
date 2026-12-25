@@ -42,6 +42,15 @@ describe('the key agreements implemented in JavaScript', (): void => {
         }
     })
 
+    it('refuse the secret of zeros of a public key of a small order, as OpenSSL does', (): void => {
+        const pair: crypto.KeyPairKeyObjectResult = crypto.generateKeyPairSync('x448')
+        for (const point of [Buffer.alloc(56), Buffer.from([1, ...Buffer.alloc(55)])]) {
+            const publicKey: crypto.KeyObject = crypto.createPublicKey({key: {kty: 'OKP', crv: 'X448', x: point.toString('base64url')}, format: 'jwk'})
+            const expected = outcome((): unknown => crypto.diffieHellman({privateKey: pair.privateKey, publicKey: publicKey}))
+            assert.deepStrictEqual(outcome((): unknown => sharedSecret(material(pair.privateKey), material(publicKey), ['x448', 'x448'])), expected)
+        }
+    })
+
     it('are the ECDH objects of Node.js: their keys in every format, their secrets, their errors', (): void => {
         for (const curve of ['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'] as const) {
             const node: crypto.ECDH = crypto.createECDH(curve)

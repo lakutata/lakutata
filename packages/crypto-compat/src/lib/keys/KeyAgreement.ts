@@ -46,7 +46,8 @@ export function sharedSecret(privateKey: KeyMaterial | undefined, publicKey: Key
         try {
             return Buffer.from(x448.getSharedSecret(privateKey.privateKey!, publicKey.publicKey))
         } catch {
-            throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Failed to derive the shared secret')
+            //A public key of a small order: OpenSSL refuses the secret of zeros
+            throw nodeError(Error, 'ERR_OSSL_FAILED_DURING_DERIVATION', 'error:1C8000A4:Provider routines::failed during derivation')
         }
     }
     if (privateKey.curve !== publicKey.curve) throw nodeError(Error, 'ERR_OSSL_MISMATCHING_DOMAIN_PARAMETERS', 'error:1C8000CB:Provider routines::mismatching domain parameters')

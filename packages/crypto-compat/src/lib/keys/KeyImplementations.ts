@@ -7,3 +7,4 @@ export {generateKeyPair, generateKeyPairSync, type GenerationNatives} from './Ke
 export {digestLength, signData, signDigest, verifyData, verifyDigest, type SignatureNatives, type SignatureOptions} from './Signatures.js'
 export {computeEcdhSecret, convertEcdhKey, ecdhPrivateKey, ecdhPublicKey, type EcdhState, generateEcdhKeys, pointFormat, setEcdhPrivateKey, setEcdhPublicKey, sharedSecret} from './KeyAgreement.js'
 export {type KeyMaterial} from './KeyFormats.js'
+export {createWebCrypto, type CryptoKeyState, type WebCryptoHost, type WebCryptoOperations} from './WebCrypto.js'

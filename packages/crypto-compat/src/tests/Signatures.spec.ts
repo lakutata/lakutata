@@ -128,4 +128,17 @@ describe('the signatures implemented in JavaScript', (): void => {
             assert.deepStrictEqual(publicKey.asymmetricKeyDetails, crypto.createPublicKey(pair.publicKey as string).asymmetricKeyDetails)
         }
     })
+
+    it('refuse a context longer than 255 bytes for every type of key, after the digest, as Node.js 24', {skip: !ERRORS_COMPARED && 'the contexts of Node.js 24'}, (): void => {
+        const data: Buffer = Buffer.from('m')
+        for (const {name, pair} of pairs()) {
+            for (const [algorithm, context] of [[null, 256], ['sha256', 256], ['nope', 256], [null, 300], [null, 255]] as [string | null, number][]) {
+                const options: SignatureOptions = {dsaEncoding: 'der', context: new Uint8Array(context)}
+                const expected = outcome((): unknown => crypto.sign(algorithm, data, {key: pair.privateKey, context: Buffer.alloc(context)} as unknown as crypto.SignKeyObjectInput).length > 0)
+                assert.deepStrictEqual(outcome((): unknown => signData(NATIVES, algorithm, data, material(pair.privateKey), options).length > 0), expected, `${name} ${algorithm} ${context}`)
+                const verified = outcome((): unknown => crypto.verify(algorithm, data, {key: pair.publicKey, context: Buffer.alloc(context)} as unknown as crypto.VerifyKeyObjectInput, Buffer.alloc(114)))
+                assert.deepStrictEqual(outcome((): unknown => verifyData(NATIVES, algorithm, data, material(pair.publicKey), new Uint8Array(114), options)), verified, `${name} ${algorithm} ${context}`)
+            }
+        }
+    })
 })

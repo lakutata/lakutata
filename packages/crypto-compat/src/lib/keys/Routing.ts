@@ -91,3 +91,19 @@ export function generatesInJavaScript(type: unknown, options: unknown): boolean 
     if (type === 'ed448' || type === 'x448' || type === 'rsa-pss') return true
     return type === 'ec' && !!options && typeof options === 'object' && JS_CURVES.has((options as { namedCurve?: unknown }).namedCurve as string)
 }
+
+/**
+ * Whether an algorithm of WebCrypto (a name, or an object with a name) is one implemented in JavaScript (Ed448, X448),
+ * whatever its case; never throws
+ * @param algorithm
+ */
+export function namesJsAlgorithm(algorithm: unknown): boolean {
+    try {
+        const name: unknown = typeof algorithm === 'string' ? algorithm : algorithm !== null && (typeof algorithm === 'object' || typeof algorithm === 'function') ? (algorithm as { name?: unknown }).name : undefined
+        if (typeof name !== 'string') return false
+        const upper: string = name.toUpperCase()
+        return upper === 'ED448' || upper === 'X448'
+    } catch {
+        return false
+    }
+}

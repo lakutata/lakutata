@@ -278,6 +278,15 @@ function curveOf(material: KeyMaterial): (typeof WEIERSTRASS)[JsCurve] {
 }
 
 /**
+ * The length of a context, at most 255 bytes, checked by Node.js for every type of key when the job is created (an
+ * error thrown at once, even with a callback)
+ * @param options
+ */
+function checkContextLength(options: SignatureOptions): void {
+    if (options.context && options.context.length > 255) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', 'context string must be at most 255 bytes')
+}
+
+/**
  * Sign data, as `crypto.sign()` does with OpenSSL (its arguments checked by the caller)
  * @param natives
  * @param algorithm The digest; null for Ed448, SHA-256 for EC and RSA-PSS without one
@@ -287,6 +296,7 @@ function curveOf(material: KeyMaterial): (typeof WEIERSTRASS)[JsCurve] {
  */
 export function signData(natives: SignatureNatives, algorithm: string | null | undefined, data: Uint8Array, material: KeyMaterial, options: SignatureOptions): Buffer {
     if (algorithm != null) digestLength(natives, algorithm)
+    checkContextLength(options)
     if (material.kind !== 'ed448' && options.context?.length) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Context parameter is unsupported')
     if (material.kind === 'x448') throw notSupportedForKeyType()
     if (material.kind === 'ed448') {
@@ -331,6 +341,7 @@ export function signDigest(natives: SignatureNatives, material: KeyMaterial, has
  */
 export function verifyData(natives: SignatureNatives, algorithm: string | null | undefined, data: Uint8Array, material: KeyMaterial, signature: Uint8Array, options: SignatureOptions): boolean {
     if (algorithm != null) digestLength(natives, algorithm)
+    checkContextLength(options)
     if (material.kind !== 'ed448' && options.context?.length) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Context parameter is unsupported')
     if (material.kind === 'x448') throw notSupportedForKeyType()
     if (material.kind === 'ed448') {
