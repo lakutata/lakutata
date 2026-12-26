@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type {NativeFile} from '../Native.js'
 import {runCommand} from '../Processes.js'
-import {binaryArchitectures, nodeFiles, nodeGyp, packageOf} from '../nwjs/Addons.js'
+import {binaryArchitectures, copyAddonPackage, nodeFiles, nodeGyp, packageOf} from '../nwjs/Addons.js'
 import {compareVersions} from '../nwjs/Runtime.js'
 import {cacheDirectory, moveIntoCache} from '../Tools.js'
 import {ANDROID_ABIS, type AndroidAbi, mobileNodeAbis, mobileNodeVersion} from './Node.js'
@@ -351,7 +351,7 @@ function buildModules(source: string): string {
  */
 async function buildAndroid(project: string, item: AddonPackage, abi: AndroidAbi, node: string, ndk: AndroidNdk, work: string): Promise<string[]> {
     const copy: string = path.join(work, path.basename(item.source))
-    await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    await copyAddonPackage(item.source, copy)
     //The NDK, the libnode and the modules by plain paths: gyp writes them into the makefiles as they are
     const plain = await plainBuild(work, item, {ndk: ndk.root, libnode: node})
     try {
@@ -611,7 +611,7 @@ export async function addonNodeHeaders(node: string, work: string, os?: 'mac'): 
  */
 async function buildIos(project: string, item: AddonPackage, sdk: IosSdk, node: string, work: string): Promise<string[]> {
     const copy: string = path.join(work, path.basename(item.source))
-    await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    await copyAddonPackage(item.source, copy)
     //The libnode and the modules by plain paths: gyp writes them into the project of Xcode as they are
     const plain = await plainBuild(work, item, {libnode: node})
     try {
@@ -796,7 +796,7 @@ export function harmonyLibraryName(name: string, file: string): string {
  */
 async function buildHarmony(project: string, item: AddonPackage, node: string, bin: string, work: string): Promise<string[]> {
     const copy: string = path.join(work, path.basename(item.source))
-    await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    await copyAddonPackage(item.source, copy)
     //The native SDK, the libnode and the modules by plain paths: gyp writes them into the makefiles as they are
     const native: string = path.dirname(path.dirname(bin))
     const plain = await plainBuild(work, item, {sdk: native, libnode: node})

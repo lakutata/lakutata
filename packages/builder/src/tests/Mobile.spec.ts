@@ -2,8 +2,9 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
 import {createServer, type IncomingMessage, type Server, type ServerResponse} from 'node:http'
+import {createRequire} from 'node:module'
 import type {AddressInfo} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
 import path from 'node:path'
@@ -329,6 +330,49 @@ describe('The Node.js projects of the mobile applications', (): void => {
             //The link alone removed first, never the NDK it leads to (rmdir removes a junction)
             if (process.platform === 'win32') rmdirSync(path.join(spaced, 'the ndk'))
             else unlinkSync(path.join(spaced, 'the ndk'))
+            rmSync(work, {recursive: true, force: true})
+        }
+    })
+
+    it('build the addons of node-addon-api by its targets of gyp, as the packages lakutata native makes give them', {skip: (!androidNdk() || !nodeHeaders()) && 'no NDK of Android (ANDROID_NDK_HOME, the ndk of ANDROID_HOME), or no headers of Node.js of node-gyp'}, async (): Promise<void> => {
+        const work: string = mkdtempSync(path.join(tmpdir(), 'lakutata-mobile-'))
+        //gyp writes the makefiles of a gyp file out of the build one directory too high: from the builds in W/t, the ones
+        //of the node-addon-api of W/app into W/t/app, a file here, so that only the node-addon-api in the build works
+        mkdirSync(path.join(work, 't'))
+        writeFileSync(path.join(work, 't', 'app'), '')
+        const variables = {LAKUTATA_CACHE_DIR: path.join(work, 'cache'), TMPDIR: path.join(work, 't'), TEMP: path.join(work, 't'), TMP: path.join(work, 't')}
+        const saved: Record<string, string | undefined> = Object.fromEntries(Object.keys(variables).map((name: string): [string, string | undefined] => [name, process.env[name]]))
+        try {
+            const project: string = path.join(work, 'app')
+            const file = (name: string, content: string | Buffer): void => {
+                mkdirSync(path.dirname(path.join(project, name)), {recursive: true})
+                writeFileSync(path.join(project, name), content)
+            }
+            const elf: Buffer = Buffer.alloc(64)
+            elf.writeUInt32BE(0x7f454c46, 0)
+            elf.writeUInt16LE(62, 18)
+            file('node_modules/api-addon/package.json', JSON.stringify({name: 'api-addon', version: '1.0.0', main: 'index.js', dependencies: {'node-addon-api': '^8.9.2'}}))
+            file('node_modules/api-addon/index.js', "module.exports = require('./build/Release/api.node')")
+            file('node_modules/api-addon/binding.gyp', `{'targets': [{'target_name': 'api', 'sources': ['cpp/binding.cc'], 'dependencies': ["<!(node -p \\"require('node-addon-api').targets\\"):node_addon_api_except"]}]}`)
+            file('node_modules/api-addon/cpp/binding.cc', '#include <napi.h>\n\nNapi::Object Init(Napi::Env env, Napi::Object exports) {\n    exports.Set("answer", Napi::Number::New(env, 42));\n    return exports;\n}\n\nNODE_API_MODULE(api, Init)\n')
+            file('node_modules/api-addon/build/Release/api.node', elf)
+            cpSync(path.dirname(createRequire(import.meta.url).resolve('node-addon-api/package.json')), path.join(project, 'node_modules', 'node-addon-api'), {recursive: true})
+            file('package.json', JSON.stringify({name: 'api-app', version: '1.0.0', main: 'build/App.js', dependencies: {'api-addon': '1.0.0'}}))
+            file('build/App.js', "console.log(require('api-addon').answer)")
+            const node: string = fakeNode(path.join(work, 'node-android'), {'arm64-v8a': stubLibrary(...androidCompiler('aarch64-linux-android24'))})
+            Object.assign(process.env, variables)
+            const outdir: string = path.join(work, 'nodejs')
+            const stage: MobileStage = await stageMobileApp({platform: 'android', project: project, outdir: outdir, node: node})
+            assert.deepStrictEqual(stage.addons, {built: ['api-addon (arm64-v8a)'], prebuilt: [], frameworks: [], libraries: []})
+            const addon: Buffer = readFileSync(path.join(outdir, 'app.native-arm64', 'node_modules', 'api-addon', 'build', 'Release', 'api.node'))
+            assert.deepStrictEqual(binaryArchitectures(addon), ['arm64'])
+            assert.ok(addon.includes('libnode.so'))
+            assert.ok(statSync(path.join(work, 't', 'app')).isFile())
+        } finally {
+            for (const [name, value] of Object.entries(saved)) {
+                if (value === undefined) delete process.env[name]
+                else process.env[name] = value
+            }
             rmSync(work, {recursive: true, force: true})
         }
     })

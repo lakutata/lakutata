@@ -1,5 +1,5 @@
 import {existsSync} from 'node:fs'
-import {cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
+import {cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, rmdir, unlink, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -245,6 +245,34 @@ async function headersOf(project: string, release: NwjsRelease, platform: string
 }
 
 /**
+ * Copy a package of addons into the directory of its build (its build left out), the packages it depends on giving
+ * targets of gyp (node-addon-api: node_addon_api.gyp) copied into its node_modules: gyp writes the makefiles of a gyp file
+ * out of the directory of the build one directory too high (with its generator_output, build), where they may not be
+ * made (under /private on macOS), and follows the links to such a file
+ * @param source the directory of the package
+ * @param copy its copy
+ * @internal
+ */
+export async function copyAddonPackage(source: string, copy: string): Promise<void> {
+    await cp(source, copy, {recursive: true, filter: (file: string): boolean => path.relative(source, file) !== 'build'})
+    const manifest: Record<string, any> = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
+    const names: Set<string> = new Set(['dependencies', 'optionalDependencies', 'devDependencies'].flatMap((field: string): string[] => Object.keys(manifest[field] ?? {})))
+    const modules: string[] = createRequire(path.join(source, 'package.json')).resolve.paths('x') ?? []
+    for (const name of names) {
+        const found: string | undefined = modules.map((directory: string): string => path.join(directory, ...name.split('/'))).find((directory: string): boolean => existsSync(path.join(directory, 'package.json')))
+        //Its gyp files of targets, not the binding.gyp of an addon
+        if (!found || !(await readdir(found)).some((file: string): boolean => file.endsWith('.gyp') && file !== 'binding.gyp')) continue
+        const target: string = path.join(copy, 'node_modules', ...name.split('/'))
+        const stats = await lstat(target).catch((): undefined => undefined)
+        if (stats && !stats.isSymbolicLink()) continue
+        //A link (pnpm) replaced by a copy: the link alone removed (rmdir removes a junction)
+        if (stats) await (process.platform === 'win32' ? rmdir(target) : unlink(target))
+        await mkdir(path.dirname(target), {recursive: true})
+        await cp(found, target, {recursive: true, dereference: true, filter: (file: string): boolean => !path.relative(found, file).split(path.sep).includes('node_modules')})
+    }
+}
+
+/**
  * Build a package of addons again from its sources (a copy of it), its addons written into build/Release of its copy
  * in the native tree
  * @param project
@@ -258,7 +286,7 @@ async function rebuild(project: string, source: string, target: string, arch: st
     const work: string = await mkdtemp(path.join(os.tmpdir(), 'lakutata-nwjs-addon-'))
     try {
         const copy: string = path.join(work, path.basename(source))
-        await cp(source, copy, {recursive: true, filter: (file: string): boolean => path.relative(source, file) !== 'build'})
+        await copyAddonPackage(source, copy)
         //The modules of its build (node-addon-api) found where the package is
         const modules: string[] = (createRequire(path.join(source, 'package.json')).resolve.paths('x') ?? [])
         const args: string[] = [nodeGyp(project), 'rebuild', `--arch=${arch}`, ...headers]
