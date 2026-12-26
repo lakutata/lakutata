@@ -75,7 +75,7 @@ const ALGORITHMS: string[] = ['sm3', 'sm3', 'sm3', 'SM3', 'RSA-SM3', 'sm3WithRSA
  * refuses for RSA, by their names as Node.js takes them
  */
 export const REFUSED_DIGESTS: string[] = ['sha3-256', 'SHA3-512', 'RSA-SHA3-224', 'sha3-384', 'sha512-224', 'sha512-256', 'RSA-SHA512/256', 'md5', 'ripemd160', 'RSA-RIPEMD160',
-    'blake2b512', 'blake2s256', 'shake256', '2.16.840.1.101.3.4.2.1', '2.16.840.1.101.3.4.2.8', '2.16.840.1.101.3.4.2.6', '1.3.36.3.2.1', '1.3.14.3.2.26', '1.2.840.113549.2.5']
+    'blake2b512', 'blake2s256', 'shake256', '2.16.840.1.101.3.4.2.1', '2.16.840.1.101.3.4.2.8', '2.16.840.1.101.3.4.2.6', '1.3.36.3.2.1', '1.3.14.3.2.26', '1.2.840.113549.2.5', 'md5-sha1', 'SHA-256', 'sha2-384']
 const SIGNING_FORMS: KeyDigestScenario['form'][] = ['object', 'object', 'options', 'options', 'pem', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret', 'number', 'none']
 const ENCRYPTION_FORMS: KeyDigestScenario['form'][] = ['options', 'options', 'options', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret']
 

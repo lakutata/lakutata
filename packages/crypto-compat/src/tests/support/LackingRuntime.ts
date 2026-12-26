@@ -143,7 +143,7 @@ const SIGNATURES: boolean = (workerData as { profile?: string }).profile === 'si
 /**
  * The digests Bun refuses for the signatures of EC keys
  */
-const EC_REFUSED: RegExp = /^(md5|sha512-224|sha512-256|rsa-sha512\/(224|256)|sha3-\d+|rsa-sha3-\d+|ripemd160|rsa-ripemd160|blake2b512|blake2s256)$/i
+const EC_REFUSED: RegExp = /^(md5|md5-sha1|sha512-224|sha512-256|rsa-sha512\/(224|256)|sha3-\d+|rsa-sha3-\d+|ripemd160|rsa-ripemd160|blake2b512|blake2s256)$/i
 
 /**
  * The digests BoringSSL refuses for the signatures of RSA keys with PKCS #1 v1.5 (Electron: no DigestInfo of theirs)

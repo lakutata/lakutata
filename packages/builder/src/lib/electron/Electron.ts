@@ -243,7 +243,8 @@ function electronProgram(electron: string): string {
     const pathFile: string = path.join(electron, 'path.txt')
     const executable: string | undefined = existsSync(pathFile) ? readFileSync(pathFile, 'utf8') : undefined
     if (process.env.ELECTRON_OVERRIDE_DIST_PATH) return path.join(process.env.ELECTRON_OVERRIDE_DIST_PATH, executable || 'electron')
-    if (!executable) throw new Error(`Electron is not installed in ${electron} (no path.txt): install it again`)
+    //The electron package downloads its program when Electron first runs (from version 38 on), not when it is installed
+    if (!executable) throw new Error('the electron package has not downloaded its program yet (it does when Electron first runs)')
     return path.join(electron, 'dist', executable)
 }
 
@@ -302,8 +303,12 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
         //leaves out the node_modules at the root of a directory it copies, the packages of the native tree
         const extra: string = path.join(work, 'extra')
         //The Node.js of Electron, and the built-in objects it lacks: Electron run as Node.js
-        const runtime: { node: string, lacking: Set<string> } | undefined = await Promise.resolve().then(() => probeRuntime(electronProgram(electron), {...process.env, ELECTRON_RUN_AS_NODE: '1'})).catch((): undefined => undefined)
-        if (!runtime) warnings.push(`Electron (${electron}) did not run as Node.js: the main process is bundled for the Node.js running the build (${process.versions.node}), and gets the polyfills of the built-in objects that version lacks`)
+        let failure: string = ''
+        const runtime: { node: string, lacking: Set<string> } | undefined = await Promise.resolve().then(() => probeRuntime(electronProgram(electron), {...process.env, ELECTRON_RUN_AS_NODE: '1'})).catch((error: Error): undefined => {
+            failure = String(error?.message ?? error).split('\n').filter(Boolean).slice(0, 2).join(' ')
+            return undefined
+        })
+        if (!runtime) warnings.push(`Electron could not be started during the build (${failure}): the main process is bundled for the Node.js running the build (${process.versions.node}), with the polyfills of the built-in objects that version lacks`)
         //electron is the one of its runtime
         const bundle: BundleResult = await bundleApplication({
             project: project,
