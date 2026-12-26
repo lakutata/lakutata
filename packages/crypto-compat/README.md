@@ -95,8 +95,8 @@ data it is given on its own.
 
 `@lakutata/builder` starts each executable (and each of its worker threads) by adding these ciphers to the
 `node:crypto` of Bun. `crypto.getCiphers()` lists them, `crypto.getCipherInfo()` describes them, and the names that
-OpenSSL gives to ciphers Bun has under other names (`aes128`, `des3`, `id-aes128-GCM`…) and their object identifiers
-(`2.16.840.1.101.3.4.1.2` for `aes-128-cbc`…) work too. The ciphers Bun has
+OpenSSL gives to ciphers Bun has under other names (`aes128`, `des3`, `id-aes128-GCM`…) work too, and so do the object
+identifiers of the ciphers Bun has (`2.16.840.1.101.3.4.1.2` for `aes-128-cbc`…). The ciphers Bun has
 stay native. Triple DES in the CFB and OFB modes and the Triple DES key wrap are left out: they throw an error that
 names the cipher and suggests AES-GCM or ChaCha20-Poly1305.
 
@@ -130,11 +130,12 @@ empty user identifier (ID), not the default `1234567812345678` that other SM2 to
 generated pair, export its private key and read it back.
 
 Private keys can be encrypted with the ciphers of the table above, and with those Bun has but does not encrypt keys
-with (AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES). PKCS #8 with PBES2 takes those it names by an
-object identifier: AES in ECB, CBC, CFB (CFB1 and CFB8 written as CFB) and OFB; ARIA, Camellia and SM4 in ECB, CBC, CFB,
-OFB and CTR; Triple DES (`des-ede`, `des-ede3-cbc`); and the AES key wraps (`cipher: 'sm4-cbc'`, `'aria-256-cbc'`,
-`'id-aes128-wrap-pad'`…). The PEM of PKCS #1 and SEC 1 takes the others as well. Each cipher gives the results and the
-errors it gives on Node.js. Encrypted keys whose PBKDF2
+with (AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES); each cipher gives the results and the errors it
+gives on Node.js. PKCS #8 with PBES2 takes the ciphers PBES2 has an object identifier for (`cipher: 'sm4-cbc'`,
+`'aria-256-cbc'`, `'camellia-128-ctr'`…): AES in ECB, CBC, CFB (CFB1 and CFB8 written as CFB) and OFB; ARIA, Camellia
+and SM4 in ECB, CBC, CFB, OFB and CTR; Triple DES (`des-ede`, `des-ede3-cbc`); and the AES key wraps. The PEM of PKCS #1
+and SEC 1 takes every cipher with an IV. As on Node.js, the keys written with CCM, GCM, OCB or the key wrap with padding
+in PEM cannot be read back, and the key wrap without padding takes only data whose length is a multiple of 8 bytes. Encrypted keys whose PBKDF2
 uses HMAC-SM3 can be read too. This applies when keys are exported, when key pairs are generated, and when an encrypted
 private key is given to any `node:crypto` function that takes a key, whatever the type of the key.
 

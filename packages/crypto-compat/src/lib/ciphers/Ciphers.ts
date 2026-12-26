@@ -279,7 +279,7 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
  * and without padding, SM4, ARIA and Camellia in the ECB, CBC, CFB, OFB and CTR modes (ARIA and Camellia also in CFB1
  * and CFB8), ARIA-GCM and ARIA-CCM. The AES modes run on the runtime's native AES; SM4, ARIA and Camellia run in
  * JavaScript.
- * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
+ * @param algorithm A name returned by {@link getCiphers} (case-insensitive), or the cipher's object identifier.
  * @param key The key: a `Buffer`, a typed array, a `DataView`, an `ArrayBuffer`, a string (read in `options.encoding`),
  * or a secret `KeyObject` or `CryptoKey`.
  * @param iv The initialization vector: `null` (or an empty buffer) for the ECB modes, which take none; the other
@@ -337,7 +337,7 @@ export function createCipheriv(algorithm: string, key: string | ArrayBuffer | No
  * `crypto.createDecipheriv` in Node.js 24; see {@link createCipheriv}. An authenticated decryption returns its
  * plaintext as it goes (ChaCha20-Poly1305, OCB, GCM) or once the tag matches (CCM), and its `final()` throws when the
  * tag does not match.
- * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
+ * @param algorithm A name returned by {@link getCiphers} (case-insensitive), or the cipher's object identifier.
  * @param key The key, as {@link createCipheriv} takes it.
  * @param iv The initialization vector, as {@link createCipheriv} takes it.
  * @param options `authTagLength` (required by CCM and OCB, 16 by default for ChaCha20-Poly1305; without it, GCM takes
@@ -377,7 +377,7 @@ export function getCiphers(): string[] {
 
 /**
  * Whether the package implements a cipher (the name is case-insensitive).
- * @param name The name of the cipher.
+ * @param name The name of the cipher, or its object identifier.
  * @returns Whether {@link createCipheriv} can create it.
  * @example
  * ```typescript

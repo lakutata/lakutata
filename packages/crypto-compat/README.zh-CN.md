@@ -75,7 +75,7 @@ decipher.final()
 
 ### 在 Bun 编译的可执行文件中
 
-`@lakutata/builder` 在每个可执行文件（及其每个 worker 线程）启动时，把这些算法加入 Bun 的 `node:crypto`。`crypto.getCiphers()` 会列出它们，`crypto.getCipherInfo()` 会给出它们的信息；OpenSSL 为 Bun 已有算法起的其他名称（`aes128`、`des3`、`id-aes128-GCM` 等）及其对象标识符（`aes-128-cbc` 为 `2.16.840.1.101.3.4.1.2` 等）也可以使用。Bun 已有的算法仍使用原生实现。CFB、OFB 模式的三重 DES 和三重 DES 密钥包装不提供：调用时抛出错误，说明是哪个算法，并建议改用 AES-GCM 或 ChaCha20-Poly1305。
+`@lakutata/builder` 在每个可执行文件（及其每个 worker 线程）启动时，把这些算法加入 Bun 的 `node:crypto`。`crypto.getCiphers()` 会列出它们，`crypto.getCipherInfo()` 会给出它们的信息；OpenSSL 为 Bun 已有算法起的其他名称（`aes128`、`des3`、`id-aes128-GCM` 等）也可以使用，Bun 已有算法的对象标识符（`aes-128-cbc` 为 `2.16.840.1.101.3.4.1.2` 等）同样可以。Bun 已有的算法仍使用原生实现。CFB、OFB 模式的三重 DES 和三重 DES 密钥包装不提供：调用时抛出错误，说明是哪个算法，并建议改用 AES-GCM 或 ChaCha20-Poly1305。
 
 可执行文件还带有 Bun 缺少的密钥类型：Ed448、X448，secp256k1、SM2 和 RFC 5639 中 224 位及以上的 brainpool 曲线（brainpoolP224r1、brainpoolP256r1、brainpoolP320r1、brainpoolP384r1、brainpoolP512r1，以及对应的 t1 曲线 brainpoolP224t1 至 brainpoolP512t1）上的 EC 密钥，以及 RSA-PSS 密钥。在 `node:crypto` 中可以生成这些密钥，并按 Node.js 对各类型支持的格式导入导出（PEM、DER、JWK，加密或不加密）。Ed448、EC 和 RSA-PSS 密钥可以签名和验签（`crypto.sign`、`crypto.verify`，Ed448 可带上下文；EC 和 RSA-PSS 还可以用 `createSign`、`createVerify`），X448 和 EC 密钥可以计算共享密钥（`crypto.diffieHellman`，EC 还可以用 `createECDH`）。Bun 能读入 DSA 密钥，但不能生成，也不能用它签名：在可执行文件中，`generateKeyPair('dsa', …)` 和 `generateKeyPairSync('dsa', …)` 可以生成 DSA 密钥（`modulusLength` 和 `divisorLength`），DSA 密钥可以用 `crypto.sign`、`crypto.verify`、`createSign` 和 `createVerify` 签名和验签，签名格式为 DER 或 IEEE P1363（`dsaEncoding`）。RSA 密钥在 `privateDecrypt` 中按 Node.js 的方式解密 PKCS #1 v1.5（`RSA_PKCS1_PADDING`），采用 OpenSSL 的隐式拒绝：填充错误的密文不会报错，而是得到一条由密钥和密文派生出的消息，从而无法借此探测填充。
 
@@ -83,7 +83,7 @@ decipher.final()
 
 可执行文件还带有国密算法（SM2、SM3、SM4），行为与 Node.js 相同。凡是 `node:crypto` 接受摘要算法的地方，都可以用 SM3 的任一名称（`sm3`、`RSA-SM3`、`sm3WithRSAEncryption`、`1.2.156.10197.1.401`，不区分大小写）：`createHash`、`createHmac`、`crypto.hash`、`pbkdf2`、`hkdf`、签名，以及 `publicEncrypt`、`privateDecrypt` 的 `oaepHash`；`getHashes()` 会列出它，也会列出 Bun 能计算但没有列出的 `blake2s256`、`shake128` 和 `shake256`。Bun 原生支持的密钥类型同样可以使用 SM3：RSA 密钥和 NIST 曲线上的 EC 密钥可以用 SM3 签名，RSA 密钥可以用基于 SM3 的 OAEP 加密。在 `SM2` 曲线上生成的 SM2 密钥是 EC 密钥，用 ECDSA 签名；从 PEM 或 DER 读入的 SM2 密钥与 Node.js 上一样，是 OpenSSL 的 SM2 类型密钥：`crypto.sign('sm3', …)` 给出用户标识（ID）为空的 SM2 签名，而不是其他 SM2 工具常用的默认值 `1234567812345678`。要用生成的密钥对做 SM2 签名，先导出私钥，再把它读回来。
 
-私钥可以用上表中的算法加密，也可以用 Bun 虽有、却不用于加密密钥的算法加密（ECB、CFB、OFB、CTR 和 GCM 模式的 AES，双密钥三重 DES）。PKCS #8 的 PBES2 接受它能用对象标识符表示的算法：ECB、CBC、CFB（CFB1 和 CFB8 按 CFB 写入）和 OFB 模式的 AES；ECB、CBC、CFB、OFB 和 CTR 模式的 ARIA、Camellia 和 SM4；三重 DES（`des-ede`、`des-ede3-cbc`）；以及 AES 密钥包装（`cipher: 'sm4-cbc'`、`'aria-256-cbc'`、`'id-aes128-wrap-pad'` 等）。PKCS #1 和 SEC 1 的 PEM 还接受其余算法。每种算法的结果和报错都与 Node.js 相同。PBKDF2 以 HMAC-SM3 为伪随机函数的加密私钥也能读入。导出密钥、生成密钥对，以及把加密的私钥交给 `node:crypto` 中任何接受密钥的函数时都是如此，与密钥的类型无关。
+私钥可以用上表中的算法加密，也可以用 Bun 虽有、却不用于加密密钥的算法加密（ECB、CFB、OFB、CTR 和 GCM 模式的 AES，双密钥三重 DES）；每种算法的结果和报错都与 Node.js 相同。PKCS #8 的 PBES2 接受 PBES2 有对象标识符的算法（`cipher: 'sm4-cbc'`、`'aria-256-cbc'`、`'camellia-128-ctr'` 等）：ECB、CBC、CFB（CFB1 和 CFB8 按 CFB 写入）和 OFB 模式的 AES；ECB、CBC、CFB、OFB 和 CTR 模式的 ARIA、Camellia 和 SM4；三重 DES（`des-ede`、`des-ede3-cbc`）；以及 AES 密钥包装。PKCS #1 和 SEC 1 的 PEM 接受所有带 IV 的算法。与 Node.js 一样，PEM 中用 CCM、GCM、OCB 或带填充的密钥包装加密的密钥无法读回；不带填充的密钥包装只接受长度为 8 字节倍数的数据。PBKDF2 以 HMAC-SM3 为伪随机函数的加密私钥也能读入。导出密钥、生成密钥对，以及把加密的私钥交给 `node:crypto` 中任何接受密钥的函数时都是如此，与密钥的类型无关。
 
 Bun 缺少的那些类型的密钥，以及 Ed448、X448 和 AES-OCB 的 CryptoKey，只能在创建它们的线程中使用：把它们交给 `postMessage()`、`structuredClone()` 或 worker 的 `workerData` 时会抛出 `DataCloneError`。要在其他线程中使用某个密钥，先把它导出，再在那个线程里导入。DSA 密钥是 Bun 自己的密钥，可以像在 Node.js 上一样传给其他线程。
 
