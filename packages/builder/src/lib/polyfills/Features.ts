@@ -21,6 +21,10 @@ export type Feature = {
      * The first versions of Node.js having it: of its first release line, and of the older lines it was added to later
      */
     added: string[]
+    /**
+     * The properties whose reads use it without naming what it adds (date.toTemporalInstant() uses Temporal)
+     */
+    uses?: string[]
 }
 
 /**
@@ -403,7 +407,8 @@ export const FEATURES: Record<string, Feature> = {
         module: 'temporal-polyfill',
         context: [],
         paths: ['globalThis.Temporal'],
-        added: ['26.0.0']
+        added: ['26.0.0'],
+        uses: ['toTemporalInstant']
     },
     'web.url-search-params.size': {
         module: 'core-js/modules/web.url-search-params.size.js',

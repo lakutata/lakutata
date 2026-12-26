@@ -149,11 +149,16 @@ for (const {groupBy} of []) groupBy`, 'code.js')
         assert.deepStrictEqual(neededFeatures(usage, {lacking: new Set(['es.iterator.map'])}), ['es.iterator.map'])
         //The globals and the statics read through another object
         for (const [code, feature] of [['global.Temporal.Now', 'temporal'], ['const {Temporal} = globalThis', 'temporal'], ['window.Float16Array', 'float16-array'],
-            ['const P = Promise\nP.withResolvers()', 'es.promise.with-resolvers'], ['const {escape} = RegExp', 'es.regexp.escape']]) {
+            ['const P = Promise\nP.withResolvers()', 'es.promise.with-resolvers'], ['const {escape} = RegExp', 'es.regexp.escape'],
+            ['new Date().toTemporalInstant()', 'temporal']]) {
             const other: BuiltinUsage = new BuiltinUsage()
             other.add(code, 'code.js')
             assert.ok(neededFeatures(other, {node: '18.10.0'}).includes(feature), code)
         }
+        //A static member of another object: not the one of a global not named (Iterator.from, URL.parse, Iterator.concat)
+        const others: BuiltinUsage = new BuiltinUsage()
+        others.add('Array.from([1]); JSON.parse(\'1\'); [1].concat([2]); Buffer.from(\'a\')', 'code.js')
+        for (const feature of ['es.iterator.from', 'web.url.parse', 'es.iterator.concat']) assert.ok(!neededFeatures(others, {node: '18.10.0'}).includes(feature), feature)
         //A feature added to an older release line later: in its version and after, not before
         assert.ok(nodeHas(FEATURES['web.url.can-parse'].added, '18.17.0') && !nodeHas(FEATURES['web.url.can-parse'].added, '18.16.1') && nodeHas(FEATURES['web.url.can-parse'].added, '20.0.0'))
         for (const [name, feature] of Object.entries(FEATURES)) {

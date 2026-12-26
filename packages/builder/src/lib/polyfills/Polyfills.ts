@@ -47,14 +47,20 @@ function splitPath(at: string): [string, string] {
  * @param usage
  */
 function used(feature: Feature, usage: BuiltinUsage): boolean {
+    //The properties whose reads use it without naming what it adds: date.toTemporalInstant() uses Temporal
+    if (feature.uses?.some((name: string): boolean => usage.properties.has(name))) return true
+    const named = (name: string): boolean => usage.globals.has(name) || usage.properties.has(name)
     return feature.paths.some((at: string): boolean => {
         const [owner, key] = splitPath(at)
-        //A property of that name read of any object counts too: global.Temporal, const {Temporal} = globalThis,
-        //const P = Promise; P.withResolvers(), whose objects the tree does not tell
-        if (owner === 'globalThis') return usage.globals.has(key) || usage.properties.has(key)
+        //A global read through another object counts too: global.Temporal, const {Temporal} = globalThis
+        if (owner === 'globalThis') return named(key)
         //Symbol.dispose read, or the property keyed by it
         if (key.startsWith('[')) return usage.properties.has(key) || usage.statics.has(key.slice(1, -1))
-        return usage.properties.has(key)
+        //A method of the prototypes: read of any object (the tree does not tell the receivers)
+        if (owner.endsWith('.prototype') || owner.startsWith('%')) return usage.properties.has(key)
+        //A static member: read of any object while its owner is named (const P = Promise; P.withResolvers()); not
+        //x.constructor.method()
+        return usage.properties.has(key) && named(owner)
     })
 }
 
@@ -170,7 +176,8 @@ export function probeCode(): string {
  * @param env Its environment (ELECTRON_RUN_AS_NODE).
  */
 export async function probeRuntime(program: string, env: NodeJS.ProcessEnv = process.env): Promise<{ node: string, lacking: Set<string> }> {
-    const {stdout} = await promisify(execFile)(program, ['-e', probeCode()], {env: env, encoding: 'utf8', maxBuffer: 1 << 20})
+    //In its own directory: not in the project's, whose .env and bunfig.toml Bun would read
+    const {stdout} = await promisify(execFile)(program, ['-e', probeCode()], {cwd: path.dirname(program), env: env, encoding: 'utf8', maxBuffer: 1 << 20})
     const result: { node: string, lacking: string[] } = JSON.parse(stdout)
     return {node: result.node, lacking: new Set(result.lacking)}
 }
