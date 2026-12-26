@@ -1,9 +1,10 @@
 import {DTO, Provider} from '@lakutata/core'
 import {Configurable} from '@lakutata/core/decorator/di'
-import {decryptByKey, encryptByKey} from '../functions/Encryption.js'
+import {decryptByKey, encryptByKey, type EncryptionAlgorithm} from '../functions/Encryption.js'
 
 /**
- * The encryption provider: encrypts data with AES-256-GCM (authenticated encryption), with key rotation (the first key
+ * The encryption provider: encrypts data with AES-256-GCM by default, ChaCha20-Poly1305 or SM4 (authenticated
+ * encryption), with key rotation (the first key
  * encrypts, every key decrypts). Use it to keep secrets confidential at rest or through a client: tokens stored in a
  * database, data put in a cookie. The encrypted data is also tamper-proof: changing a byte makes it fail to decrypt.
  * It is not a password hash: a value that only needs to be checked, never read back, belongs to
@@ -53,12 +54,20 @@ export class Crypt extends Provider {
     public readonly keys: string[]
 
     /**
+     * The algorithm of the encryption: `'aes-256-gcm'` (the default), `'chacha20-poly1305'`, or `'sm4'` (SM4 in CBC,
+     * authenticated by HMAC-SM3, for the Chinese commercial cryptography). The decryption reads the algorithm from the
+     * data, so changing it keeps the data encrypted before readable.
+     */
+    @Configurable(DTO.String().valid('aes-256-gcm', 'chacha20-poly1305', 'sm4').optional().default('aes-256-gcm'))
+    public readonly algorithm: EncryptionAlgorithm = 'aes-256-gcm'
+
+    /**
      * Encrypt data with the first key.
      * @param data The data to encrypt: a string (encrypted as its UTF-8 bytes) or bytes.
      * @returns The encrypted data, base64url encoded without padding.
      */
     public encrypt(data: string | Uint8Array): string {
-        return encryptByKey(data, this.keys[0])
+        return encryptByKey(data, this.keys[0], {algorithm: this.algorithm})
     }
 
     /**
