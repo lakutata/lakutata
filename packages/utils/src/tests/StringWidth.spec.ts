@@ -1,5 +1,6 @@
 /**
- * stringWidth and wrapAnsi against string-width 5.1.2 and wrap-ansi 8.1.0, sliceAnsi against its rules. stringWidth
+ * stringWidth and wrapAnsi against string-width 5.1.2 and wrap-ansi 8.1.0, sliceAnsi against its rules. The ansi-regex
+ * of their strip-ansi is 6.4.0 (overrides of the package.json at the root): 6.5 and later read other escapes. stringWidth
  * follows the rules of string-width 8 (Unicode 16.0 data, graphemes): a grapheme takes the width of its first visible
  * code point, plus that of its spacing marks (Mc, and the Thai and Lao AM) and of its halfwidth and fullwidth forms, and
  * an emoji grapheme 2, where string-width 5.1.2 (eastasianwidth 0.2.0 and emoji-regex 9.2.2) adds up every code point.

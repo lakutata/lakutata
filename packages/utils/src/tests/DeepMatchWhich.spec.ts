@@ -1,5 +1,6 @@
 import {after, before, describe, it} from 'node:test'
 import assert from 'node:assert'
+import {spawnSync} from 'node:child_process'
 import {chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -106,5 +107,67 @@ describe('The finding of a program', {skip: process.platform === 'win32' && 'the
         assert.strictEqual(which('', {PATH: at('bin1')}), null)
         //The PATH of the process by default
         assert.ok(which('sh')?.endsWith('/sh'))
+    })
+})
+
+describe('The finding of a program on Windows', {skip: process.platform !== 'win32' && 'the extensions of PATHEXT, on Windows'}, (): void => {
+
+    const PATHEXT: string = '.COM;.EXE;.BAT;.CMD'
+    let root: string
+    let bin1: string
+    let bin2: string
+
+    /**
+     * The paths of Windows are compared without their case: a file is found by the case of the extension of PATHEXT
+     * @param actual
+     * @param expected
+     * @param message
+     */
+    function samePath(actual: string | null, expected: string | null, message: string): void {
+        assert.strictEqual(actual?.toLowerCase() ?? null, expected?.toLowerCase() ?? null, message)
+    }
+
+    before((): void => {
+        root = realpathSync(mkdtempSync(path.join(tmpdir(), 'lakutata-which-win-')))
+        bin1 = path.join(root, 'bin1')
+        bin2 = path.join(root, 'bin2')
+        for (const file of ['bin1/tool.exe', 'bin1/tool.cmd', 'bin1/script.bat', 'bin1/plain', 'bin1/data.txt', 'bin2/tool.com']) {
+            mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
+            writeFileSync(path.join(root, file), '')
+        }
+        mkdirSync(path.join(bin2, 'dirtool.exe'))
+    })
+
+    after((): void => rmSync(root, {recursive: true, force: true}))
+
+    it('tries the extensions of PATHEXT in each directory of PATH in turn, the command itself first when it has one of them', (): void => {
+        samePath(which('tool', {PATH: `${bin1};${bin2}`, PATHEXT}), path.join(bin1, 'tool.exe'), 'the first directory, its first extension of PATHEXT')
+        samePath(which('tool', {PATH: `${bin2};${bin1}`, PATHEXT}), path.join(bin2, 'tool.com'), 'the directories in their order before the extensions')
+        samePath(which('tool.cmd', {PATH: bin1, PATHEXT}), path.join(bin1, 'tool.cmd'), 'a command with an extension of PATHEXT')
+        samePath(which('TOOL.CMD', {PATH: bin1, PATHEXT}), path.join(bin1, 'tool.cmd'), 'the extensions without their case')
+        samePath(which('tool', {PATH: bin1, PATHEXT: '.CMD'}), path.join(bin1, 'tool.cmd'), 'the PATHEXT given')
+        samePath(which('script', {PATH: bin1, PATHEXT}), path.join(bin1, 'script.bat'), 'a batch file')
+        samePath(which('plain', {PATH: bin1, PATHEXT}), null, 'a file without an extension of PATHEXT')
+        samePath(which('data.txt', {PATH: bin1, PATHEXT}), null, 'an extension out of PATHEXT')
+        samePath(which('dirtool', {PATH: bin2, PATHEXT}), null, 'a directory')
+        samePath(which('tool', {PATH: `;${bin1}`, PATHEXT}), path.join(bin1, 'tool.exe'), 'the empty entries of PATH skipped')
+        samePath(which('tool', {PATH: 'bin1', cwd: root, PATHEXT}), path.join(bin1, 'tool.exe'), 'a relative directory of PATH')
+        samePath(which('bin1\\tool', {PATH: '', cwd: root, PATHEXT}), path.join(bin1, 'tool.exe'), 'a command with a path of Windows')
+        samePath(which('bin1/tool', {PATH: '', cwd: root, PATHEXT}), path.join(bin1, 'tool.exe'), 'a command with a path written with slashes')
+        samePath(which(path.join(bin1, 'tool.cmd'), {PATH: ''}), path.join(bin1, 'tool.cmd'), 'an absolute path')
+        //The PATH and the PATHEXT of the process by default
+        assert.ok(which('cmd')?.toLowerCase().endsWith('\\cmd.exe'))
+    })
+
+    it('finds the programs Bun.which finds, under the PATHEXT of the process', {skip: spawnSync('bun', ['--version']).status !== 0 && 'no bun on the PATH'}, (): void => {
+        const cases: [string, {PATH: string, cwd?: string}][] = [
+            ['tool', {PATH: `${bin1};${bin2}`}], ['tool', {PATH: `${bin2};${bin1}`}], ['tool.cmd', {PATH: bin1}], ['script', {PATH: bin1}],
+            ['plain', {PATH: bin1}], ['data.txt', {PATH: bin1}], ['dirtool', {PATH: bin2}], ['tool', {PATH: 'bin1', cwd: root}], ['nothing', {PATH: bin1}]
+        ]
+        const script: string = 'console.log(JSON.stringify(JSON.parse(process.env.CASES).map(([command, options]) => Bun.which(command, options))))'
+        const result = spawnSync('bun', ['-e', script], {encoding: 'utf8', env: {...process.env, CASES: JSON.stringify(cases)}})
+        assert.strictEqual(result.status, 0, result.stderr)
+        const found: (string | null)[] = JSON.parse(result.stdout)
+        cases.forEach(([command, options], index: number): void => samePath(which(command, options), found[index] === null ? null : path.normalize(found[index]), `${command} ${JSON.stringify(options)}`))
     })
 })

@@ -2,7 +2,6 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {execFile} from 'node:child_process'
-import {fileURLToPath} from 'node:url'
 import {argon2, argon2Sync, type Argon2Algorithm, type Argon2Parameters} from '../exports/CryptoCompat.js'
 import {argon2Pool} from '../lib/argon2/Argon2Pool.js'
 import {WorkerPool} from '../lib/internal/WorkerPool.js'
@@ -131,7 +130,8 @@ describe('argon2', (): void => {
     })
 
     it('lets a process which derived a key exit by itself (its idle worker threads do not keep it alive)', async (): Promise<void> => {
-        const entry: string = fileURLToPath(new URL('../exports/CryptoCompat.js', import.meta.url))
+        //Its URL: import() takes no path of Windows (D:\…)
+        const entry: string = new URL('../exports/CryptoCompat.js', import.meta.url).href
         const script: string = `import(${JSON.stringify(entry)}).then(({argon2}) => argon2('argon2id', {message: 'p', nonce: 'saltsalt', parallelism: 1, tagLength: 16, memory: 64, passes: 1}, (error, key) => console.log(error ? error.message : key.length)))`
         const output: string = await new Promise((resolve: (output: string) => void, reject: (error: Error) => void): void => {
             execFile(process.execPath, ['-e', script], {timeout: 20000}, (error: Error | null, stdout: string): void => error ? reject(error) : resolve(stdout))
