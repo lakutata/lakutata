@@ -8,7 +8,7 @@ import path from 'node:path'
 import {bundleProject} from '../lib/Bundle.js'
 import {builderBun} from '../lib/Executable.js'
 import {FEATURES} from '../lib/polyfills/Features.js'
-import {neededFeatures, nodeHas, probeRuntime} from '../lib/polyfills/Polyfills.js'
+import {neededFeatures, nodeHas, probeCode, probeRuntime} from '../lib/polyfills/Polyfills.js'
 import {BuiltinUsage} from '../lib/polyfills/Usage.js'
 
 const DOCKER: boolean = process.env.LAKUTATA_DOCKER === '1'
@@ -226,6 +226,8 @@ for (const {groupBy} of []) groupBy`, 'code.js')
     })
 
     it('tells what Bun and Electron lack by running them', async (t): Promise<void> => {
+        //An argument of the command line, on Windows too: short, without double quotes
+        assert.ok(probeCode().length < 32000 && !probeCode().includes('"'))
         const bun = await builderBun().catch((): undefined => undefined)
         if (bun) {
             const found = await probeRuntime(bun.command)

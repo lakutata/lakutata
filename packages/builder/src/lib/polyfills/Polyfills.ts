@@ -97,7 +97,8 @@ function presentCode(feature: Feature): string {
     }
     return feature.paths.map((at: string): string => {
         const [owner, key] = splitPath(at)
-        return `has(${objectCode(owner)},${key.startsWith('[') ? key.slice(1, -1) : JSON.stringify(key)})`
+        //The keys are names: single quotes, which the command lines of Windows pass as they are (probeCode)
+        return `has(${objectCode(owner)},${key.startsWith('[') ? key.slice(1, -1) : `'${key}'`})`
     }).join('&&')
 }
 
@@ -166,7 +167,8 @@ function licenseComment(inputs: string[]): string {
  * The code run by a program to tell the features it lacks, and its version of Node.js, as JSON
  */
 export function probeCode(): string {
-    const checks: string = Object.entries(FEATURES).map(([name, feature]): string => `[${JSON.stringify(name)},function(){return ${presentCode(feature)}}]`).join(',')
+    //Without double quotes: the code is an argument of the command line
+    const checks: string = Object.entries(FEATURES).map(([name, feature]): string => `['${name}',function(){return ${presentCode(feature)}}]`).join(',')
     return `var has=function(o,k){return o!=null&&k!==undefined&&k in Object(o)};var lacking=[${checks}].filter(function(c){try{return!c[1]()}catch(e){return true}}).map(function(c){return c[0]});` +
         'process.stdout.write(JSON.stringify({node:process.versions.node,lacking:lacking}))'
 }
