@@ -23,16 +23,16 @@ export interface CompatCipherInfo {
      */
     keyLength: number
     /**
-     * Its mode: `'ccm'`, `'stream'`, `'wrap'`, or the mode of a block cipher (`'ecb'`, `'cbc'`, `'cfb'`, `'ofb'`,
+     * Its mode: `'ccm'`, `'ocb'`, `'xts'`, `'stream'`, `'wrap'`, or the mode of a block cipher (`'ecb'`, `'cbc'`, `'cfb'`, `'ofb'`,
      * `'ctr'`).
      */
-    mode: 'ccm' | 'stream' | 'wrap' | 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
+    mode: 'ccm' | 'ocb' | 'xts' | 'stream' | 'wrap' | 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
 }
 
 /**
  * The kinds of the ciphers of the package
  */
-export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4' | 'aes'
+export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4' | 'aes' | 'ocb' | 'xts'
 
 /**
  * A cipher of the package: its kind and its information (without its implementation, loaded when it is used)
@@ -76,6 +76,11 @@ for (const [bits, ccm, wrap, wrapPad] of [[128, 896, 788, 897], [192, 899, 789, 
     register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}})
     register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}})
 }
+//AES-OCB (RFC 7253)
+for (const [bits, nid] of [[128, 958], [192, 959], [256, 960]]) register([`aes-${bits}-ocb`], {kind: 'ocb', info: {mode: 'ocb', name: `aes-${bits}-ocb`, nid: nid, blockSize: 16, ivLength: 12, keyLength: bits / 8}})
+//AES-XTS: two AES keys
+register(['aes-128-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-128-xts', nid: 913, blockSize: 1, ivLength: 16, keyLength: 32}})
+register(['aes-256-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-256-xts', nid: 914, blockSize: 1, ivLength: 16, keyLength: 64}})
 //AES in the modes of CFB some runtimes lack (CFB1, CFB8; CFB with a 192-bit key), on the runtime's ECB
 for (const [bits, cfb, cfb1, cfb8] of [[128, 421, 650, 653], [192, 425, 651, 654], [256, 429, 652, 655]]) {
     const keyLength: number = bits / 8
@@ -105,7 +110,7 @@ export function cipherEntry(nameOrNid: string | number): CipherEntry | undefined
 
 /**
  * The information of a cipher, checked against the key and IV lengths given, as `crypto.getCipherInfo` of Node.js
- * checks them (AES-CCM takes IVs of 7 to 13 bytes; the other ciphers, their own length)
+ * checks them (AES-CCM takes IVs of 7 to 13 bytes, AES-OCB of 1 to 15; the other ciphers, their own length)
  * @param entry
  * @param keyLength
  * @param ivLength
@@ -114,7 +119,7 @@ export function checkedInfo(entry: CipherEntry, keyLength: number | undefined, i
     const info: CompatCipherInfo = {...entry.info}
     if (keyLength !== undefined && keyLength !== info.keyLength) return undefined
     if (ivLength !== undefined) {
-        if (info.mode === 'ccm' ? ivLength < 7 || ivLength > 13 : ivLength !== (info.ivLength ?? 0)) return undefined
+        if (info.mode === 'ccm' ? ivLength < 7 || ivLength > 13 : info.mode === 'ocb' ? ivLength < 1 || ivLength > 15 : ivLength !== (info.ivLength ?? 0)) return undefined
         //A cipher without an IV (ECB) is described without one
         if (info.ivLength !== undefined) info.ivLength = ivLength
     }

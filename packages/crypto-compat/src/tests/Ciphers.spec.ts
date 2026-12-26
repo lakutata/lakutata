@@ -167,8 +167,22 @@ describe('the ciphers', (): void => {
         assert.strictEqual((decipher.update(Buffer.from('681edf34d206965e86b3e94f536e4246', 'hex')) as Buffer).toString('hex'), key.toString('hex'))
     })
 
+    it('give the samples of RFC 7253 for AES-OCB', (): void => {
+        const key: Buffer = Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex')
+        for (const [nonce, aad, plaintext, expected] of [
+            ['bbaa99887766554433221100', '', '', '785407bfffc8ad9edcc5520ac9111ee6'],
+            ['bbaa99887766554433221101', '0001020304050607', '0001020304050607', '6820b3657b6f615a5725bda0d3b4eb3a257c9af1f8f03009'],
+            ['bbaa99887766554433221104', '000102030405060708090a0b0c0d0e0f', '000102030405060708090a0b0c0d0e0f', '571d535b60b277188be5147170a9a22c3ad7a4ff3835b8c5701c1ccec8fc3358']
+        ]) {
+            const cipher = createCipheriv('aes-128-ocb', key, Buffer.from(nonce, 'hex'), {authTagLength: 16})
+            cipher.setAAD(Buffer.from(aad, 'hex'))
+            const ciphertext: Buffer = Buffer.concat([cipher.update(Buffer.from(plaintext, 'hex')) as Buffer, cipher.final() as Buffer])
+            assert.strictEqual(Buffer.concat([ciphertext, cipher.getAuthTag()]).toString('hex'), expected, nonce)
+        }
+    })
+
     it('list their names and give their information as node:crypto does', (): void => {
-        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-(ccm|cfb|cfb1|cfb8)|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
+        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-(ccm|cfb|cfb1|cfb8|ocb|xts)|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
         //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
         assert.deepStrictEqual(getCiphers().filter((name: string): boolean => names.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), names)
         for (const name of names) {
