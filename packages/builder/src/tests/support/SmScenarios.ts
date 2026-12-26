@@ -148,7 +148,7 @@ export async function smComparison(seed: number): Promise<SmComparison> {
     }
     const expected: Record<string, unknown> = {
         hashes: await evaluate(hashes.HASH_EVALUATOR)(crypto, input.hashes),
-        ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.run(crypto, scenario)),
+        ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.afterFinalNormalized(scenario, ciphers.run(crypto, scenario))),
         digests: digests.normalizeKeyDigestResults(crypto, input.digests.scenarios, digestKeys, await evaluate(digests.KEY_DIGEST_EVALUATOR)(crypto, input.digests.scenarios, digestKeys)),
         encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, await evaluate(encryption.KEY_ENCRYPTION_EVALUATOR)(crypto, input.encryption.scenarios, encryptionKeys)),
         worker: new Function('require', `return ${WORKER}`)(createRequire(import.meta.url))(input.worker)
@@ -204,6 +204,7 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
             const compared: Record<string, number> = {}
             const normalized: Record<string, unknown> = {
                 ...actual,
+                ciphers: (actual.ciphers as string[][]).map((outcomes: string[], index: number): string[] => ciphers.afterFinalNormalized(input.ciphers[index], outcomes)),
                 digests: digests.normalizeKeyDigestResults(crypto, input.digests.scenarios, digestKeys, actual.digests),
                 encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, actual.encryption)
             }

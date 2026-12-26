@@ -55,6 +55,24 @@ export function outcome(call: () => unknown): string {
 }
 
 /**
+ * The outcomes of a scenario with the errors of node:crypto for the data after the end of a cipher made alike: Node.js
+ * reads OpenSSL's queue of errors for them, which may hold a stale error of an earlier call (a cipher created with an
+ * invalid key, in another scenario), so their message is that error's or its own ("Trying to add data in unsupported
+ * state")
+ * @param scenario
+ * @param outcomes
+ */
+export function afterFinalNormalized(scenario: Scenario, outcomes: string[]): string[] {
+    let ended: boolean = false
+    return outcomes.map((outcome: string, index: number): string => {
+        const step: Step | undefined = scenario.steps[index - 1]
+        const normalized: string = ended && step?.op === 'update' && outcome.startsWith('update: error Error ') ? 'update: error after the end' : outcome
+        if (step?.op === 'final') ended = true
+        return normalized
+    })
+}
+
+/**
  * The outcomes of a scenario, up to its first error (after an error, the state of OpenSSL is not reproduced)
  * @param implementation
  * @param scenario
@@ -121,6 +139,12 @@ export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'c
         {name: `id-aes${key * 8}-wrap-pad`, key: key, iv: 4, kind: 'wrap-pad' as const},
         {name: `aes${key * 8}-wrap-pad`, key: key, iv: 4, kind: 'wrap-pad' as const}
     ]),
+    //AES in CFB, CFB1 and CFB8 (on the runtime's ECB)
+    {name: 'aes-128-cfb1', key: 16, iv: 16, kind: 'stream'},
+    {name: 'aes-192-cfb', key: 24, iv: 16, kind: 'stream'},
+    {name: 'aes-192-cfb8', key: 24, iv: 16, kind: 'stream'},
+    {name: 'aes-256-cfb1', key: 32, iv: 16, kind: 'stream'},
+    {name: 'aes-128-cfb8', key: 16, iv: 16, kind: 'stream'},
     //SM4: ECB and CBC with their padding, the other modes as streams, under their names and identifiers
     {name: 'sm4-ecb', key: 16, iv: 0, kind: 'block'},
     {name: '1.2.156.10197.1.104.1', key: 16, iv: 0, kind: 'block'},

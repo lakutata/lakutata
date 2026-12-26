@@ -32,7 +32,7 @@ export interface CompatCipherInfo {
 /**
  * The kinds of the ciphers of the package
  */
-export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4'
+export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4' | 'aes'
 
 /**
  * A cipher of the package: its kind and its information (without its implementation, loaded when it is used)
@@ -40,6 +40,10 @@ export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wr
 export interface CipherEntry {
     kind: CipherKind
     info: CompatCipherInfo
+    /**
+     * The mode of a block cipher where its information names another (CFB1 and CFB8 are CFB there)
+     */
+    blockMode?: 'cfb1' | 'cfb8'
 }
 
 /**
@@ -71,6 +75,13 @@ for (const [bits, ccm, wrap, wrapPad] of [[128, 896, 788, 897], [192, 899, 789, 
     register([`aes-${bits}-ccm`, `id-aes${bits}-CCM`], {kind: 'ccm', info: {mode: 'ccm', name: `id-aes${bits}-ccm`, nid: ccm, blockSize: 1, ivLength: 12, keyLength: keyLength}})
     register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}})
     register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}})
+}
+//AES in the modes of CFB some runtimes lack (CFB1, CFB8; CFB with a 192-bit key), on the runtime's ECB
+for (const [bits, cfb, cfb1, cfb8] of [[128, 421, 650, 653], [192, 425, 651, 654], [256, 429, 652, 655]]) {
+    const keyLength: number = bits / 8
+    register([`aes-${bits}-cfb`], {kind: 'aes', info: {mode: 'cfb', name: `aes-${bits}-cfb`, nid: cfb, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb1`], {kind: 'aes', blockMode: 'cfb1', info: {mode: 'cfb', name: `aes-${bits}-cfb1`, nid: cfb1, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb8`], {kind: 'aes', blockMode: 'cfb8', info: {mode: 'cfb', name: `aes-${bits}-cfb8`, nid: cfb8, blockSize: 1, ivLength: 16, keyLength: keyLength}})
 }
 //SM4 in the modes OpenSSL gives it, under its names and object identifiers (the plain name is CBC)
 register(['sm4-ecb', '1.2.156.10197.1.104.1'], {kind: 'sm4', info: {mode: 'ecb', name: 'sm4-ecb', nid: 1133, blockSize: 16, keyLength: 16}})

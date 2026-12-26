@@ -27,6 +27,27 @@ function aes(key: Uint8Array): string {
 }
 
 /**
+ * AES on the runtime's ECB, one block at a time: the block function of the modes OpenSSL has and some runtimes lack
+ * (CFB1, CFB8, CFB with a 192-bit key)
+ */
+export class NativeAesBlock {
+
+    readonly #cipher: Cipher
+
+    /**
+     * @param key
+     */
+    constructor(key: Uint8Array) {
+        this.#cipher = createCipheriv(`${aes(key)}-ecb`, key, null)
+        this.#cipher.setAutoPadding(false)
+    }
+
+    public block(input: Uint8Array, inputOffset: number, output: Uint8Array, outputOffset: number): void {
+        output.set(this.#cipher.update(input.subarray(inputOffset, inputOffset + 16)), outputOffset)
+    }
+}
+
+/**
  * The output of a native cipher of AES, without padding
  * @param cipher
  * @param data

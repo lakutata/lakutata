@@ -1,8 +1,10 @@
 /**
- * The modes of a block cipher implemented in JavaScript (SM4), as OpenSSL runs them under node:crypto: ECB and CBC
- * with their padding (ossl_cipher_generic_block_update and _final of providers/implementations/ciphers/ciphercommon.c
- * of OpenSSL 3: a decryption with padding holds its last block back until the end), and CFB (128-bit feedback), OFB
- * and CTR (a 128-bit counter) as streams (CRYPTO_cfb128_encrypt, CRYPTO_ofb128_encrypt, CRYPTO_ctr128_encrypt)
+ * The modes of a block cipher of 16-byte blocks (SM4, ARIA, Camellia in JavaScript, AES on the runtime's ECB), as
+ * OpenSSL runs them under node:crypto: ECB and CBC with their padding (ossl_cipher_generic_block_update and _final of
+ * providers/implementations/ciphers/ciphercommon.c of OpenSSL 3: a decryption with padding holds its last block back
+ * until the end), and CFB (128-bit feedback), CFB1 and CFB8 (1-bit and 8-bit feedback, on each bit or byte), OFB and
+ * CTR (a 128-bit counter) as streams (CRYPTO_cfb128_encrypt, CRYPTO_cfb128_1_encrypt, CRYPTO_cfb128_8_encrypt,
+ * CRYPTO_ofb128_encrypt, CRYPTO_ctr128_encrypt)
  */
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
 import {cipherFailure, invalidIV, invalidKeyLength, invalidState, opensslError, UPDATE_FAILURE} from './CipherErrors.js'
@@ -10,7 +12,7 @@ import {cipherFailure, invalidIV, invalidKeyLength, invalidState, opensslError, 
 /**
  * A mode
  */
-export type BlockMode = 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
+export type BlockMode = 'ecb' | 'cbc' | 'cfb' | 'cfb1' | 'cfb8' | 'ofb' | 'ctr'
 
 /**
  * A block cipher of 16-byte blocks under a key
@@ -163,10 +165,53 @@ export class BlockModeCipher implements CipherHandle {
     }
 
     /**
+     * The feedback of CFB1 and CFB8 (cfbr_encrypt_block of OpenSSL): the register encrypted, the input against its first
+     * bits, then the register shifted left by these bits with the ciphertext appended
+     * @param input The bits, the most significant first (a byte, or 0x80 or 0 for a bit)
+     * @param bits 8 or 1
+     */
+    #feedback(input: number, bits: number): number {
+        const register: Uint8Array = this.#register
+        const previous: Uint8Array = this.#buffer
+        previous.set(register)
+        this.#cipher.block(register, 0, register, 0)
+        const output: number = input ^ register[0]
+        const ciphertext: number = this.#decrypt ? input : output
+        if (bits === 8) {
+            register.set(previous.subarray(1))
+            register[15] = ciphertext
+        } else {
+            for (let n: number = 0; n < 15; n++) register[n] = ((previous[n] << 1) | (previous[n + 1] >> 7)) & 0xff
+            register[15] = ((previous[15] << 1) | (ciphertext >> 7)) & 0xff
+        }
+        return output
+    }
+
+    /**
+     * CFB1 and CFB8 (CRYPTO_cfb128_1_encrypt, CRYPTO_cfb128_8_encrypt): each byte, or each bit of each byte (the most
+     * significant first)
+     * @param data
+     */
+    #shiftUpdate(data: Uint8Array): Buffer {
+        const output: Buffer = Buffer.alloc(data.length)
+        for (let i: number = 0; i < data.length; i++) {
+            if (this.#mode === 'cfb8') {
+                output[i] = this.#feedback(data[i], 8)
+                continue
+            }
+            let byte: number = 0
+            for (let bit: number = 7; bit >= 0; bit--) byte |= (this.#feedback(data[i] & (1 << bit) ? 0x80 : 0, 1) & 0x80) >> (7 - bit)
+            output[i] = byte
+        }
+        return output
+    }
+
+    /**
      * The stream modes: each byte against the register or the keystream, at the position of the num of OpenSSL
      * @param data
      */
     #streamUpdate(data: Uint8Array): Buffer {
+        if (this.#mode === 'cfb1' || this.#mode === 'cfb8') return this.#shiftUpdate(data)
         const output: Buffer = Buffer.alloc(data.length)
         const register: Uint8Array = this.#register
         const keystream: Uint8Array = this.#buffer
@@ -221,11 +266,8 @@ export class BlockModeCipher implements CipherHandle {
 
     public update(data: Uint8Array): Buffer {
         const block: boolean = this.#mode === 'ecb' || this.#mode === 'cbc'
-        if (!this.#open) {
-            //After its end, OpenSSL's context of a block mode has no key; the stream modes refuse the data
-            if (block) throw opensslError('ERR_OSSL_EVP_INVALID_KEY_LENGTH', 'error:03000082:digital envelope routines::invalid key length')
-            throw cipherFailure(UPDATE_FAILURE)
-        }
+        //After its end, node:crypto refuses the data (with a stale error of OpenSSL's queue when one is left there)
+        if (!this.#open) throw cipherFailure(UPDATE_FAILURE)
         return block ? this.#blockUpdate(data) : this.#streamUpdate(data)
     }
 

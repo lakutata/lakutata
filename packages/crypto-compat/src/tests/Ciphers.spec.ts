@@ -2,7 +2,7 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {createCipheriv, createDecipheriv, getCipherInfo, getCiphers, hasCipher} from '../exports/CryptoCompat.js'
-import {decryptionOf, generator, CIPHERS, run, scenarioOf, type Scenario, type Step} from './support/CipherScenarios.js'
+import {afterFinalNormalized, decryptionOf, generator, CIPHERS, run, scenarioOf, type Scenario, type Step} from './support/CipherScenarios.js'
 import {Sm4} from '../lib/ciphers/Sm4.js'
 
 /**
@@ -18,12 +18,12 @@ describe('the ciphers', (): void => {
         const random = generator(20261226)
         //The outcomes met: each kind is met often enough for the comparison to mean something
         const met: Record<string, number> = {created: 0, refused: 0, finished: 0, tags: 0, authentication: 0, update: 0, state: 0}
-        for (let round: number = 0; round < 6000; round++) {
+        for (let round: number = 0; round < 9000; round++) {
             const cipher = random.pick(CIPHERS)
             const scenario: Scenario | undefined = round % 2 ? scenarioOf(random, cipher) : decryptionOf(random, cipher)
             if (!scenario) continue
-            const expected: string[] = run(crypto, scenario)
-            const actual: string[] = run({createCipheriv, createDecipheriv}, scenario)
+            const expected: string[] = afterFinalNormalized(scenario, run(crypto, scenario))
+            const actual: string[] = afterFinalNormalized(scenario, run({createCipheriv, createDecipheriv}, scenario))
             assert.deepStrictEqual(actual, expected, JSON.stringify({round, algorithm: scenario.algorithm, decrypt: scenario.decrypt, options: scenario.options, steps: scenario.steps.map((step: Step): string => step.op)}))
             met[expected[0].startsWith('error') ? 'refused' : 'created']++
             if (expected.some((line: string): boolean => /^final: (buffer|string)/.test(line))) met.finished++
@@ -168,7 +168,7 @@ describe('the ciphers', (): void => {
     })
 
     it('list their names and give their information as node:crypto does', (): void => {
-        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-ccm|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
+        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-(ccm|cfb|cfb1|cfb8)|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
         //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
         assert.deepStrictEqual(getCiphers().filter((name: string): boolean => names.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), names)
         for (const name of names) {
