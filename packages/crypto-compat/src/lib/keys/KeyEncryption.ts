@@ -338,9 +338,15 @@ const UNIVERSAL: number = 0x00
 const CONTEXT: number = 0x80
 
 /**
+ * The bytes of a long of C, which holds the length of an element in OpenSSL: 4 on Windows (LLP64), 8 elsewhere
+ */
+const LONG_BYTES: number = process.platform === 'win32' ? 4 : 8
+
+/**
  * Read the header of an element as ASN1_get_object and asn1_get_length of OpenSSL do: the tag (high numbers on the
- * bytes which follow, up to INT_MAX >> 7), the length (a long one needs a byte more than its own and fits in a long),
- * indefinite for constructed elements only; a length beyond the bytes is told, not refused (asn1_check_tlen refuses it)
+ * bytes which follow, up to INT_MAX >> 7), the length (a long one needs a byte more than its own and fits in a long of
+ * LONG_BYTES), indefinite for constructed elements only; a length beyond the bytes is told, not refused
+ * (asn1_check_tlen refuses it)
  * @param bytes
  * @param at
  * @param end
@@ -377,7 +383,7 @@ function asn1Header(bytes: Uint8Array, at: number, end: number): Asn1Header | Er
                 p++
                 count--
             }
-            if (count > 8 || (count === 8 && bytes[p] & 0x80)) return headerTooLong()
+            if (count > LONG_BYTES || (count === LONG_BYTES && bytes[p] & 0x80)) return headerTooLong()
             for (; count > 0; count--) length = length * 256 + bytes[p++]
         } else {
             length = count

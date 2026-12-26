@@ -159,9 +159,11 @@ describe('The finding of a program on Windows', {skip: process.platform !== 'win
         assert.ok(which('cmd')?.toLowerCase().endsWith('\\cmd.exe'))
     })
 
+    //Not where a directory has a .COM file and a later one an .EXE, .CMD or .BAT: Bun.which reads no PATHEXT, it tries
+    //.exe, .cmd and .bat in every directory before .com (src/which of Bun)
     it('finds the programs Bun.which finds, under the PATHEXT of the process', {skip: spawnSync('bun', ['--version']).status !== 0 && 'no bun on the PATH'}, (): void => {
         const cases: [string, {PATH: string, cwd?: string}][] = [
-            ['tool', {PATH: `${bin1};${bin2}`}], ['tool', {PATH: `${bin2};${bin1}`}], ['tool.cmd', {PATH: bin1}], ['script', {PATH: bin1}],
+            ['tool', {PATH: `${bin1};${bin2}`}], ['tool', {PATH: bin2}], ['tool.cmd', {PATH: bin1}], ['script', {PATH: bin1}],
             ['plain', {PATH: bin1}], ['data.txt', {PATH: bin1}], ['dirtool', {PATH: bin2}], ['tool', {PATH: 'bin1', cwd: root}], ['nothing', {PATH: bin1}]
         ]
         const script: string = 'console.log(JSON.stringify(JSON.parse(process.env.CASES).map(([command, options]) => Bun.which(command, options))))'
