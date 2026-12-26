@@ -175,10 +175,12 @@ describe('The Node.js projects of the mobile applications', (): void => {
             const outdir: string = path.join(work, 'nodejs')
             await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir}), /The native addons of the application are built against the libnode of android: give the directory of its export to the stage \(node; hello-addon, prebuilt-addon\)$/)
             assert.ok(!existsSync(outdir))
-            rmSync(path.join(project, 'node_modules', 'hello-addon', 'binding.gyp'))
             const android: string = fakeNode(path.join(work, 'node-android'), {'arm64-v8a': ''})
-            await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android, abis: ['x86_64']}), process.platform === 'win32' ? /The native addons are built for Android on macOS and on Linux/ : /is not built for the architecture x86_64 of Android \(arm64-v8a\)/)
-            await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android}), process.platform === 'win32' ? /The native addons are built for Android on macOS and on Linux/ : /hello-addon has no sources to build its addons for Android \(binding\.gyp\), and no prebuilt addons of Android \(prebuilds\/android-arm64\)/)
+            //Windows builds none: a package of sources refused there, the prebuilt addons kept
+            if (process.platform === 'win32') await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android}), /^Error: The addons of hello-addon are built for Android on macOS and on Linux \(node-gyp, make and the NDK\): on Windows, the packages giving prebuilt addons of Android \(prebuilds\/android-arm64\) only$/)
+            rmSync(path.join(project, 'node_modules', 'hello-addon', 'binding.gyp'))
+            await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android, abis: ['x86_64']}), /is not built for the architecture x86_64 of Android \(arm64-v8a\)/)
+            await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android}), /hello-addon has no sources to build its addons for Android \(binding\.gyp\), and no prebuilt addons of Android \(prebuilds\/android-arm64\)/)
             assert.ok(!existsSync(outdir))
             const ios: string = fakeNode(path.join(work, 'node-ios'))
             mkdirSync(path.join(ios, 'NodeMobile.xcframework'))
@@ -189,6 +191,30 @@ describe('The Node.js projects of the mobile applications', (): void => {
             await assert.rejects(stageMobileApp({platform: 'harmony', project: project, outdir: outdir, node: harmony}), /The native addons of the application are built for HarmonyOS into the libraries of the HAP: give their directory \(libraries\) to the stage \(hello-addon, prebuilt-addon\)$/)
             await assert.rejects(stageMobileApp({platform: 'harmony', project: project, outdir: outdir, node: harmony, libraries: path.join(work, 'libs')}), process.platform === 'win32' ? /The native addons are built for HarmonyOS on macOS and on Linux/ : /hello-addon has no sources to build its addons for HarmonyOS \(binding\.gyp\)/)
             assert.ok(!existsSync(outdir))
+        } finally {
+            rmSync(work, {recursive: true, force: true})
+        }
+    })
+
+    it('keep the prebuilt addons of Android without building them, on every system', async (): Promise<void> => {
+        const work: string = mkdtempSync(path.join(tmpdir(), 'lakutata-mobile-'))
+        try {
+            const project: string = addonProject(work)
+            //Its addons all prebuilt
+            rmSync(path.join(project, 'node_modules', 'hello-addon'), {recursive: true})
+            writeFileSync(path.join(project, 'package.json'), JSON.stringify({name: 'mobile', version: '1.0.0', main: 'build/App.js', dependencies: {'prebuilt-addon': '1.0.0'}}))
+            writeFileSync(path.join(project, 'build', 'App.js'), `console.log(require('prebuilt-addon'))`)
+            const outdir: string = path.join(work, 'nodejs')
+            const messages: string[] = []
+            const stage: MobileStage = await stageMobileApp({platform: 'android', project: project, outdir: outdir, node: fakeNode(path.join(work, 'node-android'), {'arm64-v8a': ''}), progress: (message: string): unknown => messages.push(message)})
+            assert.deepStrictEqual(stage.addons, {built: [], prebuilt: ['prebuilt-addon (arm64-v8a)'], frameworks: [], libraries: []})
+            assert.deepStrictEqual(messages, [])
+            //The tree of the architecture, its prebuilt addon kept, the others removed
+            const tree: string = path.join(outdir, 'app.native-arm64')
+            assert.ok(!existsSync(path.join(outdir, 'app.native')))
+            assert.ok(existsSync(path.join(tree, 'node_modules', 'prebuilt-addon', 'prebuilds', 'android-arm64', 'prebuilt.node')))
+            assert.ok(!existsSync(path.join(tree, 'node_modules', 'prebuilt-addon', 'prebuilds', 'darwin-arm64', 'prebuilt.node')))
+            assert.ok(!existsSync(path.join(tree, 'node_modules', 'prebuilt-addon', 'build', 'Release', 'prebuilt.node')))
         } finally {
             rmSync(work, {recursive: true, force: true})
         }

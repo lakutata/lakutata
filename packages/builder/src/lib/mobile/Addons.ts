@@ -305,7 +305,8 @@ async function giveAddons(tree: string, item: AddonPackage, built: string[], kep
  * Build the native addons of a mobile application of Android: a native tree per architecture (<directory>-<arch>, the
  * one of process.arch loaded by the bundle), each package of addons built for it from its sources (node-gyp, the NDK,
  * the headers and the library of libnode), or keeping its prebuilt addons of the architecture
- * (prebuilds/android-<arch>, node-gyp-build). The tree of the build is removed once they are made
+ * (prebuilds/android-<arch>, node-gyp-build). The tree of the build is removed once they are made. The addons are built
+ * on macOS and on Linux; the prebuilt ones are kept on every system
  * @param project
  * @param directory the native tree
  * @param files the files of the tree
@@ -314,7 +315,6 @@ async function giveAddons(tree: string, item: AddonPackage, built: string[], kep
  * @internal
  */
 export async function prepareAndroidAddons(project: string, directory: string, files: NativeFile[], node: string, options: MobileAddonOptions = {}): Promise<MobileAddons> {
-    if (process.platform === 'win32') throw new Error('The native addons are built for Android on macOS and on Linux (node-gyp, make and the NDK)')
     const built: AndroidAbi[] = mobileNodeAbis(node)
     const abis: AndroidAbi[] = options.abis?.length ? options.abis : built
     for (const abi of abis) if (!built.includes(abi)) throw new Error(`The libnode of ${node} is not built for the architecture ${abi} of Android (${built.join(', ') || 'none'})`)
@@ -340,6 +340,7 @@ export async function prepareAndroidAddons(project: string, directory: string, f
                     continue
                 }
                 if (!existsSync(path.join(item.source, 'binding.gyp'))) throw new Error(`${item.name} has no sources to build its addons for Android (binding.gyp), and no prebuilt addons of Android (prebuilds/android-${arch})`)
+                if (process.platform === 'win32') throw new Error(`The addons of ${item.name} are built for Android on macOS and on Linux (node-gyp, make and the NDK): on Windows, the packages giving prebuilt addons of Android (prebuilds/android-${arch}) only`)
                 ndk ??= androidNdk()
                 const toolchain: { root: string, bin: string, revision: string } = ndk
                 const addons: string[] = await cachedBuild(item, abi, `ndk ${toolchain.revision}`, node, async (): Promise<string[]> => {
