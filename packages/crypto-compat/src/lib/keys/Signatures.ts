@@ -6,7 +6,7 @@
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {dsaKeyOf, dsaSignatureLength} from './Dsa.js'
 import {invert, mod} from '../../vendor/noble-curves/abstract/modular.js'
-import {jsDigest} from '../hashes/HashTable.js'
+import {identifiedDigest, jsDigest, XOF_DIGESTS} from '../hashes/HashTable.js'
 import {ed448, nistCurve, WEIERSTRASS} from './Curves.js'
 import {bitsOf, readOnly, sequenceOf, TAG} from './Der.js'
 import {CURVES, digestName, type JsCurve, type KeyMaterial, rsaNumbers, rsaPkcs8, rsaSpki} from './KeyFormats.js'
@@ -380,8 +380,12 @@ export function signData(natives: SignatureNatives, algorithm: string | null | u
         checkSm2Digest(algorithm)
         return sm2Sign(natives, material, digestOf(natives, 'sm3', Buffer.concat([sm2Identity(natives, material), data])))
     }
-    if (material.kind === 'ec') return signDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), options)
+    if (material.kind === 'ec') {
+        if (algorithm != null) checkSignatureDigest('ec', signatureDigest(algorithm), true)
+        return signDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), options)
+    }
     const digests = pssDigests(material, algorithm)
+    checkSignatureDigest('rsa', signatureDigest(digests.digest), true)
     return pssSign(natives, material, digests, digestOf(natives, digests.digest, data), options)
 }
 
@@ -404,7 +408,12 @@ export function signDigest(natives: SignatureNatives, material: KeyMaterial, has
         const signature: Uint8Array = curveOf(material).sign(hash, material.privateKey!, {prehash: false, extraEntropy: natives.randomBytes(32), format: options.dsaEncoding === 'der' ? 'der' : 'compact'})
         return Buffer.from(signature)
     }
-    if (material.kind === 'rsa-pss') return pssSign(natives, material, pssDigests(material, algorithm), hash, options)
+    if (material.kind === 'rsa-pss') {
+        const digests = pssDigests(material, algorithm)
+        checkPssPadding(natives, options.padding)
+        checkSignatureDigest('rsa', signatureDigest(digests.digest), false)
+        return pssSign(natives, material, digests, hash, options)
+    }
     //The Sign objects: Ed448 signs messages only, X448 does not sign
     if (material.kind === 'x448') throw notSupportedForKeyType()
     throw nodeError(Error, 'ERR_CRYPTO_UNSUPPORTED_OPERATION', 'Unsupported crypto operation')
@@ -438,8 +447,12 @@ export function verifyData(natives: SignatureNatives, algorithm: string | null |
         checkSm2Digest(algorithm)
         return sm2Verify(material, digestOf(natives, 'sm3', Buffer.concat([sm2Identity(natives, material), data])), signature)
     }
-    if (material.kind === 'ec') return verifyDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), signature, options, undefined, true)
+    if (material.kind === 'ec') {
+        if (algorithm != null) checkSignatureDigest('ec', signatureDigest(algorithm), true)
+        return verifyDigest(natives, material, digestOf(natives, algorithm ?? 'sha256', data), signature, options, undefined, true)
+    }
     const digests = pssDigests(material, algorithm)
+    checkSignatureDigest('rsa', signatureDigest(digests.digest), true)
     return pssVerify(natives, material, digests, digestOf(natives, digests.digest, data), signature, options)
 }
 
@@ -526,12 +539,48 @@ export function checkVerifyObjectSignature(material: KeyMaterial | undefined, ke
 }
 
 /**
- * The DigestInfo of SM3 (PKCS #1, 9.2), before the digest: its algorithm 1.2.156.10197.1.401 with NULL parameters
+ * The DigestInfo of each digest RSASSA-PKCS1-v1_5 takes (PKCS #1, 9.2), before the digest: its algorithm with NULL
+ * parameters, as OpenSSL writes it (read off the signatures of Node.js)
  */
-const SM3_DIGEST_INFO: Buffer = Buffer.from('3030300c06082a811ccf5501837805000420', 'hex')
+const DIGEST_INFOS: ReadonlyMap<string, Buffer> = new Map(([
+    ['md5', '3020300c06082a864886f70d020505000410'], ['sha1', '3021300906052b0e03021a05000414'],
+    ['sha224', '302d300d06096086480165030402040500041c'], ['sha256', '3031300d060960864801650304020105000420'],
+    ['sha384', '3041300d060960864801650304020205000430'], ['sha512', '3051300d060960864801650304020305000440'],
+    ['sha512-224', '302d300d06096086480165030402050500041c'], ['sha512-256', '3031300d060960864801650304020605000420'],
+    ['sha3-224', '302d300d06096086480165030402070500041c'], ['sha3-256', '3031300d060960864801650304020805000420'],
+    ['sha3-384', '3041300d060960864801650304020905000430'], ['sha3-512', '3051300d060960864801650304020a05000440'],
+    ['ripemd160', '3021300906052b2403020105000414'], ['sm3', '3030300c06082a811ccf5501837805000420']
+] as const).map(([name, hex]): [string, Buffer] => [name, Buffer.from(hex, 'hex')]))
 
 /**
- * The material of the native RSA keys signing with SM3, the native key kept with it (no import again)
+ * The digest a name OpenSSL takes stands for, in the names of DIGEST_INFOS: RSA-SHA256, sha256WithRSAEncryption,
+ * 2.16.840.1.101.3.4.2.1, RSA-SHA3-256, ssl3-md5…
+ * @param name
+ */
+export function signatureDigest(name: string): string {
+    const digest: string | undefined = jsDigest(name) ?? identifiedDigest(name)
+    if (digest) return digest
+    const lower: string = name.toLowerCase().replace(/^ssl3-/, '').replace(/withrsa(encryption)?$/, '').replace(/^rsa-/, '')
+    if (lower === 'ripemd' || lower === 'rmd160' || lower === 'ripemd-160') return 'ripemd160'
+    return digestName(lower)
+}
+
+/**
+ * The refusal of OpenSSL of a digest for a type of key, as Node.js gives it: RSA (either padding) takes no BLAKE2 and
+ * no XOF, EC no XOF in one shot (a Sign object of an XOF fails before, on its digest)
+ * @param type The type of the key: rsa (an RSA-PSS key too), ec
+ * @param digest The name of the digest (signatureDigest)
+ * @param oneShot Whether crypto.sign() or crypto.verify() signs or checks
+ */
+export function checkSignatureDigest(type: 'rsa' | 'ec', digest: string, oneShot: boolean): void {
+    const xof: boolean = XOF_DIGESTS.has(digest as never)
+    if (type === 'rsa' && (xof || digest === 'blake2b512' || digest === 'blake2s256')) throw digestNotAllowed()
+    if (type === 'ec' && xof && oneShot) throw openssl('ERR_OSSL_INVALID_DIGEST', 'error:1C80007A:Provider routines::invalid digest')
+}
+
+/**
+ * The material of the native RSA keys signing here (with a digest the runtime refuses), the native key kept with it (no
+ * import again)
  */
 const NATIVE_RSA: WeakMap<object, KeyMaterial> = new WeakMap()
 
@@ -552,12 +601,16 @@ function nativeRsaMaterial(natives: SignatureNatives, key: NativeSigningKey): Ke
 }
 
 /**
- * The encoded message of a signature of RSASSA-PKCS1-v1_5 with SM3 (EMSA-PKCS1-v1_5)
+ * The encoded message of a signature of RSASSA-PKCS1-v1_5 (EMSA-PKCS1-v1_5)
+ * @param digest The name of the digest (signatureDigest), one of DIGEST_INFOS
  * @param hash
  * @param length The length of the modulus in bytes
  */
-function pkcs1Encoded(hash: Uint8Array, length: number): Buffer {
-    const digestInfo: Buffer = Buffer.concat([SM3_DIGEST_INFO, hash])
+function pkcs1Encoded(digest: string, hash: Uint8Array, length: number): Buffer {
+    const prefix: Buffer | undefined = DIGEST_INFOS.get(digest)
+    if (!prefix) throw digestNotAllowed()
+    const digestInfo: Buffer = Buffer.concat([prefix, hash])
+    if (length < digestInfo.length + 11) throw openssl('ERR_OSSL_RSA_DIGEST_TOO_BIG_FOR_RSA_KEY', 'error:02000070:rsa routines::digest too big for rsa key')
     const encoded: Buffer = Buffer.alloc(length, 0xff)
     encoded[0] = 0
     encoded[1] = 1
@@ -567,7 +620,7 @@ function pkcs1Encoded(hash: Uint8Array, length: number): Buffer {
 }
 
 /**
- * The padding of an RSA signature of a native key with SM3, as OpenSSL checks it: PKCS #1 v1.5 or PSS
+ * The padding of an RSA signature of a native key signed here, as OpenSSL checks it: PKCS #1 v1.5 or PSS
  * @param natives
  * @param padding
  */
@@ -604,23 +657,32 @@ function nativeKeyRefusesDigest(oneShot: boolean): NodeError {
 }
 
 /**
- * Sign the SM3 digest of a message with a native key of the runtime, which lacks SM3: RSA (PKCS #1 v1.5 or PSS, the
- * RSA operation native), ECDSA on its curves of NIST; the errors of OpenSSL for the other types
+ * Sign the digest of a message with a native key of the runtime, on a digest it lacks or refuses for its type: RSA
+ * (PKCS #1 v1.5 or PSS, the RSA operation native), ECDSA on its curves of NIST; the errors of OpenSSL for the digests
+ * Node.js refuses and for the other types
  * @param natives
  * @param key A private key
  * @param hash
  * @param options
  * @param oneShot Whether crypto.sign() signs (not a Sign object)
+ * @param algorithm The digest, as given (SM3 by default)
  */
-export function nativeSignDigest(natives: SignatureNatives, key: NativeSigningKey, hash: Uint8Array, options: SignatureOptions, oneShot: boolean): Buffer {
+export function nativeSignDigest(natives: SignatureNatives, key: NativeSigningKey, hash: Uint8Array, options: SignatureOptions, oneShot: boolean, algorithm: string = 'sm3'): Buffer {
+    const digest: string = signatureDigest(algorithm)
     switch (key.asymmetricKeyType) {
         case 'rsa': {
+            //The digest checked before the padding in one shot; by a Sign object, after a padding OpenSSL refuses when it
+            //is set (an unknown one, X9.31 on these digests) and before one it refuses when it signs (none)
+            if (oneShot || options.padding === natives.constants.RSA_NO_PADDING) checkSignatureDigest('rsa', digest, oneShot)
+            const padding: 'pkcs1' | 'pss' = rsaPadding(natives, options.padding)
+            if (!oneShot) checkSignatureDigest('rsa', digest, false)
             const material: KeyMaterial = nativeRsaMaterial(natives, key)
-            if (rsaPadding(natives, options.padding) === 'pss') return pssSign(natives, material, {digest: 'sm3', mask: 'sm3'}, hash, options)
+            if (padding === 'pss') return pssSign(natives, material, {digest: digest, mask: digest}, hash, options)
             const length: number = Math.ceil(modulusBits(material) / 8)
-            return Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, pkcs1Encoded(hash, length)) as Uint8Array)
+            return Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, pkcs1Encoded(digest, hash, length)) as Uint8Array)
         }
         case 'ec': {
+            checkSignatureDigest('ec', digest, oneShot)
             const curve = nistCurve(key.asymmetricKeyDetails?.namedCurve)
             if (!curve) throw notSupportedForKeyType()
             const {scalar} = nativeEcKey(natives, key)
@@ -644,17 +706,20 @@ function digestNotAllowed(): Error {
 }
 
 /**
- * Check a signature of the SM3 digest of a message with a native key of the runtime (see nativeSignDigest)
+ * Check a signature of the digest of a message with a native key of the runtime (see nativeSignDigest)
  * @param natives
  * @param key A public key, or a private key (its public key)
  * @param hash
  * @param signature
  * @param options
  * @param oneShot
+ * @param algorithm The digest, as given (SM3 by default)
  */
-export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigningKey, hash: Uint8Array, signature: Uint8Array, options: SignatureOptions, oneShot: boolean): boolean {
+export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigningKey, hash: Uint8Array, signature: Uint8Array, options: SignatureOptions, oneShot: boolean, algorithm: string = 'sm3'): boolean {
+    const digest: string = signatureDigest(algorithm)
     switch (key.asymmetricKeyType) {
         case 'rsa': {
+            if (oneShot) checkSignatureDigest('rsa', digest, true)
             const material: KeyMaterial = nativeRsaMaterial(natives, key)
             let padding: 'pkcs1' | 'pss'
             try {
@@ -664,7 +729,8 @@ export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigning
                 if (!oneShot) return false
                 throw error
             }
-            if (padding === 'pss') return pssVerify(natives, material, {digest: 'sm3', mask: 'sm3'}, hash, signature, options)
+            if (!oneShot) checkSignatureDigest('rsa', digest, false)
+            if (padding === 'pss') return pssVerify(natives, material, {digest: digest, mask: digest}, hash, signature, options)
             const length: number = Math.ceil(modulusBits(material) / 8)
             if (signature.length !== length) return false
             let encoded: Uint8Array
@@ -673,9 +739,10 @@ export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigning
             } catch {
                 return false
             }
-            return Buffer.compare(Buffer.from(encoded), pkcs1Encoded(hash, length)) === 0
+            return Buffer.compare(Buffer.from(encoded), pkcs1Encoded(digest, hash, length)) === 0
         }
         case 'ec': {
+            checkSignatureDigest('ec', digest, oneShot)
             const curve = nistCurve(key.asymmetricKeyDetails?.namedCurve)
             if (!curve) throw notSupportedForKeyType()
             const {point} = nativeEcKey(natives, key)

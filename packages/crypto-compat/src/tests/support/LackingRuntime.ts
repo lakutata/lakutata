@@ -136,11 +136,79 @@ function lacking(what: string): Error {
 }
 
 /**
- * A node:crypto lacking SM3 and the ciphers as Bun does
+ * Whether the runtime refuses the digests as Bun and BoringSSL do for the signatures (workerData.profile)
+ */
+const SIGNATURES: boolean = (workerData as { profile?: string }).profile === 'signatures'
+
+/**
+ * The digests Bun refuses for the signatures of EC keys
+ */
+const EC_REFUSED: RegExp = /^(md5|sha512-224|sha512-256|rsa-sha512\/(224|256)|sha3-\d+|rsa-sha3-\d+|ripemd160|rsa-ripemd160|blake2b512|blake2s256)$/i
+
+/**
+ * The digests BoringSSL refuses for the signatures of RSA keys with PKCS #1 v1.5 (Electron: no DigestInfo of theirs)
+ */
+const RSA_REFUSED: RegExp = /^(sha512-256|rsa-sha512\/256|ripemd160|rsa-ripemd160)$/i
+
+/**
+ * Whether a key given to a signature is an EC key or an RSA key
+ * @param input
+ * @param kind
+ */
+function keyType(input: unknown, kind: 'private' | 'public'): string | undefined {
+    try {
+        const key: unknown = input instanceof crypto.KeyObject ? input : (kind === 'private' ? crypto.createPrivateKey : crypto.createPublicKey)(input as never)
+        return (key as { asymmetricKeyType?: string }).asymmetricKeyType
+    } catch {
+        return undefined
+    }
+}
+
+/**
+ * The padding of the options of a signature
+ * @param input
+ */
+function paddingOf(input: unknown): unknown {
+    return input !== null && typeof input === 'object' && !(input instanceof crypto.KeyObject) ? (input as { padding?: unknown }).padding : undefined
+}
+
+/**
+ * The refusal of a digest for a key, as the runtimes refuse it (profile signatures)
+ * @param algorithm
+ * @param input
+ * @param kind
+ */
+function refusedForKey(algorithm: unknown, input: unknown, kind: 'private' | 'public'): void {
+    if (!SIGNATURES || typeof algorithm !== 'string') return
+    const type: string | undefined = keyType(input, kind)
+    if (type === 'ec' && EC_REFUSED.test(algorithm)) throw Object.assign(new Error('error:06000071:public key routines:OPENSSL_internal:INVALID_DIGEST_TYPE'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST_TYPE'})
+    if (type === 'rsa' && RSA_REFUSED.test(algorithm) && (paddingOf(input) === undefined || paddingOf(input) === 1)) throw Object.assign(new Error('error:04000070:RSA routines:OPENSSL_internal:UNKNOWN_ALGORITHM_TYPE'), {code: 'ERR_OSSL_RSA_UNKNOWN_ALGORITHM_TYPE'})
+}
+
+/**
+ * The digests of the Sign and Verify objects (profile signatures)
+ */
+const OBJECT_DIGESTS: WeakMap<object, string> = new WeakMap()
+
+/**
+ * A node:crypto lacking SM3 and the ciphers as Bun does; with the profile signatures, refusing the digests by their
+ * object identifiers and the digests Bun and BoringSSL refuse for a type of key
  */
 function lackingCrypto(): Record<string, unknown> {
-    const refused = (name: unknown): void => {
+    const refused = (name: unknown, signatures: boolean = false): void => {
         if (jsDigest(name) === 'sm3') throw Object.assign(new TypeError(`Invalid digest: ${name as string}`), {code: 'ERR_CRYPTO_INVALID_DIGEST'})
+        if (signatures && SIGNATURES && typeof name === 'string' && /^\d+(\.\d+)+$/.test(name)) throw Object.assign(new TypeError(`Invalid digest: ${name}`), {code: 'ERR_CRYPTO_INVALID_DIGEST'})
+    }
+    const refusingSignatures = (call: AnyFunction, kind: 'private' | 'public'): AnyFunction => function (this: unknown, ...args: any[]): unknown {
+        refused(args[0], true)
+        refusedForKey(args[0], args[2], kind)
+        return Reflect.apply(call, this, args)
+    }
+    const creating = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
+        refused(args[0], true)
+        const made: unknown = Reflect.apply(call, this, args)
+        if (typeof args[0] === 'string') OBJECT_DIGESTS.set(made as object, args[0])
+        return made
     }
     const refusing = (call: AnyFunction | undefined, position: number): AnyFunction | undefined => call && function (this: unknown, ...args: any[]): unknown {
         refused(args[position])
@@ -156,7 +224,8 @@ function lackingCrypto(): Record<string, unknown> {
         return Reflect.apply(call, this, args)
     }
     const encryption = (call: AnyFunction): AnyFunction => keyInput((options: unknown, buffer: unknown): unknown => {
-        if (options !== null && typeof options === 'object' && jsDigest((options as { oaepHash?: unknown }).oaepHash) === 'sm3') throw Object.assign(new Error('Invalid digest used'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST'})
+        const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
+        if (jsDigest(oaepHash) === 'sm3' || (SIGNATURES && typeof oaepHash === 'string' && (/^\d+(\.\d+)+$/.test(oaepHash) || oaepHash === 'blake2s256'))) throw Object.assign(new Error('Invalid digest used'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST'})
         //Bun refuses the decryption of PKCS #1 v1.5 (for the attack of Marvin)
         const padding: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
         if (call === crypto.privateDecrypt && padding !== undefined && Number(padding) >>> 0 === crypto.constants.RSA_PKCS1_PADDING) throw Object.assign(new TypeError('RSA_PKCS1_PADDING is no longer supported for private decryption'), {code: 'ERR_INVALID_ARG_VALUE'})
@@ -182,8 +251,8 @@ function lackingCrypto(): Record<string, unknown> {
         createHash: refusing(all.createHash, 0), createHmac: refusing(all.createHmac, 0), hash: refusing(all.hash, 0), Hash: constructor(all.Hash), Hmac: constructor(all.Hmac),
         getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => jsDigest(name) !== 'sm3' && !['blake2s256', 'shake128', 'shake256'].includes(name)),
         pbkdf2: refusing(all.pbkdf2, 4), pbkdf2Sync: refusing(all.pbkdf2Sync, 4), hkdf: refusing(all.hkdf, 0), hkdfSync: refusing(all.hkdfSync, 0),
-        sign: signature(keyInput(refusing(all.sign, 0)!, 2), 'private'), verify: signature(keyInput(refusing(all.verify, 0)!, 2), 'public'),
-        generatePrime: crypto.generatePrime, generatePrimeSync: crypto.generatePrimeSync, checkPrime: crypto.checkPrime, checkPrimeSync: crypto.checkPrimeSync, createSign: refusing(all.createSign, 0), createVerify: refusing(all.createVerify, 0), Sign: constructor(all.Sign), Verify: constructor(all.Verify),
+        sign: signature(keyInput(refusingSignatures(all.sign, 'private'), 2), 'private'), verify: signature(keyInput(refusingSignatures(all.verify, 'public'), 2), 'public'),
+        generatePrime: crypto.generatePrime, generatePrimeSync: crypto.generatePrimeSync, checkPrime: crypto.checkPrime, checkPrimeSync: crypto.checkPrimeSync, createSign: creating(all.createSign), createVerify: creating(all.createVerify), Sign: constructor(all.Sign), Verify: constructor(all.Verify),
         publicEncrypt: encryption(crypto.publicEncrypt), privateDecrypt: encryption(crypto.privateDecrypt), privateEncrypt: encryption(crypto.privateEncrypt), publicDecrypt: encryption(crypto.publicDecrypt),
         createPrivateKey: keyInput(crypto.createPrivateKey, 0), createPublicKey: keyInput(crypto.createPublicKey, 0), createSecretKey: crypto.createSecretKey,
         generateKeyPair: generation(crypto.generateKeyPair), generateKeyPairSync: generation(crypto.generateKeyPairSync),
@@ -205,12 +274,12 @@ function lackingCrypto(): Record<string, unknown> {
  */
 function refuseOnPrototypes(): void {
     const pair = crypto.generateKeyPairSync('ed25519')
-    const wrap = (prototype: object, name: string, refuse: (args: any[]) => boolean): void => {
+    const wrap = (prototype: object, name: string, refuse: (this: unknown, args: any[]) => boolean): void => {
         const original: AnyFunction = (prototype as Record<string, AnyFunction>)[name]
         Object.defineProperty(prototype, name, {
             ...Object.getOwnPropertyDescriptor(prototype, name),
             value: function (this: unknown, ...args: any[]): unknown {
-                if (refuse(args)) throw lacking('the cipher')
+                if (refuse.call(this, args)) throw lacking('the cipher')
                 return Reflect.apply(original, this, args)
             }
         })
@@ -220,14 +289,25 @@ function refuseOnPrototypes(): void {
         throw new Error(`No ${name}`)
     }
     for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => lackedForKeys((args[0] as { cipher?: unknown } | undefined)?.cipher))
-    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithLacked(args[0]) || isDsa(args[0], 'private'))
-    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithLacked(args[0]) || isDsa(args[0], 'public'))
+    //The digest of the object refused for the type of its key (profile signatures)
+    const forKey = (self: unknown, input: unknown, kind: 'private' | 'public'): false => {
+        const digest: string | undefined = OBJECT_DIGESTS.get(self as object)
+        if (digest) refusedForKey(digest, input, kind)
+        return false
+    }
+    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', function (this: unknown, args: any[]): boolean {
+        return encryptedWithLacked(args[0]) || isDsa(args[0], 'private') || forKey(this, args[0], 'private')
+    })
+    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', function (this: unknown, args: any[]): boolean {
+        return encryptedWithLacked(args[0]) || isDsa(args[0], 'public') || forKey(this, args[0], 'public')
+    })
 }
 
+//An evaluator of the package, or the source of one; contained: the patches of compatCrypto (the object patched alone);
+//profile signatures: the digests refused by their object identifiers and for a type of key, as Bun and BoringSSL do
+const {evaluator, source, scenarios, keys, contained} = workerData as { evaluator?: string, source?: string, scenarios: unknown[], keys: unknown, contained?: boolean, profile?: string }
 const environment: Record<string, unknown> = lackingCrypto()
 refuseOnPrototypes()
-//An evaluator of the package, or the source of one; contained: the patches of compatCrypto (the object patched alone)
-const {evaluator, source, scenarios, keys, contained} = workerData as { evaluator?: string, source?: string, scenarios: unknown[], keys: unknown, contained?: boolean }
 //As the executables patch: the ciphers, the keys, the digests
 patchCrypto(environment as unknown as PatchedCrypto, (): typeof ciphers => ciphers)
 patchKeys(environment as unknown as PatchedKeyCrypto, (contained ? {types: {...util.types}, inspect: util.inspect} : util) as unknown as PatchedKeyUtil, {}, (): typeof keyImplementations => keyImplementations, {contained: contained === true})

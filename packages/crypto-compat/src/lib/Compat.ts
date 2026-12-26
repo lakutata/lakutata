@@ -14,7 +14,7 @@ import {type KeyImplementations, patchKeys, type PatchedKeyCrypto, type PatchedK
 import {CIPHER_NAMES, cipherEntry} from './ciphers/CipherTable.js'
 import {DIGEST_NAMES, type JsDigest} from './hashes/HashTable.js'
 import {JS_CURVES} from './keys/Routing.js'
-import {runtimeVerifiesDsa} from './keys/Dsa.js'
+import {runtimeHasDsa} from './keys/Dsa.js'
 import {implementationsCode} from '../executable/ImplementationsCode.js'
 
 type AnyFunction = (...args: any[]) => any
@@ -101,7 +101,7 @@ export function runtimeLacksAlgorithms(crypto: typeof nodeCrypto): boolean {
     } catch {
         return true
     }
-    return !runtimeVerifiesDsa(crypto as never)
+    return !runtimeHasDsa(crypto as never)
 }
 
 /**

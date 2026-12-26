@@ -69,6 +69,13 @@ export function keyDigestKeys(crypto: Crypto): KeyDigestKeys {
 
 const KEYS: string[] = ['rsa1024', 'rsa1024', 'rsa2048', 'p224', 'p256', 'p256', 'p384', 'p521', 'ed25519', 'x25519', 'sm2', 'sm2', 'secp256k1', 'ed448', 'rsaPss']
 const ALGORITHMS: string[] = ['sm3', 'sm3', 'sm3', 'SM3', 'RSA-SM3', 'sm3WithRSAEncryption', '1.2.156.10197.1.401']
+
+/**
+ * The digests a runtime refuses for a type of key, or by their object identifiers (Bun, BoringSSL), and those OpenSSL
+ * refuses for RSA, by their names as Node.js takes them
+ */
+export const REFUSED_DIGESTS: string[] = ['sha3-256', 'SHA3-512', 'RSA-SHA3-224', 'sha3-384', 'sha512-224', 'sha512-256', 'RSA-SHA512/256', 'md5', 'ripemd160', 'RSA-RIPEMD160',
+    'blake2b512', 'blake2s256', 'shake256', '2.16.840.1.101.3.4.2.1', '2.16.840.1.101.3.4.2.8', '2.16.840.1.101.3.4.2.6', '1.3.36.3.2.1', '1.3.14.3.2.26', '1.2.840.113549.2.5']
 const SIGNING_FORMS: KeyDigestScenario['form'][] = ['object', 'object', 'options', 'options', 'pem', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret', 'number', 'none']
 const ENCRYPTION_FORMS: KeyDigestScenario['form'][] = ['options', 'options', 'options', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret']
 
@@ -78,8 +85,9 @@ const ENCRYPTION_FORMS: KeyDigestScenario['form'][] = ['options', 'options', 'op
  * @param count
  * @param sha256 Whether some scenarios take SHA-256 (the runtime's digest: the paths of the runtime), as the test of
  * the package compares them
+ * @param algorithms The digests of the scenarios (SM3 by its names by default)
  */
-export function keyDigestScenarios(seed: number, count: number, sha256: boolean = true): KeyDigestScenario[] {
+export function keyDigestScenarios(seed: number, count: number, sha256: boolean = true, algorithms: readonly string[] = ALGORITHMS): KeyDigestScenario[] {
     let state: number = seed >>> 0
     const random = (): number => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]
@@ -110,7 +118,7 @@ export function keyDigestScenarios(seed: number, count: number, sha256: boolean 
         const scenario: KeyDigestScenario = {
             op: op,
             make: make,
-            algorithm: sha256 && random() < 0.08 ? 'sha256' : pick(ALGORITHMS),
+            algorithm: sha256 && random() < 0.08 ? 'sha256' : pick(algorithms),
             key: key,
             form: form,
             options: options,

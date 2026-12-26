@@ -36,6 +36,8 @@ export interface DsaNatives {
 
     verify(algorithm: string, data: Uint8Array, key: { key: Uint8Array, format: 'der', type: 'spki' }, signature: Uint8Array): boolean
 
+    sign(algorithm: string, data: Uint8Array, key: { key: Uint8Array, format: 'der', type: 'pkcs8' }): Uint8Array
+
     /**
      * The export of a key object of the runtime, as the patch gives it (a private key encrypted with a cipher the runtime
      * lacks)
@@ -60,12 +62,20 @@ const PROBE_KEY: string = 'MIIBtzCCASsGByqGSM44BAEwggEeAoGBANVv181r9/wO+nFb8dEqD
 const PROBE_SIGNATURE: string = 'MC0CFBp5no9rDBWPxWbbXbVgzSD+XeqWAhUA4Zj3OZFFRfQc5+WiB0rU2M5+pTU='
 
 /**
- * Whether the runtime checks the signatures of DSA keys (Bun reads its keys and signs and checks nothing with them)
+ * A private key of DSA of the probe of the signatures (1024 bits, a subprime of 160), PKCS #8 in DER
+ */
+const PROBE_PRIVATE_KEY: string = 'MIIBSgIBADCCASsGByqGSM44BAEwggEeAoGBANR6NorWxaT/IBwxuN7t3DB0j2xNhQezBhtQj//7f8/bkjaB7Y917ffrajVx46swf5tZuWPYb+/fwjy1IS2/31kufhBEKjQ9ZvhlMOxEKYdF0sIpfsqdOsfn1/Gg0/2YBajQj9H7V/GD+qCPVzXGo6uxs5FbdRnUpkvHHj1cPSqZAhUA17BngNatHX2gd8nZc7geyPOL228CgYBNKi0ZpeaNxfGyvhydujefzNAiYPZG3GGe0aUr5a3IGeQxi4bNj8s7mg3hZE0wzENdwW0Yb0p9PGwXiGj32VYG+bJW83QFkl5Bezeu0SdQoK9lRS4OcHQlMwjC3lir7gciIO25DIMVCExfEoOUJ3g9eu7j3SjesipKLTn6yCB8vAQWAhQTkeaTmEKwhEHc/2ZFw15FFjGJGA=='
+
+/**
+ * Whether the runtime signs and checks with DSA keys (Bun reads its keys and signs and checks nothing with them;
+ * Electron checks their signatures and makes none)
  * @param natives
  */
-export function runtimeVerifiesDsa(natives: DsaNatives): boolean {
+export function runtimeHasDsa(natives: DsaNatives): boolean {
     try {
-        return natives.verify('sha256', Buffer.from('lakutata'), {key: Buffer.from(PROBE_KEY, 'base64'), format: 'der', type: 'spki'}, Buffer.from(PROBE_SIGNATURE, 'base64'))
+        if (!natives.verify('sha256', Buffer.from('lakutata'), {key: Buffer.from(PROBE_KEY, 'base64'), format: 'der', type: 'spki'}, Buffer.from(PROBE_SIGNATURE, 'base64'))) return false
+        natives.sign('sha256', Buffer.from('lakutata'), {key: Buffer.from(PROBE_PRIVATE_KEY, 'base64'), format: 'der', type: 'pkcs8'})
+        return true
     } catch {
         return false
     }

@@ -7,6 +7,7 @@
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {type SignatureNatives} from './Signatures.js'
 import {readOnly, sequenceOf, TAG} from './Der.js'
+import {jsDigest, XOF_DIGESTS} from '../hashes/HashTable.js'
 
 /**
  * The error of OpenSSL for data longer than OAEP takes
@@ -68,6 +69,8 @@ function modulusLength(key: { asymmetricKeyDetails?: { modulusLength?: number } 
  * @param digest
  */
 export function oaepEncrypt(natives: SignatureNatives, key: { asymmetricKeyDetails?: { modulusLength?: number } }, data: Uint8Array, label: Uint8Array, digest: string): Buffer {
+    //An XOF: OpenSSL's digest of no length
+    if (XOF_DIGESTS.has(jsDigest(digest) as never)) throw nodeError(Error, 'ERR_OSSL_RSA_INVALID_LENGTH', 'error:020000B5:rsa routines::invalid length')
     const k: number = modulusLength(key)
     const labelHash: Buffer = hashOf(natives, digest, label)
     const hashLength: number = labelHash.length
@@ -91,10 +94,13 @@ export function oaepEncrypt(natives: SignatureNatives, key: { asymmetricKeyDetai
  */
 export function oaepDecrypt(natives: SignatureNatives, key: { asymmetricKeyDetails?: { modulusLength?: number } }, ciphertext: Uint8Array, label: Uint8Array, digest: string): Buffer {
     const k: number = modulusLength(key)
+    //The RSA operation first, as OpenSSL does (a ciphertext above the modulus is refused there), then the padding: of
+    //an XOF, OpenSSL's error without a code
+    const raw: Buffer = Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, ciphertext))
+    if (XOF_DIGESTS.has(jsDigest(digest) as never)) throw new Error('error:00000000:lib(0)::reason(0)')
     const labelHash: Buffer = hashOf(natives, digest, label)
     const hashLength: number = labelHash.length
     if (k < 2 * hashLength + 2) throw decodingError()
-    const raw: Buffer = Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, ciphertext))
     const encoded: Buffer = Buffer.concat([Buffer.alloc(Math.max(0, k - raw.length)), raw])
     const maskedSeed: Buffer = encoded.subarray(1, 1 + hashLength)
     const maskedDb: Buffer = encoded.subarray(1 + hashLength)

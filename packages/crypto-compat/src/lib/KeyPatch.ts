@@ -14,7 +14,7 @@
  */
 import {shaped} from './Patch.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/NodeErrors.js'
-import {lackedKeyDigest} from './hashes/HashTable.js'
+import {identifiedDigest, jsDigest, lackedKeyDigest} from './hashes/HashTable.js'
 import {cipherEntry} from './ciphers/CipherTable.js'
 import {RUNTIME_CIPHERS, RUNTIME_HASHES, runtimeList} from './internal/RuntimeLists.js'
 import {generatesInJavaScript, JS_CURVES, mayBeDsaKey, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
@@ -356,6 +356,38 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         refusals.set(`${form} ${name}`, refused)
         return refused
     }
+    //A digest given by its object identifier: its name, which every runtime takes (Bun and BoringSSL take no object
+    //identifier of a digest in their signatures and in OAEP)
+    const named = (name: unknown): unknown => identifiedDigest(name) ?? name
+    //The digests the runtime refuses for the signatures of a type of key or for OAEP though Node.js takes them (Bun signs
+    //with no SHA-3 on EC keys, BoringSSL with no RIPEMD-160 on RSA keys): a signature or an encryption of a key of the
+    //runtime tried once for each name and use; the digests of SHA-1 and SHA-2 are taken by every runtime, not tried
+    const refusalsOfDigests: Map<string, boolean> = new Map()
+    let rsaProbe: object | undefined
+    const COMMON_DIGEST: RegExp = /^(rsa-)?sha(1|224|256|384|512)$/i
+    const refusedDigest = (name: unknown, use: 'pkcs1' | 'pss' | 'ec' | 'oaep'): boolean => {
+        if (typeof name !== 'string' || COMMON_DIGEST.test(name)) return false
+        const entry: string = `${use} ${name.toLowerCase()}`
+        let refused: boolean | undefined = refusalsOfDigests.get(entry)
+        if (refused !== undefined) return refused
+        try {
+            if (use === 'ec') {
+                legacyProbe ??= (Reflect.apply(native.generateKeyPairSync, crypto, ['ec', {namedCurve: 'prime256v1'}]) as { privateKey: object }).privateKey
+                Reflect.apply(native.sign, crypto, [name, Buffer.from('lakutata'), legacyProbe])
+            } else {
+                rsaProbe ??= Reflect.apply(native.createPrivateKey, crypto, [{key: Buffer.from(PKCS1_PROBE_KEY, 'base64'), format: 'der', type: 'pkcs8'}]) as object
+                if (use === 'oaep') Reflect.apply(native.publicEncrypt, crypto, [{key: rsaProbe, oaepHash: name}, Buffer.from('lakutata')])
+                //No salt with PSS: the key of 1024 bits holds the digests of 512 bits
+                else Reflect.apply(native.sign, crypto, [name, Buffer.from('lakutata'), use === 'pss' ? {key: rsaProbe, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 0} : rsaProbe])
+            }
+            refused = false
+        } catch (error) {
+            //Refused for the digest only: not for the size of the probe's key, nor for its data
+            refused = /INVALID_DIGEST|UNKNOWN_ALGORITHM_TYPE/.test(String((error as { code?: unknown }).code))
+        }
+        refusalsOfDigests.set(entry, refused)
+        return refused
+    }
     //A cipher of the keys of a form the runtime lacks (in any mode: OpenSSL's errors and its encryptions which it does
     //not read back are those of the package too), or whose keys its encoder refuses
     const lacksCipher = (name: unknown, form: 'pkcs8' | 'legacy'): name is string => {
@@ -392,6 +424,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         generatePrimeSync: (...args: any[]) => Reflect.apply(native.generatePrimeSync, crypto, args),
         generatePrime: (...args: any[]) => Reflect.apply(native.generatePrime, crypto, args),
         verify: (...args: any[]) => Reflect.apply(native.verify, crypto, args),
+        sign: (...args: any[]) => Reflect.apply(native.sign, crypto, args),
         createSecretKey: (...args: any[]) => Reflect.apply(native.createSecretKey, crypto, args),
         //Contained, the runtime's keys exported by the export of the copy (their prototypes are not patched)
         exportKey: (key: object, given: object): unknown => contained ? (crypto as PatchedKeyCrypto & { exportKey: AnyFunction }).exportKey(key, given) : (key as { export: AnyFunction }).export(given),
@@ -463,8 +496,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     }
     //DSA with the runtime's keys where the runtime reads them and signs and generates none (Bun): known by a check of
     //a signature of the runtime, the first time a key may be one
-    let dsaVerified: boolean | undefined
-    const runtimeLacksDsa = (): boolean => !(dsaVerified ??= implementation().runtimeVerifiesDsa(natives))
+    let dsaPresent: boolean | undefined
+    const runtimeLacksDsa = (): boolean => !(dsaPresent ??= implementation().runtimeHasDsa(natives))
     const dsaKey = (given: unknown, kind: 'private' | 'public'): Implementations.NativeSigningKey | undefined => {
         const input: unknown = unwrapCryptoKey(given)
         const keyObject: unknown = input instanceof crypto.KeyObject ? input : input !== null && typeof input === 'object' && (input as { key?: unknown }).key instanceof crypto.KeyObject ? (input as { key: unknown }).key : undefined
@@ -745,10 +778,27 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         setImmediate((): void => callback(null, value))
         return undefined
     }
-    //A digest the runtime lacks: every key signs and checks here, the runtime's own on the digest of the patch
-    crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => served((): unknown => {
+    //Whether the runtime refuses a digest for the type of a key of its own (an input it cannot read gives its errors)
+    const refusedFor = (algorithm: unknown, given: unknown, part: 'private' | 'public'): boolean => {
+        if (typeof algorithm !== 'string' || COMMON_DIGEST.test(algorithm) || mayBeOurs(given)) return false
+        let key: Implementations.NativeSigningKey
+        try {
+            key = runtimeKey(unwrapCryptoKey(given), part)
+        } catch {
+            return false
+        }
+        if (key.asymmetricKeyType === 'ec') return refusedDigest(algorithm, 'ec')
+        if (key.asymmetricKeyType !== 'rsa') return false
+        //The digests OpenSSL refuses for RSA, which a runtime may take (Bun signs PSS on BLAKE2b): the errors of Node.js
+        if (/^(blake2b512|blake2s256|shake128|shake256)$/.test(jsDigest(algorithm) ?? '')) return true
+        return refusedDigest(algorithm, signatureOptions(unwrapCryptoKey(given)).padding === crypto.constants.RSA_PKCS1_PSS_PADDING ? 'pss' : 'pkcs1')
+    }
+    //A digest the runtime lacks, or refuses for the type of the key: every key signs and checks here, the runtime's own
+    //on the digest of the patch; a digest given by its object identifier, by its name
+    crypto.sign = shaped(native.sign, (self: unknown, input: any[]): unknown => served((): unknown => {
+        const args: any[] = input.length ? [named(input[0]), ...input.slice(1)] : input
         const [algorithm, data, given, callback] = args
-        const lacking: boolean = lacksDigest(algorithm)
+        const lacking: boolean = lacksDigest(algorithm) || refusedFor(algorithm, given, 'private')
         const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'private') : undefined
         if (!lacking && !dsa && !mayBeOurs(given)) return Reflect.apply(native.sign, self, args)
         const key: unknown = unwrapCryptoKey(given)
@@ -772,11 +822,12 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             })
         }
         const hash: Buffer = digestOf(algorithm, bytes)
-        return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true))
+        return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true, algorithm))
     }))
-    crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => served((): unknown => {
+    crypto.verify = shaped(native.verify, (self: unknown, input: any[]): unknown => served((): unknown => {
+        const args: any[] = input.length ? [named(input[0]), ...input.slice(1)] : input
         const [algorithm, data, given, signature, callback] = args
-        const lacking: boolean = lacksDigest(algorithm)
+        const lacking: boolean = lacksDigest(algorithm) || refusedFor(algorithm, given, 'public')
         const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'public') : undefined
         if (!lacking && !dsa && !mayBeOurs(given)) return Reflect.apply(native.verify, self, args)
         const key: unknown = unwrapCryptoKey(given)
@@ -800,7 +851,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             })
         }
         const hash: Buffer = digestOf(algorithm, bytes)
-        return deliver(callback, (): boolean => implementation().nativeVerifyDigest(natives, runtime, hash, signatureBytes, options, true))
+        return deliver(callback, (): boolean => implementation().nativeVerifyDigest(natives, runtime, hash, signatureBytes, options, true, algorithm))
     }))
 
     //The Sign and Verify objects: a hash of what they are given, for the keys made here; on a digest the runtime
@@ -809,9 +860,14 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     if (!contained) {
     const signPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createSign, crypto, ['sha256']))
     const verifyPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createVerify, crypto, ['sha256']))
-    const carried = (args: any[]): { lacking: boolean, args: any[] } => {
-        const lacking: boolean = lacksDigest(args[0])
-        return {lacking: lacking, args: lacking ? ['sha256', ...args.slice(1)] : args}
+    //A digest the runtime lacks, or one it refuses for a type of key (the key is given later) which it hashes: the object
+    //signs here whatever its key; a digest given by its object identifier, by its name
+    const carried = (input: any[]): { lacking: boolean, args: any[], algorithm: unknown } => {
+        const algorithm: unknown = named(input[0])
+        const args: any[] = input.length ? [algorithm, ...input.slice(1)] : input
+        const lacking: boolean = lacksDigest(algorithm) || (typeof algorithm === 'string' && !COMMON_DIGEST.test(algorithm) && digestKnown(algorithm) &&
+            (refusedDigest(algorithm, 'pkcs1') || refusedDigest(algorithm, 'pss') || refusedDigest(algorithm, 'ec')))
+        return {lacking: lacking, args: lacking ? ['sha256', ...args.slice(1)] : args, algorithm: algorithm}
     }
     const register = (object: object, algorithm: string, lacking: boolean): object => {
         //A key made here may sign or check what it is given: a PEM given to sign() is read there (SHAKE of its
@@ -829,7 +885,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const create: AnyFunction = native[name]
         crypto[name] = shaped(create, (self: unknown, args: any[]): unknown => {
             const made = carried(args)
-            return register(Reflect.apply(create, self, made.args), args[0], made.lacking)
+            return register(Reflect.apply(create, self, made.args), made.algorithm as string, made.lacking)
         })
     }
     //The deprecated constructors, called with new or without
@@ -839,11 +895,11 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         crypto[name] = new Proxy(Constructor, {
             construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => {
                 const made = carried(args)
-                return register(Reflect.construct(target, made.args, newTarget), args[0], made.lacking)
+                return register(Reflect.construct(target, made.args, newTarget), made.algorithm as string, made.lacking)
             },
             apply: (target: AnyFunction, self: unknown, args: any[]): unknown => {
                 const made = carried(args)
-                return register(Reflect.apply(target, self, made.args), args[0], made.lacking)
+                return register(Reflect.apply(target, self, made.args), made.algorithm as string, made.lacking)
             }
         })
     }
@@ -893,7 +949,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             implementation().checkDsaDigest(natives, entry!.algorithm)
             return {value: encoded(implementation().dsaSignDigest(natives, implementation().dsaKeyOf(runtime), hash, optionsOf.dsaEncoding), encoding)}
         }
-        const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false)
+        const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false, entry!.algorithm)
         return {value: encoded(signature, encoding)}
     }))
     patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
@@ -915,7 +971,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
                 implementation().checkDsaDigest(natives, entry!.algorithm)
                 return {value: implementation().dsaVerifyDigest(implementation().dsaKeyOf(runtime), hash, signatureBytes, optionsOf.dsaEncoding)}
             }
-            return {value: material ? implementation().verifyDigest(natives, material, hash, signatureBytes, optionsOf, entry?.algorithm) : implementation().nativeVerifyDigest(natives, runtime!, hash, signatureBytes, optionsOf, false)}
+            return {value: material ? implementation().verifyDigest(natives, material, hash, signatureBytes, optionsOf, entry?.algorithm) : implementation().nativeVerifyDigest(natives, runtime!, hash, signatureBytes, optionsOf, false, entry!.algorithm)}
         } catch (error) {
             //Where OpenSSL refuses the options (padding, salt length, digest), a Verify object gives false (VerifyFinal
             //of Node.js); a key whose type checks nothing still fails
@@ -1059,7 +1115,10 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
                 const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(options), name.startsWith('private') ? 'consumePrivate' : 'consumePublic')
                 if (material) throw encryptionRefused(name, options, material, buffer)
             }
-            const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
+            const givenHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
+            //A digest given by its object identifier, by its name
+            const oaepHash: unknown = named(givenHash)
+            const namedOptions = (): unknown => oaepHash === givenHash ? runtimeInput(options) : Object.create(runtimeInput(options) as object, {oaepHash: {value: oaepHash, enumerable: true, writable: true, configurable: true}})
             const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(runtimeInput(options) as object, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])
             const given: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
             //The padding, or the default one (options.padding || defaultPadding, as rsaFunctionFor of Node.js reads it):
@@ -1080,7 +1139,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
                 if (key.asymmetricKeyType !== 'rsa') throw nodeError(Error, 'ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:03000096:digital envelope routines::operation not supported for this keytype')
                 return implementation().pkcs1Decrypt(natives, key, data)
             }
-            if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
+            const lacking: boolean = lacksDigest(oaepHash) || (typeof oaepHash === 'string' && digestKnown(oaepHash) && refusedDigest(oaepHash, 'oaep'))
+            if (!lacking) return Reflect.apply(operation, self, [namedOptions(), ...args.slice(1)])
             const {padding, oaepLabel, encoding} = options as { padding?: unknown, oaepLabel?: unknown, encoding?: string }
             if ((name !== 'publicEncrypt' && !decrypts) || uint32(padding || OAEP) !== OAEP) return carrier()
             const key: Implementations.NativeSigningKey = runtimeKey(options, decrypts ? 'private' : 'public')
@@ -1088,7 +1148,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             const data: Uint8Array = bytesOf(buffer, 'buffer', encoding)
             //Another type of key: the runtime's error
             if (key.asymmetricKeyType !== 'rsa') return carrier()
-            return decrypts ? implementation().oaepDecrypt(natives, key, data, label, oaepHash) : implementation().oaepEncrypt(natives, key, data, label, oaepHash)
+            return decrypts ? implementation().oaepDecrypt(natives, key, data, label, oaepHash as string) : implementation().oaepEncrypt(natives, key, data, label, oaepHash as string)
         }))
     }
 

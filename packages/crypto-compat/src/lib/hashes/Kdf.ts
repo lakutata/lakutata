@@ -1,9 +1,10 @@
 /**
- * PBKDF2 (RFC 8018) and HKDF (RFC 5869) on the digests of the package (SM3, SHA-3, BLAKE2; not on the XOFs, whose HMAC
+ * PBKDF2 (RFC 8018) and HKDF (RFC 5869) on the digests of the package (SM3, SHA-3, BLAKE2, SHA-512/t; not on the XOFs, whose HMAC
  * OpenSSL refuses), with the HMAC of @noble/hashes: the bytes only, the arguments checked by their callers
  */
 import {blake2b, blake2s} from '../../vendor/noble-hashes/blake2.js'
 import {hmac} from '../../vendor/noble-hashes/hmac.js'
+import {sha512_224, sha512_256} from '../../vendor/noble-hashes/sha2.js'
 import {sha3_224, sha3_256, sha3_384, sha3_512} from '../../vendor/noble-hashes/sha3.js'
 import {type CHash} from '../../vendor/noble-hashes/utils.js'
 import {type JsDigest} from './HashTable.js'
@@ -19,7 +20,7 @@ export type FixedDigest = Exclude<JsDigest, 'shake128' | 'shake256'>
  */
 export const HASHES: Readonly<Record<FixedDigest, CHash>> = {
     'sm3': sm3, 'sha3-224': sha3_224, 'sha3-256': sha3_256, 'sha3-384': sha3_384, 'sha3-512': sha3_512,
-    'blake2b512': blake2b as unknown as CHash, 'blake2s256': blake2s as unknown as CHash
+    'blake2b512': blake2b as unknown as CHash, 'blake2s256': blake2s as unknown as CHash, 'sha512-224': sha512_224, 'sha512-256': sha512_256
 }
 
 /**

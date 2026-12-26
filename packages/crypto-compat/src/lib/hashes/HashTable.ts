@@ -1,12 +1,12 @@
 /**
- * The digests the package implements (SM3, SHA-3, SHAKE, BLAKE2), by the names node:crypto takes for them: what the
- * patch of node:crypto routes to them without loading them
+ * The digests the package implements (SM3, SHA-3, SHAKE, BLAKE2, SHA-512/224 and SHA-512/256), by the names node:crypto
+ * takes for them: what the patch of node:crypto routes to them without loading them
  */
 
 /**
  * A digest of the package
  */
-export type JsDigest = 'sm3' | 'sha3-224' | 'sha3-256' | 'sha3-384' | 'sha3-512' | 'shake128' | 'shake256' | 'blake2b512' | 'blake2s256'
+export type JsDigest = 'sm3' | 'sha3-224' | 'sha3-256' | 'sha3-384' | 'sha3-512' | 'shake128' | 'shake256' | 'blake2b512' | 'blake2s256' | 'sha512-224' | 'sha512-256'
 
 /**
  * The digests whose output has any length (XOFs), 16 and 32 bytes by default
@@ -24,7 +24,10 @@ const NAMES: ReadonlyMap<string, JsDigest> = new Map<string, JsDigest>([
     ['shake128', 'shake128'], ['shake-128', 'shake128'], ['2.16.840.1.101.3.4.2.11', 'shake128'],
     ['shake256', 'shake256'], ['shake-256', 'shake256'], ['2.16.840.1.101.3.4.2.12', 'shake256'],
     ['blake2b512', 'blake2b512'], ['blake2b-512', 'blake2b512'], ['1.3.6.1.4.1.1722.12.2.1.16', 'blake2b512'],
-    ['blake2s256', 'blake2s256'], ['blake2s-256', 'blake2s256'], ['1.3.6.1.4.1.1722.12.2.2.8', 'blake2s256']
+    ['blake2s256', 'blake2s256'], ['blake2s-256', 'blake2s256'], ['1.3.6.1.4.1.1722.12.2.2.8', 'blake2s256'],
+    ...([[224, 5], [256, 6]] as const).flatMap(([bits, arc]): [string, JsDigest][] => [
+        [`sha512-${bits}`, `sha512-${bits}`], [`rsa-sha512/${bits}`, `sha512-${bits}`], [`sha512-${bits}withrsaencryption`, `sha512-${bits}`], [`2.16.840.1.101.3.4.2.${arc}`, `sha512-${bits}`]
+    ])
 ])
 
 /**
@@ -39,7 +42,9 @@ export const DIGEST_NAMES: Readonly<Record<JsDigest, readonly string[]>> = {
     'shake128': ['shake128'],
     'shake256': ['shake256'],
     'blake2b512': ['blake2b512'],
-    'blake2s256': ['blake2s256']
+    'blake2s256': ['blake2s256'],
+    'sha512-224': ['RSA-SHA512/224', 'sha512-224', 'sha512-224WithRSAEncryption'],
+    'sha512-256': ['RSA-SHA512/256', 'sha512-256', 'sha512-256WithRSAEncryption']
 }
 
 /**
@@ -48,8 +53,7 @@ export const DIGEST_NAMES: Readonly<Record<JsDigest, readonly string[]>> = {
  */
 const IDENTIFIERS: ReadonlyMap<string, string> = new Map([
     ['1.2.840.113549.2.5', 'md5'], ['1.3.14.3.2.26', 'sha1'], ['2.16.840.1.101.3.4.2.4', 'sha224'], ['2.16.840.1.101.3.4.2.1', 'sha256'],
-    ['2.16.840.1.101.3.4.2.2', 'sha384'], ['2.16.840.1.101.3.4.2.3', 'sha512'], ['2.16.840.1.101.3.4.2.5', 'sha512-224'],
-    ['2.16.840.1.101.3.4.2.6', 'sha512-256'], ['1.3.36.3.2.1', 'ripemd160']
+    ['2.16.840.1.101.3.4.2.2', 'sha384'], ['2.16.840.1.101.3.4.2.3', 'sha512'], ['1.3.36.3.2.1', 'ripemd160']
 ])
 
 /**
@@ -83,11 +87,10 @@ export function lackedDigest(name: unknown, runtimeHas: ReadonlySet<string> | ((
 }
 
 /**
- * The digest the signatures and the encryptions of the keys compute here when the runtime lacks it (SM3: the others
- * reach the runtime's own errors)
+ * The digest the signatures and the encryptions of the keys compute here when the runtime lacks it
  * @param name
- * @param runtimeNames The names of the runtime's getHashes() in lower case
+ * @param runtimeHas Whether the runtime has a digest: the names of its getHashes() in lower case, or a check
  */
-export function lackedKeyDigest(name: unknown, runtimeNames: ReadonlySet<string>): 'sm3' | undefined {
-    return lackedDigest(name, runtimeNames) === 'sm3' ? 'sm3' : undefined
+export function lackedKeyDigest(name: unknown, runtimeHas: ReadonlySet<string> | ((digest: JsDigest) => boolean)): JsDigest | undefined {
+    return lackedDigest(name, runtimeHas)
 }
