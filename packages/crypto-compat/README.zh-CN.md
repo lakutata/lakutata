@@ -90,7 +90,7 @@ const ec = crypto.generateKeyPairSync('ec', {namedCurve: 'P-256'})
 console.log(crypto.exportKey(ec.privateKey, {type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}))
 ```
 
-在 Electron 中，`compatCrypto()` 解密 PKCS #1 v1.5 时也与 Node.js 一样采用 OpenSSL 的隐式拒绝（Electron 本身对填充错误的密文会报错）；`publicEncrypt` 和 `privateDecrypt` 使用其他填充方式时，它也与 Node.js 一样接受并忽略 `oaepHash` 和 `oaepLabel`。
+在 Electron 中，`compatCrypto()` 解密 PKCS #1 v1.5 时也与 Node.js 一样采用 OpenSSL 的隐式拒绝（Electron 本身对填充错误的密文会报错）；`publicEncrypt` 和 `privateDecrypt` 使用 OAEP 以外的填充方式时，它也与 Node.js 一样接受并忽略 `oaepHash` 和 `oaepLabel`。
 
 ### GB/T 32918 的 SM2
 

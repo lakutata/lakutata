@@ -118,8 +118,8 @@ console.log(crypto.exportKey(ec.privateKey, {type: 'pkcs8', format: 'pem', ciphe
 ```
 
 In Electron, `compatCrypto()` also decrypts PKCS #1 v1.5 with the implicit rejection of OpenSSL, as Node.js does, where
-Electron itself throws on a wrong padding; and when `publicEncrypt` and `privateDecrypt` use another padding, it takes
-`oaepHash` and `oaepLabel` and ignores them, as Node.js does.
+Electron itself throws on a wrong padding; and when `publicEncrypt` and `privateDecrypt` use a padding other than OAEP,
+it takes `oaepHash` and `oaepLabel` and ignores them, as Node.js does.
 
 ### SM2 of GB/T 32918
 

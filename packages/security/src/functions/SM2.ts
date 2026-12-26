@@ -10,7 +10,7 @@ export type SM2CiphertextFormat = 'der' | 'c1c3c2' | 'c1c2c3'
 
 /**
  * Encrypt data for a public key of SM2 (GB/T 32918.4), in every runtime: a public key of {@link generateSigningKeys}
- * with `'sm2'`, or one of another SM2 tool (OpenSSL…) in PEM, DER or as a key object.
+ * with `'sm2'`, or one from another SM2 tool (OpenSSL…) in PEM, DER or as a key object.
  * @param data The data: a string (its UTF-8 bytes) or bytes, one byte at least.
  * @param publicKey The public key of SM2 (or its private key).
  * @param options `format`: `'der'` (the default), `'c1c3c2'` or `'c1c2c3'`, the point of C1 with its prefix 04.
