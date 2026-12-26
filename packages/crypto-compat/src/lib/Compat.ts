@@ -116,8 +116,9 @@ function load(): NonNullable<typeof implementations> {
     if (implementations) return implementations
     if (!implementationsCode) throw new Error('The implementations of @lakutata/crypto-compat are not built (scripts/workers.mjs)')
     //The built-in modules: by process.getBuiltinModule, else by a require of any directory
-    const getBuiltinModule: ((id: string) => unknown) | undefined = (process as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule
-    const builtin = (name: string): unknown => getBuiltinModule?.call(process, name) ?? createRequire(process.execPath)(name)
+    //node-compat: process.getBuiltinModule (optional: createRequire where the runtime lacks it)
+    const ofRuntime: ((id: string) => unknown) | undefined = (process as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule
+    const builtin = (name: string): unknown => ofRuntime?.call(process, name) ?? createRequire(process.execPath)(name)
     const module: { exports: Record<string, unknown> } = {exports: {}}
     new Function('module', 'exports', 'require', implementationsCode)(module, module.exports, builtin)
     return implementations = module.exports as unknown as NonNullable<typeof implementations>
