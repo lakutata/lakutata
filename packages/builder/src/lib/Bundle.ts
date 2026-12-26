@@ -2,6 +2,7 @@ import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from 'nod
 import {chmod, cp, mkdir, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import path from 'node:path'
+import {isWithin, relativeName} from './Paths.js'
 import type {Message} from 'esbuild'
 import {CodeDirectories, type CodeDirectory} from './Code.js'
 import {codeBanner} from './CodeRuntime.js'
@@ -279,7 +280,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
     const manifest: Record<string, any> = JSON.parse(await readFile(manifestFile, 'utf8'))
     const name: string = programName(manifest)
     const entry: string = path.resolve(project, options.entry ?? manifest.main ?? 'build/App.js')
-    if (!existsSync(entry)) throw new Error(`The entry ${path.relative(process.cwd(), entry) || entry} does not exist: build the project first`)
+    if (!existsSync(entry)) throw new Error(`The entry ${relativeName(process.cwd(), entry) || entry} does not exist: build the project first`)
     const outfile: string = path.resolve(project, options.outfile ?? path.join('dist', `${name}.cjs`))
     const compile: boolean = !!options.compile
     const collector: NativeCollector = new NativeCollector(project, {compile: compile, declared: compile ? declaredAddons(manifest) : {}})
@@ -361,7 +362,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
     }
     const application = await bundle(entry, outfile, true)
     //The table of the directories declared as code is registered by the first import of the entry
-    if (codeDirectories && !codeDirectories.registered) throw new Error(`The entry ${path.relative(project, entry)} is not a JavaScript module (.js, .cjs, .mjs): the resources declared as code are compiled with the application from its JavaScript entry`)
+    if (codeDirectories && !codeDirectories.registered) throw new Error(`The entry ${relativeName(project, entry)} is not a JavaScript module (.js, .cjs, .mjs): the resources declared as code are compiled with the application from its JavaScript entry`)
     let code: string = application.code
     //The scripts of the workers, until the ones they start are bundled too
     const scripts: Map<string, string> = new Map()
@@ -386,7 +387,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
         try {
             usage.add(source, file)
         } catch {
-            unread.push(`${path.relative(project, file)} cannot be read for the built-in objects it uses: the bundle gets the polyfills of all those its runtime lacks`)
+            unread.push(`${relativeName(project, file)} cannot be read for the built-in objects it uses: the bundle gets the polyfills of all those its runtime lacks`)
         }
     }
     const target: PolyfillTarget = options.runtime ? {lacking: options.runtime.lacking} : {node: options.node?.replace(/^v/, '') ?? process.versions.node}
@@ -399,7 +400,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
         //with it)
         const codeSources: string[] = resources.code.map(({source}): string => source)
         if (!compile) for (const file of resources.files) {
-            if (/\.[cm]?js$/.test(file.path) && codeSources.some((source: string): boolean => !path.relative(source, file.source).startsWith('..'))) read(await readFile(file.source, 'utf8'), file.source)
+            if (/\.[cm]?js$/.test(file.path) && codeSources.some((source: string): boolean => isWithin(source, file.source))) read(await readFile(file.source, 'utf8'), file.source)
         }
     }
     const polyfills: string[] = neededFeatures(usage, target)

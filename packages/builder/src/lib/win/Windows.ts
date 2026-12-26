@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {readdirSync} from 'node:fs'
 import {copyFile, cp, mkdir, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {runCommand} from '../Processes.js'
+import {runCommand, tarProgram} from '../Processes.js'
 import {ensureTool} from '../Tools.js'
 import type {InstallerPlan} from '../Installer.js'
 import type {InstallerHook, ScriptFile, TargetScripts} from '../Scripts.js'
@@ -514,7 +514,7 @@ export async function buildWindowsPackages(plan: InstallerPlan, targets: Windows
             const file: string = path.join(outdir, `${base}.zip`)
             await rm(file, {force: true})
             //The tar of Windows writes zip archives (-a)
-            await must('tar', ['-a', '-c', '-f', file, base], work, 'The zip archive')
+            await must(tarProgram(), ['-a', '-c', '-f', file, base], work, 'The zip archive')
             files.push({target: target, file: file, size: (await stat(file)).size})
             continue
         }

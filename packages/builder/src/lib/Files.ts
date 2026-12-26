@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {existsSync, readdirSync, realpathSync, statSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import path from 'node:path'
+import {isWithin, relativeName} from './Paths.js'
 import {parse} from 'acorn'
 
 /**
@@ -467,8 +468,7 @@ export class FileCollector {
      * @param directory
      */
     protected keyOf(directory: string): string {
-        const relative: string = path.relative(this.project, directory)
-        if (!relative.startsWith('..')) return relative.split(path.sep).join('/')
+        if (isWithin(this.project, directory)) return relativeName(this.project, directory)
         const segments: string[] = directory.split(path.sep)
         const modules: number = segments.indexOf('node_modules')
         return modules >= 0 ? segments.slice(modules).join('/') : `_outside/${createHash('sha256').update(directory).digest('hex').slice(0, 16)}`
@@ -487,10 +487,9 @@ export class FileCollector {
      * @param script
      */
     public nameOf(script: string): string {
-        const relative: string = path.relative(this.project, script)
         const segments: string[] = script.split(path.sep)
         const modules: number = segments.indexOf('node_modules')
-        return relative.startsWith('..') && modules >= 0 ? segments.slice(modules).join('/') : relative.split(path.sep).join('/')
+        return !isWithin(this.project, script) && modules >= 0 ? segments.slice(modules).join('/') : relativeName(this.project, script)
     }
 
     /**
@@ -567,7 +566,7 @@ export class FileCollector {
      */
     protected warn(file: string, line: number, message: string): void {
         if (file.split(path.sep).includes('node_modules')) return
-        this.warnings.push(`${path.relative(this.project, file)}:${line}: ${message}`)
+        this.warnings.push(`${relativeName(this.project, file)}:${line}: ${message}`)
     }
 
     /**
@@ -577,7 +576,7 @@ export class FileCollector {
     public warnBundled(bundled: Set<string>): void {
         for (const script of new Set(this.scripts.values())) {
             if (!bundled.has(script) || script.split(path.sep).includes('node_modules')) continue
-            this.warnings.push(`${path.relative(this.project, script)}: is bundled with the application and run on its own by its path (a worker, a child process, a module loaded by its path): two copies of its module, their state and their classes apart — load it by its path only, or import it only`)
+            this.warnings.push(`${relativeName(this.project, script)}: is bundled with the application and run on its own by its path (a worker, a child process, a module loaded by its path): two copies of its module, their state and their classes apart — load it by its path only, or import it only`)
         }
     }
 

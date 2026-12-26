@@ -3,6 +3,7 @@ import {chmod, mkdir, mkdtemp, rm, stat, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import {relativeName} from '../Paths.js'
 import {bundleApplication, type BundleResult} from '../Bundle.js'
 import {probeRuntime} from '../polyfills/Polyfills.js'
 import type {ExecutableResult} from '../Executable.js'
@@ -361,7 +362,7 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
             const directory: string = path.join(work, 'icons')
             await mkdir(directory, {recursive: true})
             if (platform === 'mac') {
-                if (appIcon.image.width < 1024) warnings.push(`The icon of the application ${path.relative(project, appIcon.file)} is ${appIcon.image.width} pixels: 1024 make the icons of the Retina screens of macOS`)
+                if (appIcon.image.width < 1024) warnings.push(`The icon of the application ${relativeName(project, appIcon.file)} is ${appIcon.image.width} pixels: 1024 make the icons of the Retina screens of macOS`)
                 await writeFile(path.join(directory, 'icon.icns'), icnsFile(appIcon.image))
                 icons.mac = {icon: path.join(directory, 'icon.icns')}
             } else if (platform === 'win') {

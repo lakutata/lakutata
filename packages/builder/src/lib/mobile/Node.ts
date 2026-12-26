@@ -1,7 +1,7 @@
 import {existsSync, readFileSync} from 'node:fs'
 import {cp, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {runCommand} from '../Processes.js'
+import {runCommand, tarProgram} from '../Processes.js'
 import {cacheDirectory, downloadFile, moveIntoCache} from '../Tools.js'
 
 /**
@@ -130,7 +130,7 @@ async function libnodeArchive(name: string, sums: () => Promise<Map<string, stri
             throw new Error(`${error.message}: a mirror of the releases of lakutata/libnode is given by LAKUTATA_LIBNODE_MIRROR, a libnode of your own by LAKUTATA_MOBILE_NODE_DIR`)
         })
         if (downloaded !== sum) throw new Error(`The ${archive} downloaded is not the one of the release ${MOBILE_NODE_RELEASE} of libnode (sha256 ${downloaded}, ${sum} expected)`)
-        const extracted = await runCommand('tar', ['-xf', archive], temporary)
+        const extracted = await runCommand(tarProgram(), ['-xf', archive], temporary)
         if (extracted.code !== 0) throw new Error(`${archive} cannot be extracted: ${extracted.output.trim()}`)
         await rm(file)
         const root: string = path.join(temporary, name)

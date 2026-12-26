@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs'
 import {lstat, mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
+import {isWithin} from '../Paths.js'
 import {bundleApplication, type BundleResult} from '../Bundle.js'
 import {type NativeFile, type NativeLink, packNativeTree, writeNativeTree} from '../Native.js'
 import {BUN_NATIVE_ASSETS} from '../NativeRuntime.js'
@@ -187,7 +188,7 @@ export async function stageMobileApp(options: MobileStageOptions): Promise<Mobil
     const manifest: Record<string, any> = JSON.parse(await readFile(manifestFile, 'utf8'))
     const directory: string = path.resolve(project, options.outdir)
     //The directory is made again: never the project or a directory holding it
-    if (!path.relative(directory, project).startsWith('..')) throw new Error(`The Node.js project of the mobile application is made in a directory of its own, not ${directory}`)
+    if (isWithin(directory, project)) throw new Error(`The Node.js project of the mobile application is made in a directory of its own, not ${directory}`)
     const node: string | undefined = options.node ? path.resolve(project, options.node) : undefined
     if (node) checkMobileNode(options.platform, node)
     const version: string = node ? mobileNodeVersion(node) : MOBILE_NODE_VERSION

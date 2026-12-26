@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs'
 import {chmod, mkdir, mkdtemp, open, rename, rm, type FileHandle} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import {runCommand} from './Processes.js'
+import {runCommand, tarProgram} from './Processes.js'
 
 /**
  * A tool the builder downloads (as electron-builder downloads its tools): its version, and the archives of its releases
@@ -205,7 +205,7 @@ export async function ensureTool(name: keyof typeof TOOLS, progress?: (line: str
         if (sha256 !== release.sha256) throw new Error(`The archive of ${name} ${tool.version} downloaded is not the one of its release (sha256 ${sha256})`)
         //An archive (tar.gz, zip: the tar of Windows reads them), or the executable itself
         if (/\.(tar\.gz|zip)$/.test(release.archive)) {
-            const extracted = await runCommand('tar', ['-xf', release.archive], temporary)
+            const extracted = await runCommand(tarProgram(), ['-xf', release.archive], temporary)
             if (extracted.code !== 0) throw new Error(`The archive of ${name} cannot be extracted: ${extracted.output.trim()}`)
             await rm(path.join(temporary, release.archive))
         }

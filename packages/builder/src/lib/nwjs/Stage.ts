@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs'
 import {mkdir, readFile, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
+import {isWithin} from '../Paths.js'
 import {bundleProject, type BundleResult} from '../Bundle.js'
 import {nwjsPlatform, nwjsRelease, type NwjsRelease} from './Runtime.js'
 import {prepareNwjsAddons, type NwjsAddons} from './Addons.js'
@@ -143,7 +144,7 @@ export async function stageNwjsApp(options: NwjsStageOptions): Promise<NwjsStage
     if (!existsSync(derivedFile) || await readFile(derivedFile, 'utf8') !== derived) await writeFile(derivedFile, derived)
     const directory: string = path.resolve(project, options.outdir)
     //The directory is made again: never the project or a directory holding it
-    if (!path.relative(directory, project).startsWith('..')) throw new Error(`The application of NW.js is made in a directory of its own, not ${directory}`)
+    if (isWithin(directory, project)) throw new Error(`The application of NW.js is made in a directory of its own, not ${directory}`)
     await rm(directory, {recursive: true, force: true})
     await mkdir(directory, {recursive: true})
     const bundle: BundleResult = await bundleProject({

@@ -1,7 +1,7 @@
 import {existsSync} from 'node:fs'
 import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {runCommand} from '../Processes.js'
+import {runCommand, tarProgram} from '../Processes.js'
 import {cacheDirectory, downloadFile, moveIntoCache} from '../Tools.js'
 
 /**
@@ -247,7 +247,7 @@ export async function downloadNwjs(options: NwjsRuntimeOptions): Promise<NwjsRun
         //ditto keeps the links of the frameworks of macOS; the tar of Windows reads the zip archives
         const extracted = process.platform === 'darwin' && archive.endsWith('.zip')
             ? await runCommand('ditto', ['-x', '-k', archive, '.'], temporary)
-            : await runCommand('tar', ['-xf', archive], temporary)
+            : await runCommand(tarProgram(), ['-xf', archive], temporary)
         if (extracted.code !== 0) throw new Error(`${archive} cannot be extracted: ${extracted.output.trim()}`)
         if (!existsSync(path.join(temporary, name, executableOf(platform)))) throw new Error(`${archive} has no ${name}/${executableOf(platform).split(path.sep).join('/')}`)
         await moveIntoCache(path.join(temporary, name), target, (): boolean => existsSync(runtime.executable))

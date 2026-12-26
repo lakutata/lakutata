@@ -1,5 +1,6 @@
 import {realpathSync} from 'node:fs'
 import path from 'node:path'
+import {relativeName} from './Paths.js'
 import {globSync} from 'tinyglobby'
 import {parseModule, scriptPathOf, textOf, walk} from './Files.js'
 
@@ -121,7 +122,7 @@ export class GlobCollector {
             const value: unknown = node.type === 'Literal' ? node.value : node.type === 'TemplateLiteral' && !node.expressions.length ? node.quasis[0].value.cooked : undefined
             if (typeof value !== 'string' || !isScriptGlob(value)) return true
             if (value.startsWith('@') && !value.startsWith('@runtime/')) {
-                this.warnings.push(`${path.relative(this.project, file)}:${node.loc.start.line}: the glob ${JSON.stringify(value)} is given with an alias of the application, whose path is not known when it is bundled: its scripts are not bundled with it — write it from the directory of the application ('build/entities/*.js', '@runtime/build/entities/*.js'), or list the classes`)
+                this.warnings.push(`${relativeName(this.project, file)}:${node.loc.start.line}: the glob ${JSON.stringify(value)} is given with an alias of the application, whose path is not known when it is bundled: its scripts are not bundled with it — write it from the directory of the application ('build/entities/*.js', '@runtime/build/entities/*.js'), or list the classes`)
                 return true
             }
             //An absolute path is the one of the machine it is bundled on

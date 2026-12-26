@@ -1,5 +1,16 @@
 import {type ChildProcess, spawn, type SpawnOptions} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import path from 'node:path'
+
+/**
+ * The tar the builder runs: on Windows the one of the system (System32: it reads and writes the zip archives), not the
+ * one the PATH may give first (the GNU tar of Git or MSYS2 reads no zip archive, and takes a drive for a host)
+ */
+export function tarProgram(): string {
+    if (process.platform !== 'win32') return 'tar'
+    const system: string = path.join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'System32', 'tar.exe')
+    return existsSync(system) ? system : 'tar'
+}
 
 /**
  * An argument of a command run by cmd.exe (Windows): quoted as the programs read their arguments
