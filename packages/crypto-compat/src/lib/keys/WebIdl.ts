@@ -165,6 +165,11 @@ export const unsignedShort: Converter<number> = integer(16)
 export const unsignedLong: Converter<number> = integer(32)
 
 /**
+ * octet
+ */
+export const octet: Converter<number> = integer(8)
+
+/**
  * DOMString
  * @param value
  * @param options
@@ -340,6 +345,23 @@ function macKeyLength(parameterName: string, zeroError: string): (value: number)
 const enforced = (convert: Converter<number>): Converter<number> => (value: unknown, options?: ConversionOptions): number => convert(value, {...options, enforceRange: true})
 
 /**
+ * The length of an AES key (AESLengthValidator of Node.js)
+ * @param value
+ */
+function aesLength(value: number): void {
+    if (value !== 128 && value !== 192 && value !== 256) throw domException('AES key length must be 128, 192, or 256 bits', 'OperationError')
+}
+
+/**
+ * The largest buffer of the parameters (validateMaxBufferLength of Node.js)
+ * @param value
+ * @param name
+ */
+function maxBufferLength(value: ArrayBuffer | ArrayBufferView, name: string): void {
+    if (value.byteLength > 2147483647) throw domException(`${name} must be less than 2147483648 bits`, 'OperationError')
+}
+
+/**
  * The named curves of WebCrypto
  */
 const NAMED_CURVES: ReadonlySet<string> = new Set(['P-256', 'P-384', 'P-521'])
@@ -390,15 +412,48 @@ function parameterDictionaries(environment: IdlEnvironment): Record<string, { co
             members: {hash: 'HashAlgorithmIdentifier'}
         },
         KmacImportParams: {convert: dictionary('KmacImportParams', [NAME_MEMBER, {key: 'length', converter: enforced(unsignedLong), validator: macKeyLength('KmacImportParams.length', 'DataError')}])},
-        AesDerivedKeyParams: {
-            convert: dictionary('AesDerivedKeyParams', [NAME_MEMBER, {
-                key: 'length',
-                converter: enforced(unsignedShort),
-                required: true,
-                validator: (value: number): void => {
-                    if (value !== 128 && value !== 192 && value !== 256) throw domException('AES key length must be 128, 192, or 256 bits', 'OperationError')
-                }
-            }])
+        AesDerivedKeyParams: {convert: dictionary('AesDerivedKeyParams', [NAME_MEMBER, {key: 'length', converter: enforced(unsignedShort), required: true, validator: aesLength}])},
+        AesKeyGenParams: {convert: dictionary('AesKeyGenParams', [NAME_MEMBER, {key: 'length', converter: enforced(unsignedShort), required: true, validator: aesLength}])},
+        AeadParams: {
+            convert: dictionary('AeadParams', [NAME_MEMBER,
+                {
+                    key: 'iv',
+                    converter: bufferSource,
+                    required: true,
+                    validator: (value: ArrayBuffer | ArrayBufferView, given: { name: string }): void => {
+                        switch (given.name.toLowerCase()) {
+                            case 'chacha20-poly1305':
+                                if (value.byteLength !== 12) throw domException('algorithm.iv must contain exactly 12 bytes', 'OperationError')
+                                break
+                            case 'aes-gcm':
+                                maxBufferLength(value, 'algorithm.iv')
+                                break
+                            case 'aes-ocb':
+                                if (value.byteLength > 15) throw domException('AES-OCB algorithm.iv must be no more than 15 bytes', 'OperationError')
+                                break
+                        }
+                    }
+                },
+                {
+                    key: 'tagLength',
+                    converter: enforced(octet),
+                    validator: (value: number, given: { name: string }): void => {
+                        switch (given.name.toLowerCase()) {
+                            case 'chacha20-poly1305':
+                                if (value !== 128) throw domException(`${value} is not a valid ChaCha20-Poly1305 tag length`, 'OperationError')
+                                break
+                            case 'aes-gcm':
+                                if (![32, 64, 96, 104, 112, 120, 128].includes(value)) throw domException(`${value} is not a valid AES-GCM tag length`, 'OperationError')
+                                break
+                            case 'aes-ocb':
+                                if (![64, 96, 128].includes(value)) throw domException(`${value} is not a valid AES-OCB tag length`, 'OperationError')
+                                break
+                        }
+                    }
+                },
+                {key: 'additionalData', converter: bufferSource, validator: (value: ArrayBuffer | ArrayBufferView): void => maxBufferLength(value, 'algorithm.additionalData')}
+            ]),
+            members: {iv: 'BufferSource', additionalData: 'BufferSource'}
         }
     }
 }

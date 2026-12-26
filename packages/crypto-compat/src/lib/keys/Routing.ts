@@ -137,7 +137,8 @@ export function generatesInJavaScript(type: unknown, options: unknown): boolean 
 }
 
 /**
- * Whether an algorithm of WebCrypto (a name, or an object with a name) is one implemented in JavaScript (Ed448, X448),
+ * Whether an algorithm of WebCrypto (a name, or an object with a name) is one implemented in JavaScript (Ed448, X448,
+ * AES-OCB),
  * whatever its case; never throws
  * @param algorithm
  */
@@ -146,7 +147,7 @@ export function namesJsAlgorithm(algorithm: unknown): boolean {
         const name: unknown = typeof algorithm === 'string' ? algorithm : algorithm !== null && (typeof algorithm === 'object' || typeof algorithm === 'function') ? (algorithm as { name?: unknown }).name : undefined
         if (typeof name !== 'string') return false
         const upper: string = name.toUpperCase()
-        return upper === 'ED448' || upper === 'X448'
+        return upper === 'ED448' || upper === 'X448' || upper === 'AES-OCB'
     } catch {
         return false
     }

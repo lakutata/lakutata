@@ -349,6 +349,7 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             call: (method, ...args) => crypto.webcrypto.subtle[method](...args),
             supports: (...args) => SubtleCrypto.supports(...args),
             keyObject: (der, type) => type === 'pkcs8' ? crypto.createPrivateKey({key: Buffer.from(der), format: 'der', type}) : crypto.createPublicKey({key: Buffer.from(der), format: 'der', type}),
+            secretKeyObject: (bytes) => crypto.createSecretKey(bytes),
             fromCryptoKey: (key) => crypto.KeyObject.from(key),
             isCryptoKey: (value) => value instanceof CryptoKey,
             isKeyObject: (value) => value instanceof crypto.KeyObject

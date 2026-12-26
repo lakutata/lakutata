@@ -34,6 +34,7 @@ describe('the WebCrypto of Ed448 and X448', {skip: (!SubtleCryptoClass || !Crypt
         call: (method: string, ...args: unknown[]): Promise<unknown> => Reflect.apply(patched ? subtle[method] : originals[method], subtle, args),
         supports: (...args: unknown[]): boolean => Reflect.apply(patched ? SubtleCryptoClass!.supports! : nativeSupports!, SubtleCryptoClass, args),
         keyObject: (der: Uint8Array, type: 'spki' | 'pkcs8'): unknown => Reflect.apply(type === 'pkcs8' ? (patched ? crypto.createPrivateKey : nativeCreatePrivateKey) : (patched ? crypto.createPublicKey : nativeCreatePublicKey), crypto, [{key: Buffer.from(der), format: 'der', type: type}]),
+        secretKeyObject: (bytes: Uint8Array): unknown => crypto.createSecretKey(bytes),
         fromCryptoKey: (key: unknown): unknown => Reflect.apply(patched ? (crypto.KeyObject as unknown as { from: AnyFunction }).from : nativeFrom, crypto.KeyObject, [key]),
         isCryptoKey: (value: unknown): boolean => value instanceof CryptoKeyClass!,
         isKeyObject: (value: unknown): boolean => value instanceof crypto.KeyObject

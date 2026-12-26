@@ -33,7 +33,7 @@ type CryptoKeyState = Implementations.CryptoKeyState
  * A CryptoKey made here: its state, and what its accessors gave (the same objects each time, as the runtimes give)
  */
 type CryptoKeyEntry = CryptoKeyState & { shownAlgorithm?: object, shownUsages?: string[] }
-type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives & Implementations.RuntimeGenerationNatives & Implementations.DsaNatives
+type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives & Implementations.RuntimeGenerationNatives & Implementations.DsaNatives & { createSecretKey(key: Uint8Array): object }
 type AnyFunction = (...args: any[]) => any
 type HashLike = { update(data: unknown, encoding?: unknown): unknown, digest(): Buffer }
 type MethodResult = { value: unknown } | { args: any[] } | undefined
@@ -59,6 +59,7 @@ export interface PatchedKeyCrypto {
     generateKeyPairSync: AnyFunction
     sign: AnyFunction
     verify: AnyFunction
+    createSecretKey: AnyFunction
     generatePrimeSync: AnyFunction
     generatePrime: AnyFunction
     createSign: AnyFunction
@@ -364,6 +365,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         generatePrimeSync: (...args: any[]) => Reflect.apply(native.generatePrimeSync, crypto, args),
         generatePrime: (...args: any[]) => Reflect.apply(native.generatePrime, crypto, args),
         verify: (...args: any[]) => Reflect.apply(native.verify, crypto, args),
+        createSecretKey: (...args: any[]) => Reflect.apply(native.createSecretKey, crypto, args),
         constants: crypto.constants
     } as unknown as Natives
     //The key objects made here; the CryptoKeys made here, which node:crypto reads as their key objects
@@ -542,7 +544,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const installCryptoKeys = (): void => {
         cryptoKeysPatched = true
         //Member by member, named as members of the global (see SubtleCrypto)
-        Object.defineProperty(CryptoKey.prototype, 'type', getterDescriptor(CryptoKey.prototype, 'type', cryptoKeys, (entry: CryptoKeyEntry): string => entry.material.type))
+        Object.defineProperty(CryptoKey.prototype, 'type', getterDescriptor(CryptoKey.prototype, 'type', cryptoKeys, (entry: CryptoKeyEntry): string => entry.material?.type ?? 'secret'))
         Object.defineProperty(CryptoKey.prototype, 'extractable', getterDescriptor(CryptoKey.prototype, 'extractable', cryptoKeys, (entry: CryptoKeyEntry): boolean => entry.extractable))
         Object.defineProperty(CryptoKey.prototype, 'algorithm', getterDescriptor(CryptoKey.prototype, 'algorithm', cryptoKeys, (entry: CryptoKeyEntry): object => entry.shownAlgorithm ??= {...entry.algorithm}))
         Object.defineProperty(CryptoKey.prototype, 'usages', getterDescriptor(CryptoKey.prototype, 'usages', cryptoKeys, (entry: CryptoKeyEntry): string[] => entry.shownUsages ??= [...entry.usages]))
@@ -550,7 +552,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const inspect = (self: object, entry: CryptoKeyEntry | undefined, [depth, options]: any[]): { value: unknown } | undefined => {
             if (!entry) return undefined
             if (depth < 0) return {value: self}
-            const shown = {type: entry.material.type, extractable: entry.extractable, algorithm: entry.algorithm, usages: entry.usages}
+            const shown = {type: entry.material?.type ?? 'secret', extractable: entry.extractable, algorithm: entry.algorithm, usages: entry.usages}
             return {value: `CryptoKey ${util.inspect(shown, {...options, depth: options?.depth == null ? null : options.depth - 1})}`}
         }
         if (typeof Object.getOwnPropertyDescriptor(CryptoKey.prototype, Symbol.for('nodejs.util.inspect.custom'))?.value === 'function') {
@@ -565,7 +567,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
      */
     const cryptoKeyOf = (state: CryptoKeyState): object => {
         if (!cryptoKeysPatched) installCryptoKeys()
-        state.keyObject ??= keyObject(state.material)
+        state.keyObject ??= keyObject(state.material!)
         const key: object = Object.create(cryptoKeyPrototype!)
         cryptoKeys.set(key, state)
         return key
@@ -1022,8 +1024,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         if (has('exportKey')) SubtleCrypto.prototype.exportKey = routed('exportKey', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
         if (has('sign')) SubtleCrypto.prototype.sign = routed('sign', (args: unknown[]): boolean => namesJsAlgorithm(args[0]) || isJsCryptoKey(args[1]))
         if (has('verify')) SubtleCrypto.prototype.verify = routed('verify', (args: unknown[]): boolean => namesJsAlgorithm(args[0]) || isJsCryptoKey(args[1]))
-        if (has('encrypt')) SubtleCrypto.prototype.encrypt = routed('encrypt', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
-        if (has('decrypt')) SubtleCrypto.prototype.decrypt = routed('decrypt', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
+        if (has('encrypt')) SubtleCrypto.prototype.encrypt = routed('encrypt', (args: unknown[]): boolean => namesJsAlgorithm(args[0]) || isJsCryptoKey(args[1]))
+        if (has('decrypt')) SubtleCrypto.prototype.decrypt = routed('decrypt', (args: unknown[]): boolean => namesJsAlgorithm(args[0]) || isJsCryptoKey(args[1]))
         if (has('deriveBits')) SubtleCrypto.prototype.deriveBits = routed('deriveBits', agreement)
         if (has('deriveKey')) SubtleCrypto.prototype.deriveKey = routed('deriveKey', (args: unknown[]): boolean => agreement(args) || namesJsAlgorithm(args[2]))
         if (has('wrapKey')) SubtleCrypto.prototype.wrapKey = routed('wrapKey', (args: unknown[]): boolean => isJsCryptoKey(args[1]) || isJsCryptoKey(args[2]) || namesJsAlgorithm(args[3]))
@@ -1033,6 +1035,14 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         if (has('encapsulateKey')) SubtleCrypto.prototype.encapsulateKey = routed('encapsulateKey', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
         if (has('decapsulateBits')) SubtleCrypto.prototype.decapsulateBits = routed('decapsulateBits', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
         if (has('decapsulateKey')) SubtleCrypto.prototype.decapsulateKey = routed('decapsulateKey', (args: unknown[]): boolean => isJsCryptoKey(args[1]))
+        //The toCryptoKey of the secret key objects of the runtime, for the secret algorithms implemented here (AES-OCB)
+        const secret: object = Reflect.apply(native.createSecretKey, crypto, [Buffer.alloc(16)]) as object
+        if (typeof (secret as { toCryptoKey?: unknown }).toCryptoKey === 'function') {
+            patchMethod(ownerOf(secret, 'toCryptoKey'), 'toCryptoKey', keys, (self: object, material: KeyMaterial | undefined, args: any[]): { value: unknown } | undefined => {
+                if (material || (self as { type?: unknown }).type !== 'secret' || !namesJsAlgorithm(args[0])) return undefined
+                return {value: webCrypto().secretToCryptoKey(self, args)}
+            })
+        }
         const nativeSupports: AnyFunction | undefined = SubtleCrypto.supports
         if (typeof nativeSupports === 'function') {
             nativeSubtle.supports = nativeSupports

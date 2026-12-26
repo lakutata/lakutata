@@ -1,7 +1,7 @@
 /**
- * The WebCrypto (SubtleCrypto) of the keys the runtime lacks, Ed448 and X448, as the WebCrypto of Node.js 24.11.1 has
- * them: ported from lib/internal/crypto/webcrypto.js, cfrg.js, diffiehellman.js and keys.js of Node.js (MIT, see
- * THIRD_PARTY_NOTICES.md). The calls given one of their keys or algorithms come here; what they need of the other
+ * The WebCrypto (SubtleCrypto) of the keys the runtime lacks, Ed448, X448 and AES-OCB, as the WebCrypto of Node.js
+ * 24.11.1 has them: ported from lib/internal/crypto/webcrypto.js, cfrg.js, aes.js, diffiehellman.js and keys.js of
+ * Node.js (MIT, see THIRD_PARTY_NOTICES.md). The calls given one of their keys or algorithms come here; what they need of the other
  * algorithms (the encryption of wrapKey and unwrapKey, the keys deriveKey makes) is done by the runtime, given bytes:
  * the raw key of an HMAC key carries them through its wrapKey and unwrapKey, whose checks of the keys stay its own.
  */
@@ -21,8 +21,15 @@ type AnyFunction = (...args: any[]) => any
  * The state of a CryptoKey made here: its key, its algorithm, its usages
  */
 export interface CryptoKeyState {
-    material: KeyMaterial
-    algorithm: { name: string }
+    /**
+     * The key of an asymmetric algorithm (Ed448, X448)
+     */
+    material?: KeyMaterial
+    /**
+     * The key of a secret one (AES-OCB)
+     */
+    secret?: Uint8Array
+    algorithm: { name: string, length?: number }
     usages: string[]
     extractable: boolean
     /**
@@ -51,7 +58,7 @@ export interface WebCryptoHost {
      * The methods of the runtime's SubtleCrypto (generateKey, importKey…, and the static supports), before the patch
      */
     native: Record<string, AnyFunction | undefined>
-    natives: SignatureNatives & GenerationNatives
+    natives: SignatureNatives & GenerationNatives & { createSecretKey(key: Uint8Array): object }
     lookup: KeyLookup
     isNativeKey: NativeKeyCheck
     /**
@@ -84,6 +91,10 @@ export interface WebCryptoOperations {
     methods: Record<string, (self: unknown, args: unknown[]) => Promise<unknown>>
     supports(self: unknown, args: unknown[]): boolean
     toCryptoKey(keyObject: object, material: KeyMaterial, args: unknown[]): object
+    /**
+     * The toCryptoKey of a secret key object of the runtime, for an algorithm implemented here (AES-OCB)
+     */
+    secretToCryptoKey(keyObject: object, args: unknown[]): object
 }
 
 /**
@@ -159,6 +170,38 @@ function isJsAlgorithm(name: string): name is 'Ed448' | 'X448' {
 }
 
 /**
+ * The ciphers of the runtime (AES-OCB patched in) an AES-OCB key encrypts and decrypts with
+ */
+interface OcbNatives {
+    createCipheriv(algorithm: string, key: Uint8Array, iv: Uint8Array, options: { authTagLength: number }): OcbCipher
+    createDecipheriv(algorithm: string, key: Uint8Array, iv: Uint8Array, options: { authTagLength: number }): OcbCipher
+}
+
+/**
+ * A cipher object of AES-OCB
+ */
+interface OcbCipher {
+    setAAD(data: Uint8Array): unknown
+    setAuthTag(tag: Uint8Array): unknown
+    getAuthTag(): Uint8Array
+    update(data: Uint8Array): Uint8Array
+    final(): Uint8Array
+}
+
+/**
+ * The usages of an AES key (but AES-KW)
+ */
+const AES_USAGES: string[] = ['wrapKey', 'unwrapKey', 'encrypt', 'decrypt']
+
+/**
+ * Check the length of an AES key (validateKeyLength of aes.js)
+ * @param length In bits
+ */
+function validateAesLength(length: number): void {
+    if (length !== 128 && length !== 192 && length !== 256) throw domException('Invalid key length', 'DataError')
+}
+
+/**
  * The usages a key of an algorithm may have (verifyAcceptableCfrgKeyUse of Node.js)
  * @param name
  * @param isPublic
@@ -229,7 +272,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     const info = (key: object): KeyInfo => {
         const state: CryptoKeyState | undefined = host.stateOf(key)
-        if (state) return {type: state.material.type, name: state.algorithm.name, usages: state.usages, state: state}
+        if (state) return {type: state.material?.type ?? 'secret', name: state.algorithm.name, usages: state.usages, state: state}
         const native = key as { type: string, algorithm: { name: string }, usages: string[] }
         return {type: native.type, name: native.algorithm.name, usages: native.usages}
     }
@@ -329,6 +372,61 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     }
 
     /**
+     * The CryptoKey of an AES-OCB key, of its bytes
+     * @param bytes
+     * @param usages
+     * @param extractable
+     * @param keyObject Its key object, when the key is one
+     */
+    const secretKey = (bytes: Uint8Array, usages: string[], extractable: boolean, keyObject?: object): object => host.cryptoKey({
+        secret: bytes,
+        algorithm: {name: 'AES-OCB', length: bytes.length * 8},
+        usages: usages,
+        extractable: extractable,
+        keyObject: keyObject ?? host.natives.createSecretKey(bytes)
+    })
+
+    /**
+     * Import an AES-OCB key (aesImportKey of Node.js): its usages, its bytes of a format (raw-secret, jwk, a key object),
+     * not raw; undefined for another format
+     * @param format
+     * @param keyData
+     * @param extractable
+     * @param usages
+     */
+    const ocbImport = (format: string, keyData: unknown, extractable: boolean, usages: string[]): object | undefined => {
+        const usageSet: Set<string> = new Set(usages)
+        if (hasAnyNotIn(usageSet, AES_USAGES)) throw domException('Unsupported key usage for an AES key', 'SyntaxError')
+        switch (format) {
+            case 'KeyObject': {
+                const bytes: Uint8Array = new Uint8Array((keyData as { export(): Uint8Array }).export())
+                validateAesLength(bytes.length * 8)
+                return secretKey(bytes, usages, extractable, keyData as object)
+            }
+            case 'raw-secret': {
+                const bytes: Uint8Array = Uint8Array.from(bytesOfSource(keyData as ArrayBuffer | ArrayBufferView))
+                validateAesLength(bytes.length * 8)
+                return secretKey(bytes, usages, extractable)
+            }
+            case 'jwk': {
+                const jwk = keyData as Record<string, unknown>
+                if (!jwk.kty) throw domException('Invalid keyData', 'DataError')
+                if (jwk.kty !== 'oct') throw domException('Invalid JWK "kty" Parameter', 'DataError')
+                if (usageSet.size > 0 && jwk.use !== undefined && jwk.use !== 'enc') throw domException('Invalid JWK "use" Parameter', 'DataError')
+                validateKeyOps(jwk.key_ops, usageSet)
+                if (jwk.ext !== undefined && jwk.ext === false && extractable === true) throw domException('JWK "ext" Parameter and extractable mismatch', 'DataError')
+                if (typeof jwk.k !== 'string') throw domException('Invalid keyData', 'DataError', nodeError(TypeError, 'ERR_CRYPTO_INVALID_JWK', 'Invalid JWK secret key format'))
+                const bytes: Uint8Array = new Uint8Array(Buffer.from(jwk.k, 'base64url'))
+                validateAesLength(bytes.length * 8)
+                if (jwk.alg !== undefined && jwk.alg !== `A${bytes.length * 8}OCB`) throw domException('JWK "alg" does not match the requested algorithm', 'DataError')
+                return secretKey(bytes, usages, extractable)
+            }
+            default:
+                return undefined
+        }
+    }
+
+    /**
      * Import a key (importKeySync of Node.js), of an algorithm implemented here
      * @param format
      * @param keyData
@@ -337,6 +435,12 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
      * @param usages
      */
     const importKeySync = (format: string, keyData: unknown, algorithm: NormalizedAlgorithm, extractable: boolean, usages: string[]): object => {
+        if (algorithm.name === 'AES-OCB') {
+            const key: object | undefined = ocbImport(format, keyData, extractable, usages)
+            if (!key) throw domException(`Unable to import ${algorithm.name} using ${format} format`, 'NotSupportedError')
+            if (usages.length === 0) throw domException('Usages cannot be empty when importing a secret key.', 'SyntaxError')
+            return key
+        }
         const aliased: string = format === 'raw-public' || format === 'raw-secret' ? 'raw' : format
         const result = cfrgImport(aliased, keyData, algorithm, extractable, usages)
         if (!result) throw domException(`Unable to import ${algorithm.name} using ${aliased} format`, 'NotSupportedError')
@@ -349,7 +453,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
      * @param state
      */
     const jwkOf = (state: CryptoKeyState): Record<string, unknown> => {
-        const {material, algorithm} = state
+        const {algorithm} = state
+        const material: KeyMaterial = state.material!
         const jwk: Record<string, unknown> = {key_ops: [...state.usages], ext: state.extractable}
         if (algorithm.name === 'Ed448') jwk.alg = algorithm.name
         jwk.crv = algorithm.name
@@ -372,6 +477,13 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             throw domException(`${algorithm.name} key export is not supported`, 'NotSupportedError')
         }
         if (!state.extractable) throw domException('key is not extractable', 'InvalidAccessException')
+        //An AES-OCB key: raw-secret and JWK only
+        if (state.secret) {
+            if (format === 'raw-secret') return arrayBuffer(state.secret)
+            if (format === 'jwk') return {key_ops: [...state.usages], ext: state.extractable, alg: `A${state.secret.length * 8}OCB`, kty: 'oct', k: Buffer.from(state.secret).toString('base64url')}
+            throw domException(`Unable to export ${algorithm.name} secret key using ${format} format`, 'NotSupportedError')
+        }
+        if (!material) throw domException(`Unable to export ${algorithm.name} key using ${format} format`, 'NotSupportedError')
         let result: ArrayBuffer | Record<string, unknown> | undefined
         switch (format) {
             case 'spki':
@@ -411,8 +523,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
         if (keyInfo.type !== type) throw domException(`Key must be a ${type} key`, 'InvalidAccessError')
         const options = {padding: undefined, saltLength: undefined, dsaEncoding: 'der' as const, context: normalized.context as Uint8Array | undefined}
         try {
-            if (signature === undefined) return arrayBuffer(signData(host.natives, undefined, bytesOfSource(data), keyInfo.state.material, options))
-            return verifyData(host.natives, undefined, bytesOfSource(data), keyInfo.state.material, bytesOfSource(signature), options)
+            if (signature === undefined) return arrayBuffer(signData(host.natives, undefined, bytesOfSource(data), keyInfo.state.material!, options))
+            return verifyData(host.natives, undefined, bytesOfSource(data), keyInfo.state.material!, bytesOfSource(signature), options)
         } catch (error) {
             throw domException(OPERATION_FAILED, 'OperationError', error)
         }
@@ -430,7 +542,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
         if (publicInfo.name !== base.name) throw domException('The public and private keys must be of the same type', 'InvalidAccessError')
         let bits: Uint8Array
         try {
-            bits = sharedSecret(base.state!.material, publicInfo.state!.material, ['x448', 'x448'])
+            bits = sharedSecret(base.state!.material!, publicInfo.state!.material!, ['x448', 'x448'])
         } catch (error) {
             //The failure of the job: OpenSSL's error, without its code
             throw domException(OPERATION_FAILED, 'OperationError', new Error((error as Error).message))
@@ -453,6 +565,68 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     const checkCipherKey = (algorithm: NormalizedAlgorithm, key: object, operation: string): void => {
         const keyInfo: KeyInfo = info(key)
         if (keyInfo.name !== algorithm.name || !keyInfo.usages.includes(operation)) throw domException('The requested operation is not valid for the provided key', 'InvalidAccessError')
+    }
+
+    /**
+     * Encrypt or decrypt with an AES-OCB key (asyncAesOcbCipher of Node.js): the tag (of 128 bits by default) after the
+     * ciphertext; the failures of the cipher of the package, as the failures of the job of Node.js
+     * @param operation
+     * @param algorithm
+     * @param state
+     * @param data
+     */
+    const ocbCipher = (operation: 'encrypt' | 'decrypt', algorithm: NormalizedAlgorithm, state: CryptoKeyState, data: ArrayBuffer | ArrayBufferView): ArrayBuffer => {
+        const tagLength: number = ((algorithm.tagLength as number | undefined) ?? 128) / 8
+        let input: Uint8Array = bytesOfSource(data)
+        let tag: Uint8Array | undefined
+        if (operation === 'decrypt') {
+            tag = input.slice(input.length - tagLength)
+            if (tagLength > tag.byteLength) throw domException('The provided data is too small.', 'OperationError')
+            input = input.subarray(0, input.length - tagLength)
+        }
+        const name: string = `aes-${state.secret!.length * 8}-ocb`
+        const iv: Uint8Array = bytesOfSource(algorithm.iv as ArrayBuffer | ArrayBufferView)
+        const natives: OcbNatives = host.natives as unknown as OcbNatives
+        let made: OcbCipher
+        try {
+            made = operation === 'encrypt' ? natives.createCipheriv(name, state.secret!, iv, {authTagLength: tagLength}) : natives.createDecipheriv(name, state.secret!, iv, {authTagLength: tagLength})
+        } catch (error) {
+            throw domException(OPERATION_FAILED, 'OperationError', error)
+        }
+        try {
+            if (algorithm.additionalData !== undefined) made.setAAD(bytesOfSource(algorithm.additionalData as ArrayBuffer | ArrayBufferView))
+            if (tag) made.setAuthTag(tag)
+            const output: Buffer = Buffer.concat([made.update(input), made.final()])
+            return arrayBuffer(operation === 'encrypt' ? Buffer.concat([output, made.getAuthTag()]) : output)
+        } catch {
+            //The failure of the job of Node.js: an error without a code
+            throw domException(OPERATION_FAILED, 'OperationError', new Error('Cipher job failed'))
+        }
+    }
+
+    /**
+     * The bits of a key of another algorithm a derivation gives (a key of the runtime, of HMAC, carries them)
+     * @param algorithm The derivation, as given
+     * @param baseKey
+     * @param length
+     */
+    const derivedBits = async (algorithm: unknown, baseKey: object, length: number): Promise<ArrayBuffer> => {
+        const carrier: unknown = await native('deriveKey', [algorithm, baseKey, {...CARRIER, length: length}, true, ['sign']])
+        return await native('exportKey', ['raw', carrier]) as ArrayBuffer
+    }
+
+    /**
+     * The toCryptoKey of a secret key object of the runtime, for AES-OCB (toCryptoKey of SecretKeyObject of Node.js)
+     * @param keyObject
+     * @param args
+     */
+    const secretToCryptoKey = (keyObject: object, args: unknown[]): object => {
+        normalize(algorithmIdentifier(args[0]), 'importKey')
+        const extractable: boolean = boolean(args[1])
+        const usages: string[] = keyUsages(args[2])
+        const key: object = ocbImport('KeyObject', keyObject, extractable, usages)!
+        if (usages.length === 0) throw domException('Usages cannot be empty when importing a secret key.', 'SyntaxError')
+        return key
     }
 
     /**
@@ -566,6 +740,13 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             const usages: string[] = keyUsages(args[2], {prefix: prefix, context: '3rd argument'})
             const normalized: NormalizedAlgorithm = normalize(algorithm, 'generateKey')
             const {name} = normalized
+            if (name === 'AES-OCB') {
+                const usageSet: Set<string> = new Set(usages)
+                if (hasAnyNotIn(usageSet, AES_USAGES)) throw domException('Unsupported key usage for an AES key', 'SyntaxError')
+                const key: object = secretKey(Uint8Array.from(host.natives.randomBytes((normalized.length as number) / 8)), [...usageSet], extractable)
+                if (usageSet.size === 0) throw domException('Usages cannot be empty when creating a key.', 'SyntaxError')
+                return key
+            }
             if (!isJsAlgorithm(name)) return native('generateKey', args)
             const usageSet: Set<string> = new Set(usages)
             if (hasAnyNotIn(usageSet, name === 'Ed448' ? ['sign', 'verify'] : ['deriveKey', 'deriveBits'])) throw domException(`Unsupported key usage for an ${name} key`, 'SyntaxError')
@@ -592,7 +773,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             const extractable: boolean = boolean(args[3])
             const usages: string[] = keyUsages(args[4], {prefix: prefix, context: '5th argument'})
             const normalized: NormalizedAlgorithm = normalize(algorithm, 'importKey')
-            if (!isJsAlgorithm(normalized.name)) return native('importKey', args)
+            if (!isJsAlgorithm(normalized.name) && normalized.name !== 'AES-OCB') return native('importKey', args)
             return importKeySync(format, keyData, normalized, extractable, usages)
         },
         exportKey: async (self: unknown, args: unknown[]): Promise<unknown> => {
@@ -654,6 +835,12 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             if (!base.usages.includes('deriveKey')) throw domException('baseKey does not have deriveKey usage', 'InvalidAccessError')
             if (base.name !== normalized.name) throw domException('Key algorithm mismatch', 'InvalidAccessError')
             const length: number | null | undefined = keyLength(normalize(args[2], 'get key length'))
+            const derived: NormalizedAlgorithm = normalize(derivedKeyAlgorithm, 'importKey')
+            //An AES-OCB key: of the bits of an X448 agreement, or of the runtime's derivation
+            if (derived.name === 'AES-OCB') {
+                const bits: ArrayBuffer = normalized.name === 'X448' && base.state ? ecdhDeriveBits(normalized, base, length) : await derivedBits(algorithm, baseKey, length as number)
+                return importKeySync('raw-secret', bits, derived, extractable, usages)
+            }
             if (normalized.name !== 'X448' || !base.state) return native('deriveKey', args)
             const bits: ArrayBuffer = ecdhDeriveBits(normalized, base, length)
             //The key of another algorithm, made by the runtime of the bits
@@ -680,6 +867,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
                 keyData = new TextEncoder().encode(normalized.name === 'AES-KW' && raw.length % 8 !== 0 ? raw + ' '.repeat(8 - (raw.length % 8)) : raw)
             }
             checkCipherKey(normalized, wrappingKey, 'wrapKey')
+            const wrapping: CryptoKeyState | undefined = host.stateOf(wrappingKey)
+            if (normalized.name === 'AES-OCB' && wrapping?.secret) return ocbCipher('encrypt', normalized, wrapping, keyData instanceof ArrayBuffer || ArrayBuffer.isView(keyData) ? keyData : new Uint8Array(0))
             const carrier: unknown = await native('importKey', ['raw', keyData, CARRIER, true, ['sign']])
             return native('wrapKey', ['raw', carrier, wrappingKey, algorithm])
         },
@@ -702,8 +891,14 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             }
             const keyAlgorithm: NormalizedAlgorithm = normalize(unwrappedKeyAlgorithm, 'importKey')
             checkCipherKey(normalized, unwrappingKey, 'unwrapKey')
-            const carrier: unknown = await native('unwrapKey', ['raw', wrappedKey, unwrappingKey, unwrapAlgorithm, CARRIER, true, ['sign']])
-            let keyData: unknown = await native('exportKey', ['raw', carrier])
+            const unwrapping: CryptoKeyState | undefined = host.stateOf(unwrappingKey)
+            let keyData: unknown
+            if (normalized.name === 'AES-OCB' && unwrapping?.secret) {
+                keyData = ocbCipher('decrypt', normalized, unwrapping, wrappedKey as ArrayBuffer | ArrayBufferView)
+            } else {
+                const carrier: unknown = await native('unwrapKey', ['raw', wrappedKey, unwrappingKey, unwrapAlgorithm, CARRIER, true, ['sign']])
+                keyData = await native('exportKey', ['raw', carrier])
+            }
             if (format === 'jwk') {
                 try {
                     keyData = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(keyData as ArrayBuffer))
@@ -711,7 +906,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
                     throw domException('Invalid wrapped JWK key', 'DataError')
                 }
             }
-            if (!isJsAlgorithm(keyAlgorithm.name)) return native('importKey', [format, keyData, unwrappedKeyAlgorithm, extractable, usages])
+            if (!isJsAlgorithm(keyAlgorithm.name) && keyAlgorithm.name !== 'AES-OCB') return native('importKey', [format, keyData, unwrappedKeyAlgorithm, extractable, usages])
             return importKeySync(format, keyData, keyAlgorithm, extractable, usages)
         },
         encrypt: async (self: unknown, args: unknown[]): Promise<unknown> => cipher(self, args, 'encrypt'),
@@ -729,7 +924,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             const keyInfo: KeyInfo = info(key)
             if (keyInfo.type !== 'private') throw domException('key must be a private key', keyInfo.type === 'secret' ? 'NotSupportedError' : 'InvalidAccessError')
             if (!keyInfo.state) return native('getPublicKey', args)
-            const material: KeyMaterial = publicMaterial(keyInfo.state.material)
+            const material: KeyMaterial = publicMaterial(keyInfo.state.material!)
             return toCryptoKey(host.keyObject(material), material, [keyInfo.state.algorithm, true, usages])
         }
     }
@@ -785,10 +980,11 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
         }
         return check(operation, algorithm, length, additional)
     }
-    return {methods: methods, supports: supports, toCryptoKey: toCryptoKey}
+    return {methods: methods, supports: supports, toCryptoKey: toCryptoKey, secretToCryptoKey: secretToCryptoKey}
 
     /**
-     * An encryption or a decryption with a key made here: refused, as Node.js refuses a key of another algorithm
+     * An encryption or a decryption with a key made here or with AES-OCB: with an AES-OCB key, its cipher; with another
+     * key made here, refused, as Node.js refuses a key of another algorithm
      * @param self
      * @param args
      * @param operation
@@ -802,6 +998,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
         bufferSource(args[2], {prefix: prefix, context: '3rd argument'})
         const normalized: NormalizedAlgorithm = normalize(algorithm, operation)
         checkCipherKey(normalized, key, operation)
+        const state: CryptoKeyState | undefined = host.stateOf(key)
+        if (state?.secret) return ocbCipher(operation, normalized, state, args[2] as ArrayBuffer | ArrayBufferView)
         return native(operation, args)
     }
 

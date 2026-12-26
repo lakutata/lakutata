@@ -19,6 +19,10 @@ export interface WebCryptoFixture {
     usages?: string[]
     jwkPrivate?: Record<string, unknown>
     jwkPublic?: Record<string, unknown>
+    /**
+     * Whether a secret key is imported extractable (not the keys of HKDF)
+     */
+    extractable?: boolean
 }
 
 /**
@@ -60,6 +64,7 @@ export interface WebCryptoEnvironment {
     call(method: string, ...args: unknown[]): Promise<unknown>
     supports(...args: unknown[]): boolean
     keyObject(der: Uint8Array, type: 'spki' | 'pkcs8'): unknown
+    secretKeyObject(bytes: Uint8Array): unknown
     fromCryptoKey(key: unknown): unknown
     isCryptoKey(value: unknown): boolean
     isKeyObject(value: unknown): boolean
@@ -76,7 +81,8 @@ export const WEBCRYPTO_EVALUATOR: string = `async (env, fixtures, scenarios) => 
         const entry = keys[name] = {}
         if (fixture.pkcs8) entry.private = await env.call('importKey', 'pkcs8', Buffer.from(fixture.pkcs8, 'hex'), fixture.algorithm, true, fixture.privateUsages)
         if (fixture.spki) entry.public = await env.call('importKey', 'spki', Buffer.from(fixture.spki, 'hex'), fixture.algorithm, true, fixture.publicUsages)
-        if (fixture.raw) entry.secret = await env.call('importKey', 'raw', Buffer.from(fixture.raw, 'hex'), fixture.algorithm, true, fixture.usages)
+        if (fixture.raw) entry.secret = await env.call('importKey', fixture.algorithm === 'AES-OCB' ? 'raw-secret' : 'raw', Buffer.from(fixture.raw, 'hex'), fixture.algorithm, fixture.extractable ?? true, fixture.usages)
+        if (fixture.raw) entry.secretObject = env.secretKeyObject(Buffer.from(fixture.raw, 'hex'))
         if (fixture.pkcs8) entry.privateObject = env.keyObject(Buffer.from(fixture.pkcs8, 'hex'), 'pkcs8')
         if (fixture.spki) entry.publicObject = env.keyObject(Buffer.from(fixture.spki, 'hex'), 'spki')
     }
@@ -113,7 +119,7 @@ export const WEBCRYPTO_EVALUATOR: string = `async (env, fixtures, scenarios) => 
         if (env.isCryptoKey(value)) {
             const algorithm = Object.fromEntries(Object.entries(value.algorithm).sort(([a], [b]) => a < b ? -1 : 1))
             const shown = {type: value.type, extractable: value.extractable, algorithm: algorithm, usages: value.usages, same: value.algorithm === value.algorithm && value.usages === value.usages}
-            if (value.extractable && !opaque) shown.export = hex(await env.call('exportKey', value.type === 'secret' ? 'raw' : value.type === 'private' ? 'pkcs8' : 'spki', value))
+            if (value.extractable && !opaque) shown.export = hex(await env.call('exportKey', value.type === 'secret' ? (value.algorithm.name === 'AES-OCB' ? 'raw-secret' : 'raw') : value.type === 'private' ? 'pkcs8' : 'spki', value))
             const keyObject = env.fromCryptoKey(value)
             shown.keyObject = {type: keyObject.type, asymmetricKeyType: keyObject.asymmetricKeyType}
             //The secret keys are the runtime's (the keys deriveKey makes): their key objects as it makes them
@@ -184,12 +190,16 @@ export async function webCryptoFixtures(subtle: FixtureSubtle, iv: string): Prom
         kw: {algorithm: 'AES-KW', usages: ['wrapKey', 'unwrapKey'], generate: {name: 'AES-KW', length: 256}},
         gcm: {algorithm: 'AES-GCM', usages: ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'], generate: {name: 'AES-GCM', length: 256}},
         gcmEncrypt: {algorithm: 'AES-GCM', usages: ['encrypt', 'decrypt'], generate: {name: 'AES-GCM', length: 128}},
-        hmac: {algorithm: {name: 'HMAC', hash: 'SHA-256'}, usages: ['sign', 'verify'], generate: {name: 'HMAC', hash: 'SHA-256'}}
+        hmac: {algorithm: {name: 'HMAC', hash: 'SHA-256'}, usages: ['sign', 'verify'], generate: {name: 'HMAC', hash: 'SHA-256'}},
+        ocb: {algorithm: 'AES-OCB', usages: ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'], generate: {name: 'AES-OCB', length: 256}},
+        ocbEncrypt: {algorithm: 'AES-OCB', usages: ['encrypt', 'decrypt'], generate: {name: 'AES-OCB', length: 128}}
     }
     for (const [name, secret] of Object.entries(secrets)) {
         const generated = await subtle.generateKey(secret.generate, true, secret.usages)
-        keys[name] = {algorithm: secret.algorithm, usages: secret.usages, raw: hex(await subtle.exportKey('raw', generated))}
+        keys[name] = {algorithm: secret.algorithm, usages: secret.usages, raw: hex(await subtle.exportKey(secret.algorithm === 'AES-OCB' ? 'raw-secret' : 'raw', generated))}
     }
+    //A key of HKDF (its bytes, imported not extractable)
+    keys.hkdf = {algorithm: 'HKDF', usages: ['deriveKey', 'deriveBits'], raw: Buffer.from(Array.from({length: 32}, (_: unknown, index: number): number => index * 7 & 0xff)).toString('hex'), extractable: false}
     //The keys of the fixtures wrapped by Node.js, in the formats which wrap
     const wrapped: Record<string, string> = {}
     const imported = async (name: string, which: 'private' | 'public'): Promise<unknown> => {
@@ -460,6 +470,94 @@ export function webCryptoScenarios(fixtures: WebCryptoFixtures, seed: number, iv
         add('supports', ['encapsulateKey', 'ML-KEM-768', 'Ed448'])
         add('supports', ['deriveBits', {name: 'X448', public: key('x2', 'public')}, 100])
         add('supports', ['sign', {name: 'Ed448', context: 'text'}])
+    }
+
+    //AES-OCB: generated, imported, exported; its encryption; the keys it wraps and unwraps, the keys wrapped, unwrapped
+    //and derived as AES-OCB keys; the toCryptoKey of secret key objects; SubtleCrypto.supports
+    for (const [algorithm, extractable, usages] of [
+        [{name: 'AES-OCB', length: 128}, true, ['encrypt', 'decrypt']], [{name: 'aes-ocb', length: 256}, false, ['wrapKey', 'unwrapKey', 'encrypt', 'encrypt']], [{name: 'AES-OCB', length: 192}, true, ['decrypt']],
+        [{name: 'AES-OCB', length: 64}, true, ['encrypt']], [{name: 'AES-OCB', length: 512}, true, ['encrypt']], [{name: 'AES-OCB'}, true, ['encrypt']], [{name: 'AES-OCB', length: 70000}, true, ['encrypt']],
+        [{name: 'AES-OCB', length: 256}, true, []], [{name: 'AES-OCB', length: 256}, true, ['sign']], ['AES-OCB', true, ['encrypt']]
+    ] as [unknown, boolean, string[]][]) {
+        add('generateKey', [algorithm, extractable, usages], {opaque: true})
+    }
+    const ocbRaw: string = fixture('ocb').raw!
+    const k: string = Buffer.from(ocbRaw, 'hex').toString('base64url')
+    for (const [format, data, usages] of [
+        ['raw-secret', {$hex: ocbRaw}, ['encrypt', 'decrypt']], ['raw', {$hex: ocbRaw}, ['encrypt']], ['raw-secret', {$hex: ocbRaw.slice(2)}, ['encrypt']], ['raw-secret', {$buffer: ocbRaw.slice(0, 32)}, ['decrypt']],
+        ['raw-secret', {$view: ocbRaw.slice(0, 48)}, ['wrapKey']], ['pkcs8', {$hex: ocbRaw}, ['encrypt']], ['spki', {$hex: ocbRaw}, ['encrypt']], ['raw-secret', {$hex: ocbRaw}, []], ['raw-secret', {$hex: ocbRaw}, ['sign']],
+        ['raw-secret', {$hex: ocbRaw}, ['encrypt', 'encrypt', 'unwrapKey']],
+        ['jwk', {kty: 'oct', k: k}, ['encrypt']], ['jwk', {kty: 'oct', k: k, alg: 'A256OCB'}, ['encrypt']], ['jwk', {kty: 'oct', k: k, alg: 'A128OCB'}, ['encrypt']], ['jwk', {kty: 'oct', k: k, alg: 'A256GCM'}, ['encrypt']],
+        ['jwk', {kty: 'oct', k: k, use: 'enc'}, ['encrypt']], ['jwk', {kty: 'oct', k: k, use: 'sig'}, ['encrypt']], ['jwk', {kty: 'oct', k: k, use: 'sig'}, []], ['jwk', {kty: 'oct', k: k, key_ops: ['encrypt', 'decrypt']}, ['encrypt']],
+        ['jwk', {kty: 'oct', k: k, key_ops: ['decrypt']}, ['encrypt']], ['jwk', {kty: 'oct', k: k, ext: false}, ['encrypt']], ['jwk', {kty: 'RSA', k: k}, ['encrypt']], ['jwk', {k: k}, ['encrypt']], ['jwk', {kty: 'oct'}, ['encrypt']],
+        ['jwk', {kty: 'oct', k: k.slice(0, 10)}, ['encrypt']], ['jwk', {kty: 'oct', k: Buffer.from(ocbRaw.slice(0, 32), 'hex').toString('base64url'), alg: 'A128OCB'}, ['decrypt']]
+    ] as [string, unknown, string[]][]) {
+        const imported: string = add('importKey', [format, data, random() < 0.2 ? 'aes-ocb' : 'AES-OCB', true, usages])
+        if (format === 'raw-secret' && usages.length === 2) {
+            for (const exported of ['raw-secret', 'jwk', 'raw', 'pkcs8', 'spki']) add('exportKey', [exported, {$result: imported}])
+        }
+    }
+    add('exportKey', ['raw-secret', {$result: add('importKey', ['raw-secret', {$hex: ocbRaw}, 'AES-OCB', false, ['encrypt']])}])
+    //The encryption: IVs of 1 to 15 bytes, the tags, the additional data; its decryption, changed data, short data
+    for (let round: number = 0; round < 24; round++) {
+        const ivLength: number = [1, 7, 12, 12, 15, 0, 16][Math.floor(random() * 7)]
+        const tagLength: number | undefined = [64, 96, 128, undefined, undefined, 32, 300][Math.floor(random() * 7)]
+        const parameters: Record<string, unknown> = {name: random() < 0.2 ? 'aes-ocb' : 'AES-OCB', iv: {$hex: bytes(ivLength)}, ...tagLength === undefined ? {} : {tagLength: tagLength}, ...random() < 0.5 ? {additionalData: {$hex: bytes(Math.floor(random() * 40))}} : {}}
+        const which: string = random() < 0.5 ? 'ocb' : 'ocbEncrypt'
+        const data: string = bytes([0, 1, 16, 33, 100][Math.floor(random() * 5)])
+        const encrypted: string = add('encrypt', [parameters, key(which, 'secret'), {$hex: data}])
+        add('decrypt', [parameters, key(which, 'secret'), {$result: encrypted}])
+        //Bytes which are no ciphertext: the cause of the failure of Node.js's job may be an earlier error of OpenSSL's queue
+        add('decrypt', [parameters, key(which, 'secret'), {$hex: bytes(Math.floor(random() * 40))}], {native: true})
+    }
+    add('encrypt', [{name: 'AES-OCB', iv: {$hex: iv}}, key('gcm', 'secret'), {$hex: '00'}])
+    add('encrypt', [{name: 'AES-GCM', iv: {$hex: iv}}, key('ocb', 'secret'), {$hex: '00'}])
+    add('encrypt', [{name: 'AES-OCB'}, key('ocb', 'secret'), {$hex: '00'}])
+    add('encrypt', [{name: 'AES-OCB', iv: {$hex: iv}}, key('ed1'), {$hex: '00'}])
+    add('wrapKey', ['raw-secret', key('ocbEncrypt', 'secret'), key('ocbEncrypt', 'secret'), {name: 'AES-OCB', iv: {$hex: iv}}])
+    //AES-OCB wrapping the keys of each format; the AES-OCB keys wrapped by the runtime's algorithms
+    const ocbParameters = {name: 'AES-OCB', iv: {$hex: iv}}
+    for (const [format, wrapped, algorithm, usages] of [
+        ['jwk', key('ed1'), 'Ed448', ['sign']], ['pkcs8', key('ed1'), 'Ed448', ['sign']], ['spki', key('x1', 'public'), 'X448', []], ['raw', key('gcm', 'secret'), 'AES-GCM', ['encrypt']],
+        ['jwk', key('hmac', 'secret'), {name: 'HMAC', hash: 'SHA-256'}, ['sign']], ['raw-secret', key('ocbEncrypt', 'secret'), 'AES-OCB', ['encrypt']], ['jwk', key('ocbEncrypt', 'secret'), 'AES-OCB', ['decrypt']]
+    ] as [string, unknown, unknown, string[]][]) {
+        const result: string = add('wrapKey', [format, wrapped, key('ocb', 'secret'), ocbParameters])
+        add('unwrapKey', [format, {$result: result}, key('ocb', 'secret'), ocbParameters, algorithm, true, usages])
+        add('unwrapKey', [format, {$result: result}, key('ocb', 'secret'), {name: 'AES-OCB', iv: {$hex: bytes(12)}}, algorithm, true, usages], {native: true})
+    }
+    for (const [format, wrapping, algorithm] of [['raw-secret', key('kw', 'secret'), 'AES-KW'], ['jwk', key('kw', 'secret'), 'AES-KW'], ['raw-secret', key('gcm', 'secret'), {name: 'AES-GCM', iv: {$hex: iv}}], ['jwk', key('gcm', 'secret'), {name: 'AES-GCM', iv: {$hex: iv}}]] as [string, unknown, unknown][]) {
+        const result: string = add('wrapKey', [format, key('ocbEncrypt', 'secret'), wrapping, algorithm], {native: true})
+        add('unwrapKey', [format, {$result: result}, wrapping, algorithm, 'AES-OCB', true, ['encrypt', 'decrypt']], {native: true})
+        add('unwrapKey', [format, {$result: result}, wrapping, algorithm, 'AES-OCB', true, ['sign']], {native: true})
+    }
+    const oaepWrapped: string = add('wrapKey', ['raw-secret', key('ocb', 'secret'), key('oaep', 'public'), {name: 'RSA-OAEP'}], {opaque: true, native: true})
+    add('unwrapKey', ['raw-secret', {$result: oaepWrapped}, key('oaep'), {name: 'RSA-OAEP'}, {name: 'AES-OCB'}, false, ['decrypt']], {native: true})
+    add('wrapKey', ['raw', key('ocb', 'secret'), key('kw', 'secret'), 'AES-KW'])
+    //AES-OCB keys derived: of an X448 or X25519 agreement, of HKDF
+    const hkdf = {name: 'HKDF', hash: 'SHA-256', salt: {$hex: '0102'}, info: {$hex: ''}}
+    for (const [algorithm, base, derived, usages] of [
+        [{name: 'X448', public: key('x2', 'public')}, key('x1'), {name: 'AES-OCB', length: 256}, ['encrypt']], [{name: 'X448', public: key('x2', 'public')}, key('x1'), {name: 'aes-ocb', length: 128}, ['decrypt', 'encrypt']],
+        [{name: 'X25519', public: key('x25519', 'public')}, key('x25519'), {name: 'AES-OCB', length: 192}, ['decrypt']], [hkdf, key('hkdf', 'secret'), {name: 'AES-OCB', length: 128}, ['encrypt', 'decrypt']],
+        [hkdf, key('hkdf', 'secret'), {name: 'AES-OCB', length: 64}, ['encrypt']], [hkdf, key('hkdf', 'secret'), {name: 'AES-OCB'}, ['encrypt']], [hkdf, key('hkdf', 'secret'), {name: 'AES-OCB', length: 256}, []],
+        [hkdf, key('hkdf', 'secret'), {name: 'AES-OCB', length: 256}, ['sign']]
+    ] as [unknown, unknown, unknown, string[]][]) {
+        add('deriveKey', [algorithm, base, derived, random() < 0.5, usages])
+    }
+    //The toCryptoKey of the secret key objects
+    for (const name of ['ocb', 'gcm', 'hmac', 'kw']) {
+        for (const [algorithm, usages] of [['AES-OCB', ['encrypt', 'decrypt']], ['aes-ocb', ['wrapKey']], [{name: 'AES-OCB'}, []], ['AES-OCB', ['sign']], ['AES-OCB', ['encrypt', 'encrypt']], ['AES-GCM', ['encrypt']]] as [unknown, string[]][]) {
+            add('toCryptoKey', [key(name, 'secretObject'), algorithm, random() < 0.5, usages])
+        }
+    }
+    if (features.supports) {
+        for (const [operation, algorithm, extra] of [
+            ['generateKey', {name: 'AES-OCB', length: 256}], ['generateKey', {name: 'AES-OCB', length: 64}], ['generateKey', 'AES-OCB'], ['encrypt', {name: 'AES-OCB', iv: {$hex: iv}}], ['encrypt', {name: 'AES-OCB', iv: {$hex: bytes(16)}}],
+            ['decrypt', {name: 'AES-OCB', iv: {$hex: iv}, tagLength: 96}], ['decrypt', {name: 'AES-OCB', iv: {$hex: iv}, tagLength: 100}], ['importKey', 'AES-OCB'], ['exportKey', 'AES-OCB'], ['sign', 'AES-OCB'], ['digest', 'AES-OCB'],
+            ['wrapKey', {name: 'AES-OCB', iv: {$hex: iv}}, 'Ed448'], ['wrapKey', {name: 'AES-OCB', iv: {$hex: iv}}, 'AES-GCM'], ['wrapKey', 'AES-KW', 'AES-OCB'], ['unwrapKey', {name: 'AES-OCB', iv: {$hex: iv}}, 'X448'],
+            ['unwrapKey', {name: 'AES-GCM', iv: {$hex: iv}}, 'AES-OCB'], ['deriveKey', hkdf, {name: 'AES-OCB', length: 128}], ['deriveKey', {name: 'X448', public: key('x2', 'public')}, {name: 'AES-OCB', length: 64}], ['deriveKey', hkdf, 'AES-OCB']
+        ] as [string, unknown, unknown][]) {
+            add('supports', extra === undefined ? [operation, algorithm] : [operation, algorithm, extra])
+        }
     }
     return scenarios
 }
