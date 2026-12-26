@@ -64,6 +64,16 @@
         "default": "./dist/cjs/exports/Compat.js"
       }
     },
+    "./sm2": {
+      "import": {
+        "types": "./dist/types/exports/Sm2.d.ts",
+        "default": "./dist/esm/exports/Sm2.js"
+      },
+      "require": {
+        "types": "./dist/cjs/exports/Sm2.d.ts",
+        "default": "./dist/cjs/exports/Sm2.js"
+      }
+    },
     "./executable": {
       "default": "./dist/cjs/executable/Executable.js"
     },
