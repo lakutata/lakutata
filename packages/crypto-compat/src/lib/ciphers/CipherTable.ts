@@ -82,8 +82,9 @@ register(['chacha20'], {kind: 'chacha20', info: {mode: 'stream', name: 'chacha20
 for (const [bits, ccm, wrap, wrapPad, arc] of [[128, 896, 788, 897, 0], [192, 899, 789, 900, 20], [256, 902, 790, 903, 40]]) {
     const keyLength: number = bits / 8
     register([`aes-${bits}-ccm`, `id-aes${bits}-CCM`], {kind: 'ccm', info: {mode: 'ccm', name: `id-aes${bits}-ccm`, nid: ccm, blockSize: 1, ivLength: 12, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 7}`])
-    register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 5}`])
-    register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 8}`])
+    //The names of the provider of OpenSSL too (aes-128-wrap), which Node.js 24.24 takes and writes in the DEK-Info
+    register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 5}`, `aes-${bits}-wrap`])
+    register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 8}`, `aes-${bits}-wrap-pad`])
 }
 //AES-OCB (RFC 7253)
 for (const [bits, nid] of [[128, 958], [192, 959], [256, 960]]) register([`aes-${bits}-ocb`], {kind: 'ocb', info: {mode: 'ocb', name: `aes-${bits}-ocb`, nid: nid, blockSize: 16, ivLength: 12, keyLength: bits / 8}})

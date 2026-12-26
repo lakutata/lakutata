@@ -8,6 +8,7 @@ import {type BlockFunction} from './BlockModes.js'
 import {
     AUTHENTICATION_FAILURE,
     cipherFailure,
+    FINAL_FAILURE,
     invalidAuthTag,
     invalidIV,
     invalidKeyLength,
@@ -347,11 +348,12 @@ class Ccm128 {
 }
 
 /**
- * CCM (RFC 3610, NIST SP 800-38C) of AES and ARIA as node:crypto runs it on OpenSSL 3.0 to 3.5 (Node.js 18 to 24): the
- * CCM mode of OpenSSL ({@link Ccm128}), its provider (providers/implementations/ciphers/ciphercommon_ccm.c) and the
+ * CCM (RFC 3610, NIST SP 800-38C) of AES and ARIA as node:crypto runs it from Node.js 24.24 (OpenSSL 3.5.10): the CCM
+ * mode of OpenSSL ({@link Ccm128}), its provider (providers/implementations/ciphers/ciphercommon_ccm.c) and the
  * CipherBase of Node.js. The message is taken in one update, its length given with the additional data (setAAD's
- * plaintextLength), the tag of 4 to 16 bytes (an even number) required. A decryption gives its plaintext only when the
- * tag matches; otherwise its update gives nothing and its final throws.
+ * plaintextLength), the tag of 4 to 16 bytes (an even number) required; an encryption without the update encrypts an
+ * empty message at its final. A decryption takes a single update and gives its plaintext only when the tag matches;
+ * otherwise its update gives nothing and its final throws, as it does without the tag or the update.
  */
 export class CcmCipher implements CipherHandle {
 
@@ -370,6 +372,11 @@ export class CcmCipher implements CipherHandle {
     #open: boolean = true
 
     #pendingAuthFailure: boolean = false
+
+    /**
+     * Whether the decryption was given its update (a single one, failed or not)
+     */
+    #updated: boolean = false
 
     #tagState: 'unknown' | 'known' | 'passed' = 'unknown'
 
@@ -453,6 +460,8 @@ export class CcmCipher implements CipherHandle {
     public update(data: Uint8Array): Buffer {
         if (!this.#open) throw cipherFailure(UPDATE_FAILURE)
         if (data.length > this.#maxMessage) throw invalidMessageLength()
+        if (this.#decrypt && this.#updated) throw cipherFailure(UPDATE_FAILURE)
+        this.#updated = true
         if (this.#decrypt) this.#passTag()
         const output: Buffer | undefined = this.#payload(data)
         if (output) return output
@@ -468,9 +477,12 @@ export class CcmCipher implements CipherHandle {
         if (!this.#open) throw invalidState()
         this.#open = false
         if (this.#decrypt) {
-            if (this.#pendingAuthFailure) throw cipherFailure(AUTHENTICATION_FAILURE)
+            if (this.#tagState === 'unknown' || !this.#updated || this.#pendingAuthFailure) throw cipherFailure(AUTHENTICATION_FAILURE)
             return Buffer.alloc(0)
         }
+        //The message not given: an empty one, encrypted by the final of the provider (refused where another length was
+        //set)
+        if (this.#ivSet && !this.#tagSet && !this.#payload(new Uint8Array(0))) throw cipherFailure(AUTHENTICATION_FAILURE)
         if (!this.#tagSet) throw opensslError('ERR_OSSL_TAG_NOT_SET', 'error:1C800077:Provider routines::tag not set')
         const tag: Buffer | undefined = this.#ccm.tag(this.#tagLength)
         this.#tagSet = false
@@ -509,9 +521,10 @@ export class CcmCipher implements CipherHandle {
 }
 
 /**
- * AES key wrap, with padding (RFC 5649) or without (RFC 3394), as OpenSSL runs it behind node:crypto: each update wraps
- * (or unwraps) the data it is given, on its own; the IV is 8 bytes without padding (`a6a6a6a6a6a6a6a6` by RFC 3394), 4
- * with it (`a65959a6` by RFC 5649). Built on the blocks of a native AES-ECB.
+ * AES key wrap, with padding (RFC 5649) or without (RFC 3394), as node:crypto runs it from Node.js 24.24: a single
+ * update wraps (or unwraps) the data (an empty one counts, a failed one does not), the end comes after it; the IV is 8
+ * bytes without padding (`a6a6a6a6a6a6a6a6` by RFC 3394), 4 with it (`a65959a6` by RFC 5649). Built on the blocks of a
+ * native AES-ECB.
  */
 export class AesKeyWrap implements CipherHandle {
 
@@ -524,6 +537,11 @@ export class AesKeyWrap implements CipherHandle {
     readonly #padded: boolean
 
     #open: boolean = true
+
+    /**
+     * Whether the update was given: there is a single one
+     */
+    #updated: boolean = false
 
     /**
      * @param options
@@ -589,7 +607,17 @@ export class AesKeyWrap implements CipherHandle {
     }
 
     public update(data: Uint8Array): Buffer {
-        if (!this.#open) throw cipherFailure(UPDATE_FAILURE)
+        if (!this.#open || this.#updated) throw cipherFailure(UPDATE_FAILURE)
+        const output: Buffer = this.#wrapOrUnwrap(data)
+        this.#updated = true
+        return output
+    }
+
+    /**
+     * The output of the update
+     * @param data
+     */
+    #wrapOrUnwrap(data: Uint8Array): Buffer {
         if (!data.length) return Buffer.alloc(0)
         if (this.#padded) return this.#decrypt ? this.#unwrapPadded(data) : this.#wrapPadded(data)
         if (this.#decrypt) {
@@ -642,6 +670,8 @@ export class AesKeyWrap implements CipherHandle {
     public final(): Buffer {
         if (!this.#open) throw invalidState()
         this.#open = false
+        //The end without the update: OpenSSL has nothing to give
+        if (!this.#updated) throw cipherFailure(FINAL_FAILURE)
         return Buffer.alloc(0)
     }
 

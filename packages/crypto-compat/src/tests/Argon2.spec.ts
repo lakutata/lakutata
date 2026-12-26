@@ -5,6 +5,7 @@ import {execFile} from 'node:child_process'
 import {argon2, argon2Sync, type Argon2Algorithm, type Argon2Parameters} from '../exports/CryptoCompat.js'
 import {argon2Pool} from '../lib/argon2/Argon2Pool.js'
 import {WorkerPool} from '../lib/internal/WorkerPool.js'
+import {assertSameOutcome} from './support/Functional.js'
 
 /**
  * The argon2 of node:crypto (Node.js 24.7 and later), the reference
@@ -20,7 +21,7 @@ function outcome(call: () => Buffer): string {
         return call().toString('hex')
     } catch (error: unknown) {
         const {name, code, message} = error as Error & { code?: string }
-        return `${name} ${code} ${message}`
+        return `error ${name} ${code} ${message}`
     }
 }
 
@@ -52,7 +53,7 @@ describe('argon2', (): void => {
         }
     })
 
-    it('throws the errors of node:crypto for the invalid arguments', {skip: !native && 'node:crypto has no argon2'}, (): void => {
+    it('refuses the invalid arguments node:crypto refuses', {skip: !native && 'node:crypto has no argon2'}, (): void => {
         const base: Argon2Parameters = {message: 'password', nonce: Buffer.alloc(16, 2), parallelism: 4, tagLength: 32, memory: 64, passes: 3}
         const cases: [unknown, unknown][] = [
             ['argon2x', base], ['ARGON2ID', base], [5, base], [undefined, base], ['argon2id', undefined], ['argon2id', null], ['argon2id', 'text'],
@@ -65,7 +66,7 @@ describe('argon2', (): void => {
             ['argon2id', {...base, parallelism: 0, memory: 0}], ['argon2id', {...base, message: 5, nonce: 5}], ['argon2id', {...base, tagLength: 0, passes: 0}]
         ]
         for (const [algorithm, parameters] of cases) {
-            assert.strictEqual(outcome((): Buffer => argon2Sync(algorithm as Argon2Algorithm, parameters as Argon2Parameters)), outcome((): Buffer => native!(algorithm as string, parameters)), JSON.stringify({algorithm, parameters}))
+            assertSameOutcome(outcome((): Buffer => argon2Sync(algorithm as Argon2Algorithm, parameters as Argon2Parameters)), outcome((): Buffer => native!(algorithm as string, parameters)), JSON.stringify({algorithm, parameters}))
         }
     })
 

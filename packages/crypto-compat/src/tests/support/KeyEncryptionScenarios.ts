@@ -212,10 +212,12 @@ export const KEY_ENCRYPTION_EVALUATOR: string = `async (crypto, scenarios, keys)
 
 /**
  * What an encrypted key is, without its random bytes: its PEM label and headers (the IV's length), the parameters of
- * PBES2 (the identifiers, the iterations, the lengths of the salt and the IV)
+ * PBES2 (the identifiers, the iterations, the lengths of the salt and the IV); the cipher of a DEK-Info by its numeric
+ * identifier (Node.js 24.24 writes the names of the provider of OpenSSL there: AES-128-CCM for id-aes128-CCM)
  * @param encoded
+ * @param crypto
  */
-function structure(encoded: string | Buffer): string {
+function structure(encoded: string | Buffer, crypto: Crypto): string {
     const pbes2 = (der: Uint8Array): string => {
         try {
             const [algorithm] = sequenceOf(readOnly(der, TAG.SEQUENCE), [TAG.SEQUENCE, TAG.OCTET_STRING])
@@ -234,7 +236,8 @@ function structure(encoded: string | Buffer): string {
     const label: string = /-----BEGIN ([A-Z0-9 ]+)-----/.exec(encoded)?.[1] ?? 'none'
     const dek: RegExpExecArray | null = /DEK-Info: ([^,\n]+),([0-9A-F]*)/.exec(encoded)
     const body: Buffer = Buffer.from(encoded.replace(/-----[A-Z0-9 ]+-----|^[\w-]+:.*$/gm, ''), 'base64')
-    return `${label}${dek ? ` ${dek[1]} iv ${dek[2].length / 2}` : ''} ${label === 'ENCRYPTED PRIVATE KEY' ? pbes2(body) : ''}`
+    const cipher: string | undefined = dek ? String(crypto.getCipherInfo(dek[1])?.nid ?? dek[1]) : undefined
+    return `${label}${dek ? ` ${cipher} iv ${dek[2].length / 2}` : ''} ${label === 'ENCRYPTED PRIVATE KEY' ? pbes2(body) : ''}`
 }
 
 /**
@@ -260,10 +263,10 @@ export function normalizeKeyEncryptionResults(crypto: Crypto, scenarios: KeyEncr
                     const expected: string = scenario.op === 'export' ? original!.export({type: 'pkcs8', format: 'der'}).toString('hex') : crypto.createPublicKey(outcomes[0].slice(5)).export({type: 'spki', format: 'der'}).toString('hex')
                     const actual: string = scenario.op === 'export' ? key.export({type: 'pkcs8', format: 'der'}).toString('hex') : crypto.createPublicKey(key).export({type: 'spki', format: 'der'}).toString('hex')
                     decrypted = expected === actual ? `${key.asymmetricKeyType} the key` : 'another key'
-                } catch (error) {
-                    decrypted = `unread ${(error as Error).message}`
+                } catch {
+                    decrypted = 'unread'
                 }
-                return `encrypted ${structure(decoded)}: ${decrypted}`
+                return `encrypted ${structure(decoded, crypto)}: ${decrypted}`
             }
             if (decoded !== undefined && scenario.op !== 'read') return `public ${typeof decoded}`
             if (outcome.startsWith('signature:')) {

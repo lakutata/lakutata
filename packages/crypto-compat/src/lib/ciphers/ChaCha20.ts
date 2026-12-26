@@ -114,8 +114,8 @@ export class ChaChaStream {
 const ZEROS: Uint8Array = new Uint8Array(16)
 
 /**
- * ChaCha20-Poly1305 (RFC 8439), as OpenSSL runs it behind node:crypto: its output given by each update, the
- * additional data taken until the end (padded when the text starts, as OpenSSL pads it), the tag of 1 to 16 bytes
+ * ChaCha20-Poly1305 (RFC 8439), as OpenSSL 3.5.10 runs it behind node:crypto: its output given by each update, the
+ * additional data taken before the text (padded when the text starts, as OpenSSL pads it), the tag of 1 to 16 bytes
  * (16 by default)
  */
 export class ChaCha20Poly1305 implements CipherHandle {
@@ -220,6 +220,8 @@ export class ChaCha20Poly1305 implements CipherHandle {
     public setAAD(data: Uint8Array): boolean {
         if (!this.#open) return false
         if (!data.length) return true
+        //Not after the text
+        if (this.#textLength) return false
         this.#start().update(data)
         this.#aadLength += data.length
         this.#aadPending = true

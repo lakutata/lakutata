@@ -4,13 +4,14 @@
  * lacks: AES-OCB, AES-XTS, AES in CFB, ARIA, Camellia, ChaCha20-Poly1305, AES-CCM and the key wraps, under their names
  * and object identifiers; the encryption of the keys with every cipher; DSA; the decryption of PKCS #1 v1.5) and a
  * worker started from a string of code (the ciphers, DSA, PKCS #1 v1.5 and AES-OCB in crypto.subtle). The results are
- * compared as the tests of the package compare them, the differences of the runtime named as in SmScenarios.
+ * compared as the tests of the package compare them (functionally), the differences of the runtime named as in
+ * SmScenarios.
  */
 import crypto from 'node:crypto'
 import {createRequire} from 'node:module'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {runtimeDifference} from './SmScenarios.js'
+import {runtimeDifferences} from './SmScenarios.js'
 
 type AnyFunction = (...args: any[]) => any
 
@@ -75,6 +76,8 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
     const dsa = await support('DsaScenarios.js')
     const rsa = await support('RsaDecryptionScenarios.js')
     const digests = await support('KeyDigestScenarios.js')
+    const functional = await support('Functional.js') as { sameOutcome(actual: unknown, expected: unknown): boolean }
+    const reference = await support('Reference.js')
     const evaluate = (source: string): AnyFunction => new Function(`return ${source}`)()
     const encryptionKeys = encryption.keyEncryptionKeys(crypto)
     const dsaKeys = dsa.dsaKeys(crypto)
@@ -100,7 +103,7 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
     }
     const normalized = (results: Record<string, unknown>): Record<string, unknown> => ({
         ...results,
-        ciphers: (results.ciphers as string[][]).map((outcomes: string[], index: number): string[] => ciphers.afterFinalNormalized(input.ciphers[index], outcomes)),
+        ciphers: results.ciphers,
         encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, results.encryption),
         dsa: dsa.normalizeDsaResults(crypto, input.dsa.scenarios, dsaKeys, results.dsa),
         rsa: (results.rsa as string[]).map((outcome: string): string[] => [outcome]),
@@ -173,18 +176,15 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 if (mine.length !== theirs.length) differences.push(`${kind}: ${mine.length} results for ${theirs.length} scenarios`)
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const given: string[] = mine[index] ?? []
-                    if (JSON.stringify(outcomes) === JSON.stringify(given)) return
-                    //Bun's crypto.hash() taking an input Node.js refuses: the whole scenario (it goes on where Node.js stops)
-                    if (kind === 'hashes' && runtimeDifference(outcomes[0], given[0] ?? '') === 'Bun hash arguments') {
-                        runtime['Bun hash arguments'] = (runtime['Bun hash arguments'] ?? 0) + 1
-                        samples['Bun hash arguments'] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(given).slice(0, 200)}`
-                        return
-                    }
-                    const names: (string | undefined)[] = outcomes.map((entry: string, position: number): string | undefined => entry === given[position] ? 'same' : runtimeDifference(entry, given[position] ?? ''))
-                    if (outcomes.length === given.length && names.every((name: string | undefined): boolean => name !== undefined)) {
-                        for (const name of names.filter((entry: string | undefined): boolean => entry !== 'same')) {
-                            runtime[name!] = (runtime[name!] ?? 0) + 1
-                            samples[name!] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(given).slice(0, 200)}`
+                    //Bun's crypto.hash() taking an input Node.js refuses: the whole scenario (it goes on where Node.js
+                    //stops); a behaviour of Node.js 24.24 the Node.js of the tests lacks: left out, counted
+                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : undefined
+                    const bunHash: boolean = kind === 'hashes' && !functional.sameOutcome(given, outcomes) && /ERR_INVALID_ARG_TYPE The "input" argument must be/.test(outcomes[0] ?? '') && !/^error/.test(given[0] ?? '')
+                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : bunHash ? ['Bun hash arguments'] : runtimeDifferences(functional, outcomes, given)
+                    if (names) {
+                        for (const name of names) {
+                            runtime[name] = (runtime[name] ?? 0) + 1
+                            samples[name] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(given).slice(0, 200)}`
                         }
                         return
                     }

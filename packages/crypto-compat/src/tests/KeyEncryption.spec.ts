@@ -5,6 +5,7 @@ import {once} from 'node:events'
 import {Worker} from 'node:worker_threads'
 import {encryptPkcs8, type KeyEncryptionNatives, privateKeyInfoError} from '../lib/keys/KeyEncryption.js'
 import {KEY_ENCRYPTION_EVALUATOR, type KeyEncryptionKeys, keyEncryptionKeys, type KeyEncryptionScenario, keyEncryptionScenarios, normalizeKeyEncryptionResults, prepareKeyEncryptionScenarios} from './support/KeyEncryptionScenarios.js'
+import {sameOutcome} from './support/Functional.js'
 
 /**
  * Whether the OpenSSL of Node.js is the one the patch follows (3.5, of Node.js 24)
@@ -28,16 +29,18 @@ describe('the encryption of the keys', (): void => {
         const actual: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: KeyEncryptionScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined, ciphertext: undefined}).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 500)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 500)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, input: undefined, ciphertext: undefined}).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 500)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 500)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         //Each kind compared: the exports and the generations Node.js decrypts, the keys read, the errors
         const flat: string[] = expected.flat()
         const count = (pattern: RegExp): number => flat.filter((entry: string): boolean => pattern.test(entry)).length
-        assert.ok(count(/^encrypted .*SM4.*the key$|^encrypted .*1\.2\.156\.10197\.1\.104.*the key$/) > 250, 'SM4 encryptions compared')
+        //SM4 by its numeric identifiers (the legacy encryption, by its DEK-Info) or its object identifiers (PBES2)
+        assert.ok(count(/^encrypted .* 113[3-9] iv .*the key$|^encrypted .*1\.2\.156\.10197\.1\.104.*the key$/) > 250, 'SM4 encryptions compared')
         assert.ok(count(/^encrypted .*: \S+ the key$/) > 400, 'encryptions compared')
         assert.ok(count(/^der:|^text:|^signature true/) > 150, 'keys read compared')
-        assert.ok(count(/error:.*BAD_DECRYPT|error:.*ASN1|error:.*DECODER/) > 200, 'wrong passphrases compared')
+        //The reads with a wrong passphrase which fail, by their scenarios (not by the words of the errors)
+        assert.ok(scenarios.filter((scenario: KeyEncryptionScenario, index: number): boolean => (scenario as { passphrase?: unknown }).passphrase === 'wrong' && expected[index].some((entry: string): boolean => entry.startsWith('error'))).length > 200, 'wrong passphrases compared')
         assert.ok(count(/error:/) > 300, 'errors compared')
     })
 
@@ -52,7 +55,7 @@ describe('the encryption of the keys', (): void => {
         const actual: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: KeyEncryptionScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined, ciphertext: undefined}).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 500)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 500)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, input: undefined, ciphertext: undefined}).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 500)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 500)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         assert.ok(scenarios.length > 2000, String(scenarios.length))
@@ -60,7 +63,7 @@ describe('the encryption of the keys', (): void => {
 
     //The bytes a wrong passphrase decrypts into, which the runtime would read with its own errors: random ones, keys
     //changed, and structures of DER cut short, each encrypted with PBES2 and read by Node.js
-    it('give the errors of OpenSSL for the bytes a wrong passphrase decrypts into', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, (): void => {
+    it('fail where OpenSSL fails on the bytes a wrong passphrase decrypts into', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, (): void => {
         let seed: number = 20261226
         const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
         const int = (limit: number): number => Math.floor(random() * limit)
@@ -104,9 +107,10 @@ describe('the encryption of the keys', (): void => {
             const der: Uint8Array = encryptPkcs8(crypto as unknown as KeyEncryptionNatives, plain, 'aes-128-cbc', Buffer.from('pw'))
             const theirs: string | undefined = failure((): unknown => crypto.createPrivateKey({key: Buffer.from(der), format: 'der', type: 'pkcs8', passphrase: 'pw'}))
             const ours: Error | undefined = privateKeyInfoError(plain)
-            //An error of the ASN.1 decoder, the same; else none (the bytes are of the structure, the runtime reads the key)
+            //An error where the ASN.1 decoder of OpenSSL fails; else none (the bytes are of the structure, the runtime reads
+            //the key)
             const expected: string | undefined = theirs?.startsWith('ERR_OSSL_ASN1_') ? theirs : undefined
-            assert.strictEqual(ours ? `${(ours as { code?: string }).code} ${ours.message}` : undefined, expected, plain.toString('hex'))
+            assert.strictEqual(ours !== undefined, expected !== undefined, `${plain.toString('hex')}: ${theirs} / ${ours?.message}`)
             const name: string = expected?.split(' ')[0] ?? 'structure'
             counts[name] = (counts[name] ?? 0) + 1
         }

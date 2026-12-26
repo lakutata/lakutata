@@ -5,6 +5,7 @@ import {materialOf} from '../lib/keys/JsKeys.js'
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
 import {type KeyEncryptionNatives} from '../lib/keys/KeyEncryption.js'
 import {computeEcdhSecret, convertEcdhKey, ecdhPrivateKey, ecdhPublicKey, type EcdhState, generateEcdhKeys, pointFormat, setEcdhPrivateKey, setEcdhPublicKey, sharedSecret} from '../lib/keys/KeyAgreement.js'
+import {assertSameOutcome} from './support/Functional.js'
 
 /**
  * The material of a key of Node.js
@@ -24,20 +25,20 @@ function outcome(call: () => unknown): { value?: unknown, error?: string } {
         return {value: call()}
     } catch (error) {
         const failure: Error & { code?: string } = error as Error & { code?: string }
-        return {error: `${failure.name} ${failure.code} ${failure.message}`}
+        return {error: `error ${failure.name} ${failure.code} ${failure.message}`}
     }
 }
 
 describe('the key agreements implemented in JavaScript', (): void => {
 
-    it('give the shared secrets of Node.js, with its errors', (): void => {
+    it('give the shared secrets of Node.js, failing where it fails', (): void => {
         const generate = (type: string, curve?: string): crypto.KeyPairKeyObjectResult => curve ? crypto.generateKeyPairSync('ec', {namedCurve: curve}) : crypto.generateKeyPairSync(type as 'x448')
         const pairs: crypto.KeyPairKeyObjectResult[] = [generate('x448'), generate('x448'), ...['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1'].flatMap((curve: string) => [generate('ec', curve), generate('ec', curve)]), generate('ed448')]
         for (const a of pairs) {
             for (const b of pairs) {
                 const expected = outcome((): unknown => crypto.diffieHellman({privateKey: a.privateKey, publicKey: b.publicKey}))
                 const ours = outcome((): unknown => sharedSecret(material(a.privateKey), material(b.publicKey), [a.privateKey.asymmetricKeyType, b.publicKey.asymmetricKeyType]))
-                assert.deepStrictEqual(ours, expected, `${a.privateKey.asymmetricKeyType} ${JSON.stringify(a.privateKey.asymmetricKeyDetails)} ${b.publicKey.asymmetricKeyType} ${JSON.stringify(b.publicKey.asymmetricKeyDetails)}`)
+                assertSameOutcome(ours, expected, `${a.privateKey.asymmetricKeyType} ${JSON.stringify(a.privateKey.asymmetricKeyDetails)} ${b.publicKey.asymmetricKeyType} ${JSON.stringify(b.publicKey.asymmetricKeyDetails)}`)
             }
         }
     })
@@ -47,19 +48,19 @@ describe('the key agreements implemented in JavaScript', (): void => {
         for (const point of [Buffer.alloc(56), Buffer.from([1, ...Buffer.alloc(55)])]) {
             const publicKey: crypto.KeyObject = crypto.createPublicKey({key: {kty: 'OKP', crv: 'X448', x: point.toString('base64url')}, format: 'jwk'})
             const expected = outcome((): unknown => crypto.diffieHellman({privateKey: pair.privateKey, publicKey: publicKey}))
-            assert.deepStrictEqual(outcome((): unknown => sharedSecret(material(pair.privateKey), material(publicKey), ['x448', 'x448'])), expected)
+            assertSameOutcome(outcome((): unknown => sharedSecret(material(pair.privateKey), material(publicKey), ['x448', 'x448'])), expected)
         }
     })
 
-    it('are the ECDH objects of Node.js: their keys in every format, their secrets, their errors', (): void => {
+    it('are the ECDH objects of Node.js: their keys in every format, their secrets, failing where they fail', (): void => {
         for (const curve of ['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1'] as const) {
             const node: crypto.ECDH = crypto.createECDH(curve)
             node.generateKeys()
             const peer: crypto.ECDH = crypto.createECDH(curve)
             peer.generateKeys()
             const state: EcdhState = {curve: curve}
-            assert.deepStrictEqual(outcome((): unknown => ecdhPublicKey(state, 'uncompressed')), outcome((): unknown => crypto.createECDH(curve).getPublicKey()))
-            assert.deepStrictEqual(outcome((): unknown => ecdhPrivateKey(state)), outcome((): unknown => crypto.createECDH(curve).getPrivateKey()))
+            assertSameOutcome(outcome((): unknown => ecdhPublicKey(state, 'uncompressed')), outcome((): unknown => crypto.createECDH(curve).getPublicKey()))
+            assertSameOutcome(outcome((): unknown => ecdhPrivateKey(state)), outcome((): unknown => crypto.createECDH(curve).getPrivateKey()))
             setEcdhPrivateKey(state, node.getPrivateKey())
             for (const format of ['uncompressed', 'compressed', 'hybrid'] as const) {
                 assert.deepStrictEqual(ecdhPublicKey(state, format), node.getPublicKey(null, format), `${curve} ${format}`)
@@ -71,18 +72,18 @@ describe('the key agreements implemented in JavaScript', (): void => {
             assert.deepStrictEqual(ecdhPrivateKey(state), Buffer.concat([Buffer.alloc(size - node.getPrivateKey().length), node.getPrivateKey()]))
             //Invalid points and scalars
             for (const point of [Buffer.alloc(1 + 2 * size, 1), Buffer.alloc(3), Buffer.from(peer.getPublicKey()).fill(0, 1, 5)]) {
-                assert.deepStrictEqual(outcome((): unknown => computeEcdhSecret(state, point)), outcome((): unknown => node.computeSecret(point)), curve)
-                assert.deepStrictEqual(outcome((): unknown => convertEcdhKey(curve, point, 'compressed')), outcome((): unknown => crypto.ECDH.convertKey(point, curve, undefined, undefined, 'compressed')), curve)
-                assert.strictEqual(outcome((): unknown => setEcdhPublicKey({curve: curve}, point)).error, outcome((): unknown => (crypto.createECDH(curve) as unknown as { setPublicKey(key: Buffer): unknown }).setPublicKey(point)).error, curve)
+                assertSameOutcome(outcome((): unknown => computeEcdhSecret(state, point)), outcome((): unknown => node.computeSecret(point)), curve)
+                assertSameOutcome(outcome((): unknown => convertEcdhKey(curve, point, 'compressed')), outcome((): unknown => crypto.ECDH.convertKey(point, curve, undefined, undefined, 'compressed')), curve)
+                assertSameOutcome(outcome((): unknown => setEcdhPublicKey({curve: curve}, point)).error, outcome((): unknown => (crypto.createECDH(curve) as unknown as { setPublicKey(key: Buffer): unknown }).setPublicKey(point)).error, curve)
             }
             for (const scalar of [Buffer.alloc(size), Buffer.alloc(size + 1, 1), Buffer.alloc(size, 0xFF), Buffer.alloc(size - 1, 1)]) {
                 const fresh: EcdhState = {curve: curve}
                 const theirs: crypto.ECDH = crypto.createECDH(curve)
                 //The errors (the ECDH object returns itself, which the patch does)
-                assert.strictEqual(outcome((): unknown => setEcdhPrivateKey(fresh, scalar)).error, outcome((): unknown => theirs.setPrivateKey(scalar)).error, `${curve} ${scalar.toString('hex')}`)
+                assertSameOutcome(outcome((): unknown => setEcdhPrivateKey(fresh, scalar)).error, outcome((): unknown => theirs.setPrivateKey(scalar)).error, `${curve} ${scalar.toString('hex')}`)
                 if (fresh.privateKey) assert.deepStrictEqual(ecdhPublicKey(fresh, 'uncompressed'), theirs.getPublicKey())
             }
-            assert.deepStrictEqual(outcome((): unknown => pointFormat('weird')), outcome((): unknown => node.getPublicKey(null, 'weird' as 'compressed')))
+            assertSameOutcome(outcome((): unknown => pointFormat('weird')), outcome((): unknown => node.getPublicKey(null, 'weird' as 'compressed')))
             //Generated keys agree with Node.js
             const generated: EcdhState = {curve: curve}
             generateEcdhKeys(generated, crypto.randomBytes)

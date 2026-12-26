@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import {once} from 'node:events'
 import {Worker} from 'node:worker_threads'
 import {KEY_DIGEST_EVALUATOR, type KeyDigestKeys, keyDigestKeys, type KeyDigestScenario, keyDigestScenarios, normalizeKeyDigestResults, prepareKeyDigestScenarios, REFUSED_DIGESTS} from './support/KeyDigestScenarios.js'
+import {sameOutcome} from './support/Functional.js'
 
 /**
  * Whether the OpenSSL of Node.js is the one the patch follows (3.5, of Node.js 24): the one of Node.js 18 and 22 (3.0)
@@ -28,7 +29,7 @@ describe('the digests the runtime lacks, with keys', (): void => {
         const actual: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: KeyDigestScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         //Each kind compared: errors, signatures Node.js checks, checks, ciphertexts Node.js decrypts
@@ -53,7 +54,7 @@ describe('the digests the runtime lacks, with keys', (): void => {
         const actual: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: KeyDigestScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         assert.ok(scenarios.length > 600, String(scenarios.length))
@@ -71,7 +72,7 @@ describe('the digests the runtime lacks, with keys', (): void => {
             const actual: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, results)
             const differences: string[] = []
             scenarios.forEach((scenario: KeyDigestScenario, index: number): void => {
-                if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
+                if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
             })
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
             const flat: string[] = expected.flat()

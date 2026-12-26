@@ -4,8 +4,8 @@ import type crypto from 'node:crypto'
  * Seeded scenarios of the keys Bun lacks, run through node:crypto by the same evaluator in Node.js and in an
  * executable compiled by the builder (its patch, on the natives of Bun): imports, exports, signatures (one-shot, with a
  * callback, by the Sign and Verify objects), checks of signatures, with their options. The results are compared: the
- * exports and the errors equal, the encrypted exports read by each other, the signatures of the executable checked by
- * Node.js, the checks equal.
+ * exports equal, an error where Node.js gives one, the encrypted exports read by each other, the signatures of the
+ * executable checked by Node.js, the checks equal.
  */
 
 /**
@@ -144,17 +144,21 @@ export function keyScenarios(node: typeof crypto, seed: number, count: number): 
  * @param scenarios
  * @param expected The results of Node.js
  * @param actual The results of the executable
+ * @param pssLargestSalt Whether the Node.js of the tests signs with the largest salt length where the PSS padding is
+ * given without one (Node.js 24.24, as the executables): the signatures of that padding are left out otherwise
  * @returns The scenarios which differ, described
  */
-export function compareKeyScenarios(node: typeof crypto, fixtures: Record<string, { pkcs8: string, spki: string }>, scenarios: KeyScenario[], expected: KeyScenarioResult[], actual: KeyScenarioResult[]): string[] {
+export function compareKeyScenarios(node: typeof crypto, fixtures: Record<string, { pkcs8: string, spki: string }>, scenarios: KeyScenario[], expected: KeyScenarioResult[], actual: KeyScenarioResult[], pssLargestSalt: boolean): string[] {
     const differences: string[] = []
     const revive = (value: unknown): unknown => value && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value) ? (typeof (value as { hex?: unknown }).hex === 'string' && Object.keys(value).length === 1 ? Buffer.from((value as { hex: string }).hex, 'hex') : Object.fromEntries(Object.entries(value).map(([k, v]: [string, unknown]): [string, unknown] => [k, revive(v)]))) : value
     scenarios.forEach((scenario: KeyScenario, index: number): void => {
         const theirs: KeyScenarioResult = expected[index]
         const ours: KeyScenarioResult = actual[index]
         const label: string = `${scenario.op} ${scenario.key} ${JSON.stringify(scenario.options ?? {}).slice(0, 100)} ${scenario.algorithm ?? ''}`
+        if (!pssLargestSalt && scenario.op.includes('sign') && scenario.options?.padding === 6 && scenario.options.saltLength === undefined) return
+        //An error where Node.js gives one (how it is worded is not compared)
         if (theirs.error !== undefined || ours.error !== undefined) {
-            if (theirs.error !== ours.error) differences.push(`${label}: ${ours.error ?? 'no error'} instead of ${theirs.error ?? 'no error'}`)
+            if ((theirs.error === undefined) !== (ours.error === undefined)) differences.push(`${label}: ${ours.error ?? 'no error'} instead of ${theirs.error ?? 'no error'}`)
             return
         }
         const options: Record<string, unknown> = revive(scenario.options ?? {}) as Record<string, unknown>

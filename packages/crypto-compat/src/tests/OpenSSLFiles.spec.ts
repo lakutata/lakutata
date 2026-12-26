@@ -11,6 +11,7 @@ import {exportKey, materialOf, type KeyContext} from '../lib/keys/JsKeys.js'
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
 import {type KeyEncryptionNatives} from '../lib/keys/KeyEncryption.js'
 import {mayBeJsKey} from '../lib/keys/Routing.js'
+import {assertSameOutcome} from './support/Functional.js'
 
 /**
  * Whether the OpenSSL of Node.js is the one the patch follows (3.5, of Node.js 24)
@@ -122,14 +123,14 @@ describe('the key files of the openssl command', (): void => {
                         const key = crypto.createPrivateKey({key: files[name], passphrase: passphrase})
                         return key.asymmetricKeyType + ' ' + key.export({type: 'pkcs8', format: 'der'}).toString('hex')
                     } catch (error) {
-                        return error.code + ' ' + error.message
+                        return 'error ' + error.code + ' ' + error.message
                     }
                 }),
                 (() => {
                     try {
                         return crypto.createPublicKey({key: files[name], passphrase: 'pw'}).export({type: 'spki', format: 'der'}).toString('hex')
                     } catch (error) {
-                        return error.code + ' ' + error.message
+                        return 'error ' + error.code + ' ' + error.message
                     }
                 })()
             ])`
@@ -139,7 +140,7 @@ describe('the key files of the openssl command', (): void => {
             const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {source: source, scenarios: names, keys: files}})
             const [actual] = await once(worker, 'message') as [string[][]]
             await worker.terminate()
-            assert.deepStrictEqual(actual, expected)
+            assertSameOutcome(actual, expected)
             assert.ok(expected.flat().filter((entry: string): boolean => /^(rsa|ed448|undefined) 30/.test(entry)).length >= 9, 'keys read')
         } finally {
             rmSync(directory, {recursive: true, force: true})

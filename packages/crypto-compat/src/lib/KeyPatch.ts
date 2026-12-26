@@ -161,6 +161,30 @@ function signatureOptions(key: unknown): Implementations.SignatureOptions {
 }
 
 /**
+ * The key argument of a signature with the salt length Node.js 24.24 gives PSS by default: the largest one
+ * (RSA_PSS_SALTLEN_MAX_SIGN, -2, which checks any salt length) where the PSS padding is given without one; the
+ * argument itself otherwise
+ * @param key
+ */
+function withPssSaltDefault(key: unknown): unknown {
+    if (key === null || typeof key !== 'object' || ArrayBuffer.isView(key)) return key
+    const {padding, saltLength} = key as { padding?: unknown, saltLength?: unknown }
+    if (padding !== 6 || saltLength !== undefined) return key
+    return Object.assign(Object.create(Object.getPrototypeOf(key)), key, {saltLength: -2})
+}
+
+/**
+ * The signature given to crypto.verify(), as Node.js 24.24 takes it: bytes, an ArrayBuffer, or a string (its UTF-8
+ * bytes); any other value as it is, for the errors of the runtime
+ * @param signature
+ */
+function signatureInput(signature: unknown): unknown {
+    if (typeof signature === 'string') return Buffer.from(signature, 'utf8')
+    if (signature instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && signature instanceof SharedArrayBuffer)) return new Uint8Array(signature)
+    return signature
+}
+
+/**
  * Whether a value is a string or bytes (isStringOrBuffer of Node.js)
  * @param value
  */
@@ -809,7 +833,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //A digest the runtime lacks, or refuses for the type of the key: every key signs and checks here, the runtime's own
     //on the digest of the patch; a digest given by its object identifier, by its name
     crypto.sign = shaped(native.sign, (self: unknown, input: any[]): unknown => served((): unknown => {
-        const args: any[] = input.length ? [named(input[0]), ...input.slice(1)] : input
+        const args: any[] = input.length ? [named(input[0]), input[1], withPssSaltDefault(input[2]), ...input.slice(3)] : input
         const [algorithm, data, given, callback] = args
         const lacking: boolean = lacksDigest(algorithm) || refusedFor(algorithm, given, 'private')
         const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'private') : undefined
@@ -838,7 +862,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true, algorithm))
     }))
     crypto.verify = shaped(native.verify, (self: unknown, input: any[]): unknown => served((): unknown => {
-        const args: any[] = input.length ? [named(input[0]), ...input.slice(1)] : input
+        const args: any[] = input.length ? [named(input[0]), input[1], withPssSaltDefault(input[2]), signatureInput(input[3]), ...input.slice(4)] : input
         const [algorithm, data, given, signature, callback] = args
         const lacking: boolean = lacksDigest(algorithm) || refusedFor(algorithm, given, 'public')
         const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'public') : undefined
@@ -848,7 +872,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
         const bytes: Uint8Array = bytesOf(data, 'data')
         const options: Implementations.SignatureOptions = signatureOptions(key)
-        if (!ArrayBuffer.isView(signature)) throw invalidArgType('signature', 'an instance of Buffer, TypedArray, or DataView', signature)
+        if (!ArrayBuffer.isView(signature)) throw invalidArgType('signature', 'of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView', input[3])
         const signatureBytes: Uint8Array = new Uint8Array(signature.buffer, signature.byteOffset, signature.byteLength)
         const material: KeyMaterial | undefined = materialOf(key, 'consumePublic')
         if (material) return deliver(callback, (): boolean => implementation().verifyData(natives, algorithm, bytes, material, signatureBytes, options))
@@ -945,12 +969,13 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const signsInOneShot = (material: KeyMaterial | undefined, runtime: Implementations.NativeSigningKey | undefined): boolean => material ? material.kind === 'ed448' : runtime!.asymmetricKeyType === 'ed25519' || runtime!.asymmetricKeyType === 'ed448'
     //Whether an object signs or checks here whatever its key: on a digest the runtime lacks, or once it did here
     const ours = (entry: SignEntry | undefined): boolean => !!entry && (!!entry.carrier || !!entry.finished)
-    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
+    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, input: any[]): MethodResult => served((): MethodResult => {
+        const args: any[] = input.length ? [withPssSaltDefault(input[0]), ...input.slice(1)] : input
         const [given, encoding] = args
         //A padding the runtime refuses (X9.31, PSS with the largest salt): signed here on the digest of the object
         const refused: boolean = !ours(entry) && !!entry?.hash && !!given && refusedFor(entry.algorithm, given, 'private')
         const dsa: Implementations.NativeSigningKey | undefined = !ours(entry) && !refused && given && !mayBeOurs(given) ? dsaKey(given, 'private') : undefined
-        if (!ours(entry) && !refused && !dsa && (!given || !mayBeOurs(given))) return undefined
+        if (!ours(entry) && !refused && !dsa && (!given || !mayBeOurs(given))) return given === input[0] ? undefined : {args: args}
         if (!given) throw nodeError(Error, 'ERR_CRYPTO_SIGN_KEY_REQUIRED', 'No key provided to sign')
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePrivate')
@@ -967,7 +992,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false, entry!.algorithm)
         return {value: encoded(signature, encoding)}
     }))
-    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
+    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, input: any[]): MethodResult => served((): MethodResult => {
+        const args: any[] = input.length ? [withPssSaltDefault(input[0]), ...input.slice(1)] : input
         const [given, signature, encoding] = args
         //The key checked before the signature, as Node.js checks them (Bun's own Verify checks the signature first)
         if (!ours(entry) && typeof signature !== 'string' && !ArrayBuffer.isView(signature)) {
@@ -977,7 +1003,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         }
         const refused: boolean = !ours(entry) && !!entry?.hash && refusedFor(entry.algorithm, given, 'public')
         const dsa: Implementations.NativeSigningKey | undefined = !ours(entry) && !refused && !mayBeOurs(given) ? dsaKey(given, 'public') : undefined
-        if (!ours(entry) && !refused && !dsa && !mayBeOurs(given)) return undefined
+        if (!ours(entry) && !refused && !dsa && !mayBeOurs(given)) return given === input[0] ? undefined : {args: args}
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePublic')
         const dsaHere: Implementations.NativeSigningKey | undefined = dsa || (!material && !ours(entry) && !refused ? dsaKey(given, 'public') : undefined)

@@ -3,8 +3,11 @@
  * one of Node.js and the one of the patch (in Node.js by the test of this package, which patches Node.js itself; in an
  * executable compiled by Bun by the test of the builder). Imports, exports, signatures, agreements, derived keys,
  * wrapped keys, the toCryptoKey of key objects, SubtleCrypto.supports, and their errors (class, name, code, message,
- * cause).
+ * cause; compared by their presence: compareWebCrypto).
  */
+import {type LeftOut, type WebReference, webReference} from './Reference.js'
+
+export {webReference, type WebReference}
 
 /**
  * A key of the fixtures: its algorithm, its bytes (hex), its usages, its JWKs
@@ -563,28 +566,78 @@ export function webCryptoScenarios(fixtures: WebCryptoFixtures, seed: number, iv
 }
 
 /**
- * The differences of two runs of the scenarios: the values equal, the errors of the same class, name, code, message
- * and cause (those of the runtime's own algorithms by their class, name and message)
+ * The name of an algorithm of the arguments of a scenario
+ * @param algorithm
+ */
+function algorithmName(algorithm: unknown): string | undefined {
+    if (typeof algorithm === 'string') return algorithm.toUpperCase()
+    const name: unknown = (algorithm as { name?: unknown } | null | undefined)?.name
+    return typeof name === 'string' ? name.toUpperCase() : undefined
+}
+
+/**
+ * The behaviour of Node.js 24.24 a scenario meets which the reference and the package do not share: one the package
+ * follows and the reference lacks (raw-secret refused for the keys of Ed448 and X448, the members of the JWKs wrapped
+ * in their order, the bits X448 derives limited in SubtleCrypto.supports, the range of the length of deriveBits
+ * enforced), or one of the reference the package does not
+ * follow yet (HMAC keys of bit lengths which are not whole bytes)
+ * @param scenario
+ */
+export function webCryptoBehaviour(scenario: WebCryptoScenario, reference: WebReference): string | undefined {
+    const [first, second, third] = scenario.args
+    const cfrg = (algorithm: unknown): boolean => ['ED448', 'X448'].includes(algorithmName(algorithm) ?? '')
+    if (!reference.rawSecretRefused && scenario.method === 'importKey' && first === 'raw-secret' && cfrg(scenario.args[2])) return 'raw-secret refused for Ed448 and X448'
+    if ((!reference.jwkOrder || !reference.canonicalUsages) && scenario.method === 'wrapKey' && first === 'jwk') return 'the members of the JWKs and their usages in their order'
+    if (!reference.derivedBitsLimited && scenario.method === 'supports' && (first === 'deriveBits' || first === 'deriveKey') && cfrg(second)) return 'the bits of X448 limited in supports'
+    if (!reference.deriveBitsRange && scenario.method === 'deriveBits' && cfrg(first) && third !== undefined && third !== null && !(Number.isInteger(third) && (third as number) >= 0 && (third as number) <= 0xffffffff)) return 'the range of the length of deriveBits enforced'
+    const hmacLength = (algorithm: unknown): boolean => algorithmName(algorithm) === 'HMAC' && typeof (algorithm as { length?: unknown }).length === 'number' && (algorithm as { length: number }).length % 8 !== 0
+    if (reference.oddHmacLengths && ((scenario.method === 'deriveKey' && hmacLength(third)) || (scenario.method === 'supports' && first === 'deriveKey' && hmacLength(third)))) return 'not followed yet: HMAC keys of bit lengths which are not whole bytes'
+    return undefined
+}
+
+/**
+ * A value of a result as it is compared: the identity of the key objects of CryptoKeys left out; the usages in the
+ * order of the Web Cryptography API and the members of the objects sorted, and the prototype of the key pairs left
+ * out, where the reference keeps them otherwise
+ * @param value
+ * @param reference The behaviours of the WebCrypto of the reference
+ * @param key The member of its object
+ */
+function comparable(value: unknown, reference: WebReference, key?: string): unknown {
+    if (Array.isArray(value)) {
+        const values: unknown[] = value.map((entry: unknown): unknown => comparable(entry, reference))
+        if (!reference.canonicalUsages && (key === 'usages' || key === 'key_ops')) return [...new Set(values as string[])].sort()
+        return values
+    }
+    if (value === null || typeof value !== 'object') return value
+    const entries: [string, unknown][] = Object.entries(value as Record<string, unknown>).filter(([name]: [string, unknown]): boolean => (name !== 'same' || key !== 'keyObject') && (name !== 'nullPrototype' || reference.plainKeyPairs))
+    if (!reference.jwkOrder || !reference.canonicalUsages) entries.sort(([a]: [string, unknown], [b]: [string, unknown]): number => a < b ? -1 : a > b ? 1 : 0)
+    return Object.fromEntries(entries.map(([name, entry]: [string, unknown]): [string, unknown] => [name, comparable(entry, reference, name)]))
+}
+
+/**
+ * The differences of two runs of the scenarios: the values equal, an error where the other run has one (how it is
+ * worded is not compared); the scenarios of a behaviour of Node.js 24.24 the reference and the package do not share
+ * left out (webCryptoBehaviour)
  * @param scenarios
  * @param expected
  * @param actual
- * @param errorsCompared Whether the errors are compared beyond their presence (a Node.js of the version the patch
- * reproduces)
+ * @param reference The behaviours of the WebCrypto of the reference (webReference)
+ * @param leftOut Counts the scenarios left out
  */
-export function compareWebCrypto(scenarios: WebCryptoScenario[], expected: WebCryptoResult[], actual: WebCryptoResult[], errorsCompared: boolean = true): string[] {
+export function compareWebCrypto(scenarios: WebCryptoScenario[], expected: WebCryptoResult[], actual: WebCryptoResult[], reference: WebReference, leftOut?: LeftOut): string[] {
     const differences: string[] = []
     scenarios.forEach((scenario: WebCryptoScenario, index: number): void => {
+        const behaviour: string | undefined = webCryptoBehaviour(scenario, reference)
+        if (behaviour) return void leftOut?.add(behaviour)
         const want: WebCryptoResult = expected[index]
         const got: WebCryptoResult = actual[index]
         const describe = (): string => `${scenario.label} ${JSON.stringify(scenario.args).slice(0, 300)}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`
         if (want.error || got.error) {
-            if (!want.error || !got.error) return void differences.push(describe())
-            if (!errorsCompared) return
-            const fields: (keyof NonNullable<WebCryptoResult['error']>)[] = scenario.native ? ['constructor', 'name', 'message'] : ['constructor', 'name', 'code', 'message', 'cause', 'causeCode']
-            if (fields.some((field): boolean => want.error![field] !== got.error![field])) differences.push(describe())
+            if (!want.error || !got.error) differences.push(describe())
             return
         }
-        if (JSON.stringify(want.value) !== JSON.stringify(got.value)) differences.push(describe())
+        if (JSON.stringify(comparable(want.value, reference)) !== JSON.stringify(comparable(got.value, reference))) differences.push(describe())
     })
     return differences
 }

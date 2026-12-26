@@ -61,63 +61,37 @@ const WORKER: string = `(input) => {
 }`
 
 /**
- * The differences of the runtime: an error where Node.js gives another of the same meaning, the runtime's own; named
+ * The differences of the runtime of the executables which are its own, named: results where Node.js gives others (the
+ * errors are compared by their presence, not by their words: support/Functional of @lakutata/crypto-compat)
  * @param expected
  * @param actual
  */
 export function runtimeDifference(expected: string, actual: string): string | undefined {
-    const error = (entry: string): { name: string, code: string, message: string } | undefined => {
-        const match: RegExpExecArray | null = /^(?:callback )?(?:callback:)?error[: ](\w+) (\S+) ([\s\S]*)$/.exec(entry)
-        return match ? {name: match[1], code: match[2], message: match[3]} : undefined
-    }
-    const theirs = error(expected), ours = error(actual)
     //Bun's crypto.hash() takes inputs Node.js refuses (an ArrayBuffer…), or checks its options first
-    if (theirs?.code === 'ERR_INVALID_ARG_TYPE' && theirs.message.startsWith('The "input" argument must be')) return 'Bun hash arguments'
+    if (/^(?:callback )?(?:callback:)?error[: ]\w+ ERR_INVALID_ARG_TYPE The "input" argument must be/.test(expected) && !/^(?:callback )?(?:callback:)?error/.test(actual)) return 'Bun hash arguments'
     //Bun's Hmac digested again gives an empty Buffer where Node.js gives an empty string
     if (expected === 'string:' && actual === 'buffer:') return 'Bun Hmac digest'
-    if (!theirs || !ours) return undefined
-    //Bun's own checks of the arguments of its operations (its keys with its digests): their texts, their order
-    if (theirs.code === 'ERR_INVALID_ARG_TYPE' && ours.code === 'ERR_INVALID_ARG_TYPE') {
-        if (/must be of type ArrayBuffer, Buffer, TypedArray, DataView, string|"signature" argument must be of type string or an instance of ArrayBuffer/.test(ours.message)) return theirs.message.split('"')[1] === ours.message.split('"')[1] ? 'Bun argument message' : 'Bun argument order'
-    }
-    //Bun's own errors, whose code is not an enumerable member (the members listed at the end of the message)
-    const members: RegExp = / \[[^\]]*\]$/
-    if (theirs.name === ours.name && theirs.code === ours.code && members.test(theirs.message) && theirs.message.replace(members, '') === ours.message.replace(members, '')) return 'Bun error members'
-    //Bun's Sign and Verify objects refuse the digests of variable length (SHAKE) when created; Node.js takes them and fails
-    //in sign() and verify(), with OpenSSL's malloc failure
-    if (theirs.code === 'ERR_OSSL_CRYPTO_MALLOC_FAILURE' && ours.code === 'ERR_CRYPTO_INVALID_DIGEST' && /^Invalid digest: shake/i.test(ours.message)) return 'Bun SHAKE Sign object'
-    //OpenSSL's own failures without a code where BoringSSL names them
-    if (theirs.code === 'undefined' && theirs.message === 'error:00000000:lib(0)::reason(0)') return 'OpenSSL without a code'
-    //Bun's WebCrypto has no P-224
-    if (theirs.message === 'Unrecognized namedCurve' && ours.message === 'Invalid keyData') return 'Bun WebCrypto P-224'
-    //Bun reads the legacy PEM blocks of its own ciphers, and asks a passphrase as Node.js does for DER
-    if (theirs.code === 'ERR_OSSL_CRYPTO_INTERRUPTED_OR_CANCELLED' && ours.code === 'ERR_MISSING_PASSPHRASE') return 'Bun missing passphrase'
-    //The errors of BoringSSL: their class and code alone (the errors of Node.js given to a callback have no code: their
-    //reason then, OpenSSL's and BoringSSL's in their own spellings)
-    if (ours.message.includes('OPENSSL_internal')) {
-        if (theirs.name === ours.name && theirs.code === ours.code) return 'BoringSSL message'
-        const reason = (message: string, separator: string): string => (message.split(separator).pop() ?? '').trim().toUpperCase().replace(/ /g, '_')
-        if (theirs.code === 'undefined' && reason(theirs.message, '::') === reason(ours.message, ':')) return 'BoringSSL message'
-        //Bytes both refuse as a key (those of a key Bun decrypts itself with a wrong passphrase): an error of OpenSSL's
-        //decoders, whose reason depends on the bytes (ASN.1, DECODER routines), and BoringSSL's decode error
-        if (theirs.code.startsWith('ERR_OSSL_') && ours.code === 'ERR_OSSL_EVP_DECODE_ERROR') return 'BoringSSL key data'
-        //Ed25519 with a digest: OpenSSL refuses the digest, BoringSSL the command
-        if (ours.code === 'ERR_OSSL_EVP_COMMAND_NOT_SUPPORTED' && theirs.message.endsWith('invalid digest')) return 'BoringSSL Ed25519 digest'
-        const pairs: Record<string, string> = {
-            'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE ERR_OSSL_EVP_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE': 'BoringSSL padding',
-            'ERR_OSSL_INVALID_PADDING_MODE ERR_OSSL_EVP_INVALID_PADDING_MODE': 'BoringSSL padding',
-            //A key too small for OAEP on its digest: BoringSSL names the size of the key, OpenSSL the size of the data
-            'ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE ERR_OSSL_RSA_KEY_SIZE_TOO_SMALL': 'BoringSSL message',
-            'ERR_OSSL_EVP_INVALID_OPERATION ERR_OSSL_EVP_INVALID_OPERATION': 'BoringSSL message',
-            'ERR_OSSL_UNSUPPORTED ERR_OSSL_PEM_NO_START_LINE': 'BoringSSL key data',
-            'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM': 'BoringSSL key type',
-            'ERR_OSSL_EVP_PROVIDER_SIGNATURE_NOT_SUPPORTED ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE': 'BoringSSL key type'
-        }
-        return pairs[`${theirs.code} ${ours.code}`] ?? `BoringSSL ${theirs.code} ${ours.code}`
-    }
-    //The messages of the engines (V8, JavaScriptCore) for a property of undefined
-    if (theirs.name === 'TypeError' && ours.name === 'TypeError' && theirs.code === 'undefined' && ours.code === 'undefined') return 'engine message'
     return undefined
+}
+
+/**
+ * Compare the outcomes of a scenario of the executable with those of Node.js: the same, functionally (support/Functional
+ * of @lakutata/crypto-compat); else each of its differences a difference of the runtime, named; undefined otherwise
+ * @param functional
+ * @param expected
+ * @param actual
+ */
+export function runtimeDifferences(functional: { sameOutcome(actual: unknown, expected: unknown): boolean }, expected: string[], actual: string[]): string[] | undefined {
+    if (functional.sameOutcome(actual, expected)) return []
+    if (expected.length !== actual.length) return undefined
+    const names: string[] = []
+    for (const [position, entry] of expected.entries()) {
+        if (functional.sameOutcome(actual[position], entry)) continue
+        const name: string | undefined = runtimeDifference(entry, actual[position] ?? '')
+        if (!name) return undefined
+        names.push(name)
+    }
+    return names
 }
 
 /**
@@ -147,6 +121,8 @@ export async function smComparison(seed: number): Promise<SmComparison> {
     const ciphers = await support('CipherScenarios.js')
     const digests = await support('KeyDigestScenarios.js')
     const encryption = await support('KeyEncryptionScenarios.js')
+    const functional = await support('Functional.js') as { sameOutcome(actual: unknown, expected: unknown): boolean }
+    const reference = await support('Reference.js')
     const evaluate = (source: string): AnyFunction => new Function(`return ${source}`)()
     const digestKeys = digests.keyDigestKeys(crypto)
     const encryptionKeys = encryption.keyEncryptionKeys(crypto)
@@ -163,7 +139,7 @@ export async function smComparison(seed: number): Promise<SmComparison> {
     }
     const expected: Record<string, unknown> = {
         hashes: await evaluate(hashes.HASH_EVALUATOR)(crypto, input.hashes),
-        ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.afterFinalNormalized(scenario, ciphers.run(crypto, scenario))),
+        ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.run(crypto, scenario)),
         digests: digests.normalizeKeyDigestResults(crypto, input.digests.scenarios, digestKeys, await evaluate(digests.KEY_DIGEST_EVALUATOR)(crypto, input.digests.scenarios, digestKeys)),
         encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, await evaluate(encryption.KEY_ENCRYPTION_EVALUATOR)(crypto, input.encryption.scenarios, encryptionKeys)),
         worker: new Function('require', `return ${WORKER}`)(createRequire(import.meta.url))(input.worker)
@@ -219,7 +195,7 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
             const compared: Record<string, number> = {}
             const normalized: Record<string, unknown> = {
                 ...actual,
-                ciphers: (actual.ciphers as string[][]).map((outcomes: string[], index: number): string[] => ciphers.afterFinalNormalized(input.ciphers[index], outcomes)),
+                ciphers: actual.ciphers,
                 digests: digests.normalizeKeyDigestResults(crypto, input.digests.scenarios, digestKeys, actual.digests),
                 encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, actual.encryption)
             }
@@ -230,12 +206,13 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 if (ours.length !== theirs.length) differences.push(`${kind}: ${ours.length} results for ${theirs.length} scenarios`)
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const mine: string[] = ours[index] ?? []
-                    if (JSON.stringify(outcomes) === JSON.stringify(mine)) return
-                    const names: (string | undefined)[] = outcomes.map((entry: string, position: number): string | undefined => entry === mine[position] ? 'same' : runtimeDifference(entry, mine[position] ?? ''))
-                    if (outcomes.length === mine.length && names.every((name: string | undefined): boolean => name !== undefined)) {
-                        for (const name of names.filter((entry: string | undefined): boolean => entry !== 'same')) {
-                            runtime[name!] = (runtime[name!] ?? 0) + 1
-                            samples[name!] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(mine).slice(0, 200)}`
+                    //A behaviour of Node.js 24.24 the Node.js of the tests lacks: left out, counted
+                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : undefined
+                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : runtimeDifferences(functional, outcomes, mine)
+                    if (names) {
+                        for (const name of names) {
+                            runtime[name] = (runtime[name] ?? 0) + 1
+                            samples[name] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(mine).slice(0, 200)}`
                         }
                         return
                     }

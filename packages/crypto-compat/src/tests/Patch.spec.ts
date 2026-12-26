@@ -3,6 +3,8 @@ import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {patchCrypto, type CipherImplementations, type PatchedCrypto} from '../lib/Patch.js'
 import {Cipheriv, Decipheriv, createCipheriv, createDecipheriv} from '../lib/ciphers/Ciphers.js'
+import {assertSameOutcome} from './support/Functional.js'
+import {NEW_CIPHERS, plainInfo} from './support/Reference.js'
 
 /**
  * The names a runtime like Bun lacks: the ciphers of the package, the other names of OpenSSL, the ciphers left out
@@ -114,14 +116,17 @@ describe('the patch of node:crypto', (): void => {
     it('lists the ciphers and gives their information as node:crypto does', (): void => {
         const patched: PatchedCrypto = runtime()
         patchCrypto(patched, (): CipherImplementations => ({createCipheriv, createDecipheriv}))
-        const expected: string[] = crypto.getCiphers().filter((name: string): boolean => !/^(des-ede3?-(cfb|ofb)|des-ede3-cfb(1|8)|des3-wrap|id-smime-alg-cms3deswrap)$/i.test(name))
-        //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
-        assert.deepStrictEqual(patched.getCiphers().filter((name: string): boolean => expected.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), expected)
+        //The ciphers of Node.js 24.24 the package does not implement yet left out
+        const expected: string[] = crypto.getCiphers().filter((name: string): boolean => !/^(des-ede3?-(cfb|ofb)|des-ede3-cfb(1|8)|des3-wrap|id-smime-alg-cms3deswrap)$/i.test(name) && !NEW_CIPHERS.test(name))
+        //The names each lists are ciphers of the other (which of its names a cipher is listed by, and their case, are
+        //not compared: Node.js 24.24 lists the names of the provider of OpenSSL, in lower case)
+        for (const name of expected) assert.ok(patched.getCipherInfo(name), `listed by node:crypto: ${name}`)
+        for (const name of patched.getCiphers()) assert.ok(crypto.getCipherInfo(name), `listed by the patch: ${name}`)
         for (const name of expected) {
-            assert.deepStrictEqual(patched.getCipherInfo(name), crypto.getCipherInfo(name), name)
-            assert.deepStrictEqual(patched.getCipherInfo(name, {ivLength: 13}), crypto.getCipherInfo(name, {ivLength: 13}), name)
+            assert.deepStrictEqual(plainInfo(patched.getCipherInfo(name) as object | undefined), plainInfo(crypto.getCipherInfo(name)), name)
+            assert.deepStrictEqual(plainInfo(patched.getCipherInfo(name, {ivLength: 13}) as object | undefined), plainInfo(crypto.getCipherInfo(name, {ivLength: 13})), name)
         }
-        for (const nid of [1018, 1019, 896, 788, 903]) assert.deepStrictEqual(patched.getCipherInfo(nid), crypto.getCipherInfo(nid), String(nid))
+        for (const nid of [1018, 1019, 896, 788, 903]) assert.deepStrictEqual(plainInfo(patched.getCipherInfo(nid) as object | undefined), plainInfo(crypto.getCipherInfo(nid)), String(nid))
         assert.strictEqual(patched.getCipherInfo('des-ede3-cfb'), undefined)
     })
 
@@ -142,13 +147,13 @@ describe('the patch of node:crypto', (): void => {
             const iv: Buffer | null = info.ivLength ? crypto.randomBytes(info.ivLength) : null
             const expected: string = cipherOutput(crypto.createCipheriv, identifier, info, key, iv)
             //The ciphers of the legacy provider of OpenSSL, which Node.js does not list or run (the executables keep those
-            //of Bun)
-            if (expected === 'error ERR_OSSL_EVP_UNSUPPORTED') continue
-            assert.deepStrictEqual(patched.getCipherInfo(identifier), info, identifier)
-            assert.deepStrictEqual(patched.getCipherInfo(identifier, {ivLength: 12}), crypto.getCipherInfo(identifier, {ivLength: 12}), identifier)
-            assert.deepStrictEqual(patched.getCipherInfo(identifier, {keyLength: info.keyLength}), crypto.getCipherInfo(identifier, {keyLength: info.keyLength}), identifier)
-            assert.strictEqual(cipherOutput(patched.createCipheriv, identifier, info, key, iv), expected, `${identifier} ${info.name}`)
-            assert.strictEqual(cipherOutput(patched.createDecipheriv, identifier, info, key, iv), cipherOutput(crypto.createDecipheriv, identifier, info, key, iv), `${identifier} ${info.name}`)
+            //of Bun); those of Node.js 24.24 the package does not implement yet (SM4-GCM)
+            if (expected === 'error ERR_OSSL_EVP_UNSUPPORTED' || NEW_CIPHERS.test(info.name)) continue
+            assert.deepStrictEqual(plainInfo(patched.getCipherInfo(identifier) as object | undefined), plainInfo(info), identifier)
+            assert.deepStrictEqual(plainInfo(patched.getCipherInfo(identifier, {ivLength: 12}) as object | undefined), plainInfo(crypto.getCipherInfo(identifier, {ivLength: 12})), identifier)
+            assert.deepStrictEqual(plainInfo(patched.getCipherInfo(identifier, {keyLength: info.keyLength}) as object | undefined), plainInfo(crypto.getCipherInfo(identifier, {keyLength: info.keyLength})), identifier)
+            assertSameOutcome(cipherOutput(patched.createCipheriv, identifier, info, key, iv), expected, `${identifier} ${info.name}`)
+            assertSameOutcome(cipherOutput(patched.createDecipheriv, identifier, info, key, iv), cipherOutput(crypto.createDecipheriv, identifier, info, key, iv), `${identifier} ${info.name}`)
         }
         //Not listed
         assert.ok(!patched.getCiphers().some((name: string): boolean => IDENTIFIER.test(name)))

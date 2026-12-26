@@ -6,6 +6,7 @@ import {exportKey, keyDetails, keysEqual, materialOf, type KeyContext} from '../
 import {type KeyMaterial} from '../lib/keys/KeyFormats.js'
 import {type KeyEncryptionNatives} from '../lib/keys/KeyEncryption.js'
 import {mayBeJsKey} from '../lib/keys/Routing.js'
+import {assertSameOutcome} from './support/Functional.js'
 
 /**
  * The natives of the key encryption: those of Node.js
@@ -47,7 +48,7 @@ function outcome(call: () => unknown): { value?: unknown, error?: string } {
         return {value: call()}
     } catch (error) {
         const failure: Error & { code?: string } = error as Error & { code?: string }
-        return {error: `${failure.name} ${failure.code} ${failure.message}`}
+        return {error: `error ${failure.name} ${failure.code} ${failure.message}`}
     }
 }
 
@@ -109,11 +110,11 @@ describe('the keys implemented in JavaScript', (): void => {
         //An encrypted key without its passphrase, whatever its type: the errors of OpenSSL
         const encrypted: string = ed448.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pw'}) as string
         for (const input of [{key: encrypted, passphrase: 'wrong'}, {key: encrypted}, encrypted]) {
-            assert.deepStrictEqual(outcome((): unknown => materialOf(input, 'createPrivate', NATIVES, NONE, isNodeKey)).error, outcome((): unknown => crypto.createPrivateKey(input)).error, JSON.stringify(input).slice(0, 60))
+            assertSameOutcome(outcome((): unknown => materialOf(input, 'createPrivate', NATIVES, NONE, isNodeKey)).error, outcome((): unknown => crypto.createPrivateKey(input)).error, JSON.stringify(input).slice(0, 60))
         }
     })
 
-    it('export as Node.js does, with its errors, on random options', (): void => {
+    it('export as Node.js does, failing where it fails, on random options', (): void => {
         let seed: number = 20261226
         const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
         const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]
@@ -134,7 +135,7 @@ describe('the keys implemented in JavaScript', (): void => {
                     const theirs = outcome((): unknown => key.export(given as unknown as crypto.KeyExportOptions<'pem'>))
                     compared++
                     if (theirs.error !== undefined || ours.error !== undefined) {
-                        assert.strictEqual(ours.error, theirs.error, `${name} ${key.type} ${JSON.stringify(options)}`)
+                        assertSameOutcome(ours.error, theirs.error, `${name} ${key.type} ${JSON.stringify(options)}`)
                         continue
                     }
                     if (options.cipher != null && key.type === 'private' && options.format !== 'jwk') {

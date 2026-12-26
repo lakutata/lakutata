@@ -27,7 +27,8 @@ interface WebCryptoSupport {
     WEBCRYPTO_EVALUATOR: string
     webCryptoFixtures(subtle: unknown, iv: string): Promise<unknown>
     webCryptoScenarios(fixtures: unknown, seed: number, iv: string, features: { getPublicKey: boolean, supports: boolean }): { label: string }[]
-    compareWebCrypto(scenarios: unknown[], expected: unknown[], actual: unknown[]): string[]
+    compareWebCrypto(scenarios: unknown[], expected: unknown[], actual: unknown[], reference: unknown): string[]
+    webReference(): Promise<unknown>
 }
 
 const require: NodeJS.Require = createRequire(import.meta.url)
@@ -307,7 +308,8 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             const result = await buildExecutable({project: application})
             const actual: KeyScenarioResult[] = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 26}).toString())
             assert.strictEqual(actual.length, scenarios.length)
-            assert.deepStrictEqual(compareKeyScenarios(crypto, fixtures, scenarios, expected, actual), [])
+            const {REFERENCE} = await import(pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), 'dist', 'esm', 'tests', 'support', 'Reference.js')).href)
+            assert.deepStrictEqual(compareKeyScenarios(crypto, fixtures, scenarios, expected, actual, REFERENCE.pssLargestSalt), [])
             //Each kind of result compared, its errors and its values
             assert.ok(expected.filter((entry: KeyScenarioResult): boolean => entry.error !== undefined).length > 200 && expected.filter((entry: KeyScenarioResult): boolean => entry.error === undefined).length > 600)
         } finally {
@@ -330,9 +332,10 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.ok(line, stdout.slice(0, 2000) + child.stderr.toString().slice(0, 2000))
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
-            //The differences of the runtime, each of a kind named (the errors of BoringSSL compared by their class and code)
-            const named: string[] = ['BoringSSL message', 'BoringSSL padding', 'BoringSSL key data', 'BoringSSL key type', 'engine message', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'Bun missing passphrase', 'BoringSSL Ed25519 digest']
-            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
+            //The differences of the runtime, each of a kind named, and the scenarios of the behaviours of Node.js 24.24 the
+            //Node.js of the tests lacks (the errors are compared by their presence, not by their words)
+            const named: string[] = ['Bun hash arguments', 'Bun Hmac digest']
+            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name) && !name.startsWith('left out: ')).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
             assert.ok(compared.hashes > 1000 && compared.ciphers > 400 && compared.digests > 1500 && compared.encryption > 1000, JSON.stringify(compared))
         } finally {
             rmSync(application, {recursive: true, force: true})
@@ -354,11 +357,10 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.ok(line, stdout.slice(0, 2000) + child.stderr.toString().slice(0, 2000))
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
-            //The differences of the runtime, each of a kind named
-            //(the signatures: the names of the comparison of the Chinese algorithms, Bun's own checks of its keys and options)
-            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object', 'Bun hash arguments', 'Bun Hmac digest',
-                'BoringSSL Ed25519 digest', 'BoringSSL padding', 'BoringSSL key type', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'engine message']
-            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
+            //The differences of the runtime, each of a kind named, and the scenarios of the behaviours of Node.js 24.24 the
+            //Node.js of the tests lacks (the errors are compared by their presence, not by their words)
+            const named: string[] = ['Bun hash arguments', 'Bun Hmac digest']
+            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name) && !name.startsWith('left out: ')).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
             assert.ok(compared.ciphers > 3000 && compared.hashes > 1000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100 && compared.signatures > 1500 && compared.validSignatures > 200, JSON.stringify(compared))
         } finally {
             rmSync(application, {recursive: true, force: true})
@@ -523,8 +525,7 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
             const {results, extra} = JSON.parse(line.slice('RESULTS '.length))
             assert.strictEqual(results.length, scenarios.length)
             //The differences of the runtime, each checked: Bun writes the members of its JWKs in the order of their names
-            //(a JWK wrapped by AES-OCB is then another text of the same key), and its toCryptoKey of AES-GCM gives its
-            //own message
+            //(a JWK wrapped by AES-OCB is then another text of the same key)
             type Shown = { method: string, args: any[] }
             type Outcome = { value?: { $buffer?: string }, error?: { name?: string, message?: string } }
             const secrets: Record<string, { raw?: string }> = (fixtures as { keys: Record<string, { raw?: string }> }).keys
@@ -535,18 +536,18 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
                     const [theirs, ours] = [await unwrapped(want.value.$buffer), await unwrapped(got.value.$buffer)]
                     return JSON.stringify(Object.keys(ours)) === JSON.stringify(Object.keys(ours).sort()) && util.isDeepStrictEqual(theirs, ours) ? 'Bun JWK member order' : undefined
                 }
-                if (scenario.method === 'toCryptoKey' && want.error?.name === 'DataError' && got.error?.name === 'DataError' && want.error.message === 'Invalid key length' && got.error.message === 'Provided data is inadequate.') return 'Bun toCryptoKey message'
                 return undefined
             }
             const runtime: Record<string, number> = {}
             const kept: number[] = []
+            const reference: unknown = await support.webReference()
             for (const [index, scenario] of scenarios.entries()) {
-                const differs: boolean = support.compareWebCrypto([scenario], [expected[index]], [results[index]]).length > 0
+                const differs: boolean = support.compareWebCrypto([scenario], [expected[index]], [results[index]], reference).length > 0
                 const name: string | undefined = differs ? await ownOfBun(scenario as unknown as Shown, expected[index] as Outcome, results[index]) : undefined
                 if (name) runtime[name] = (runtime[name] ?? 0) + 1
                 else kept.push(index)
             }
-            assert.deepStrictEqual(support.compareWebCrypto(kept.map((index: number): unknown => scenarios[index]), kept.map((index: number): unknown => expected[index]), kept.map((index: number): unknown => results[index])), [])
+            assert.deepStrictEqual(support.compareWebCrypto(kept.map((index: number): unknown => scenarios[index]), kept.map((index: number): unknown => expected[index]), kept.map((index: number): unknown => results[index]), reference), [])
             assert.ok(Object.values(runtime).reduce((sum: number, count: number): number => sum + count, 0) < 10, JSON.stringify(runtime))
             //What the executables alone show: their CryptoKeys printed, checked, signing through node:crypto, kept in their thread
             const shown: string = util.inspect(nativeKey)

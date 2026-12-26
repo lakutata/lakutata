@@ -5,7 +5,7 @@
  */
 import {timingSafeEqual} from 'node:crypto'
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
-import {cipherFailure, invalidIV, invalidKeyLength, invalidState, opensslError, UPDATE_FAILURE} from './CipherErrors.js'
+import {cipherFailure, FINAL_FAILURE, invalidIV, invalidKeyLength, invalidState, opensslError, UPDATE_FAILURE} from './CipherErrors.js'
 import {AesBlocks} from './AesOcb.js'
 
 /**
@@ -29,9 +29,9 @@ function nextTweak(tweak: Uint8Array): void {
 }
 
 /**
- * AES-XTS behind the CipherBase of Node.js: a key of two AES keys (an encryption refuses two equal halves), an IV of 16
- * bytes (the tweak of the data unit); each update a data unit of 16 bytes to 2^20 blocks under the same tweak, its last
- * partial block by ciphertext stealing; the final gives nothing
+ * AES-XTS behind the CipherBase of Node.js from 24.24: a key of two AES keys (an encryption refuses two equal halves),
+ * an IV of 16 bytes (the tweak of the data unit); a single update (a failed one does not count), a data unit of 16 bytes
+ * to 2^20 blocks, its last partial block by ciphertext stealing; the final gives nothing, and fails without the update
  */
 export class AesXts implements CipherHandle {
 
@@ -40,6 +40,7 @@ export class AesXts implements CipherHandle {
     readonly #tweakCipher: AesBlocks
     readonly #iv: Uint8Array
     #open: boolean = true
+    #updated: boolean = false
 
     /**
      * @param options
@@ -111,13 +112,16 @@ export class AesXts implements CipherHandle {
     }
 
     public update(data: Uint8Array): Buffer {
-        if (!this.#open || data.length < BLOCK || data.length > MAX_UNIT) throw cipherFailure(UPDATE_FAILURE)
-        return this.#unit(data)
+        if (!this.#open || this.#updated || data.length < BLOCK || data.length > MAX_UNIT) throw cipherFailure(UPDATE_FAILURE)
+        const output: Buffer = this.#unit(data)
+        this.#updated = true
+        return output
     }
 
     public final(): Buffer {
         if (!this.#open) throw invalidState()
         this.#open = false
+        if (!this.#updated) throw cipherFailure(FINAL_FAILURE)
         return Buffer.alloc(0)
     }
 

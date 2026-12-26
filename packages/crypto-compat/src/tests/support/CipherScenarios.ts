@@ -55,24 +55,6 @@ export function outcome(call: () => unknown): string {
 }
 
 /**
- * The outcomes of a scenario with the errors of node:crypto for the data after the end of a cipher made alike: Node.js
- * reads OpenSSL's queue of errors for them, which may hold a stale error of an earlier call (a cipher created with an
- * invalid key, in another scenario), so their message is that error's or its own ("Trying to add data in unsupported
- * state")
- * @param scenario
- * @param outcomes
- */
-export function afterFinalNormalized(scenario: Scenario, outcomes: string[]): string[] {
-    let ended: boolean = false
-    return outcomes.map((outcome: string, index: number): string => {
-        const step: Step | undefined = scenario.steps[index - 1]
-        const normalized: string = ended && step?.op === 'update' && outcome.startsWith('update: error Error ') ? 'update: error after the end' : outcome
-        if (step?.op === 'final') ended = true
-        return normalized
-    })
-}
-
-/**
  * The outcomes of a scenario, up to its first error (after an error, the state of OpenSSL is not reproduced)
  * @param implementation
  * @param scenario

@@ -152,6 +152,20 @@ function usagesUnion(set: Set<string>, ...usages: string[]): string[] {
 }
 
 /**
+ * The key usages in the order of the Web Cryptography API, in which Node.js 24.24 keeps the usages of a key
+ * (kCanonicalUsageOrder)
+ */
+const USAGE_ORDER: readonly string[] = ['encrypt', 'decrypt', 'sign', 'verify', 'deriveKey', 'deriveBits', 'wrapKey', 'unwrapKey', 'encapsulateKey', 'encapsulateBits', 'decapsulateKey', 'decapsulateBits']
+
+/**
+ * The usages of a key as Node.js 24.24 keeps them: each once, in the order of the Web Cryptography API
+ * @param usages
+ */
+function canonicalUsages(usages: readonly string[]): string[] {
+    return USAGE_ORDER.filter((usage: string): boolean => usages.includes(usage))
+}
+
+/**
  * A fresh ArrayBuffer of bytes, of their size
  * @param bytes
  */
@@ -291,7 +305,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
         if (self !== host.subtle) throw invalidThis('SubtleCrypto')
     }
     const native = (method: string, args: unknown[]): Promise<unknown> => Promise.resolve(Reflect.apply(host.native[method]!, host.subtle, args))
-    const cryptoKey = (material: KeyMaterial, name: string, usages: string[], extractable: boolean, keyObject?: object): object => host.cryptoKey({material: material, algorithm: {name: name}, usages: usages, extractable: extractable, keyObject: keyObject})
+    const cryptoKey = (material: KeyMaterial, name: string, usages: string[], extractable: boolean, keyObject?: object): object => host.cryptoKey({material: material, algorithm: {name: name}, usages: canonicalUsages(usages), extractable: extractable, keyObject: keyObject})
 
     /**
      * The key of DER of a type, read as the runtime's createPublicKey or createPrivateKey reads it
@@ -381,7 +395,7 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     const secretKey = (bytes: Uint8Array, usages: string[], extractable: boolean, keyObject?: object): object => host.cryptoKey({
         secret: bytes,
         algorithm: {name: 'AES-OCB', length: bytes.length * 8},
-        usages: usages,
+        usages: canonicalUsages(usages),
         extractable: extractable,
         keyObject: keyObject ?? host.natives.createSecretKey(bytes)
     })
@@ -441,7 +455,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             if (usages.length === 0) throw domException('Usages cannot be empty when importing a secret key.', 'SyntaxError')
             return key
         }
-        const aliased: string = format === 'raw-public' || format === 'raw-secret' ? 'raw' : format
+        //raw-public is raw; the keys of Ed448 and X448 are not of raw-secret (from Node.js 24.24)
+        const aliased: string = format === 'raw-public' ? 'raw' : format
         const result = cfrgImport(aliased, keyData, algorithm, extractable, usages)
         if (!result) throw domException(`Unable to import ${algorithm.name} using ${aliased} format`, 'NotSupportedError')
         if (result.type === 'private' && usages.length === 0) throw domException(`Usages cannot be empty when importing a ${result.type} key.`, 'SyntaxError')
@@ -455,12 +470,13 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     const jwkOf = (state: CryptoKeyState): Record<string, unknown> => {
         const {algorithm} = state
         const material: KeyMaterial = state.material!
+        //The members in the order of Node.js 24.24
         const jwk: Record<string, unknown> = {key_ops: [...state.usages], ext: state.extractable}
         if (algorithm.name === 'Ed448') jwk.alg = algorithm.name
-        jwk.crv = algorithm.name
-        if (material.type === 'private') jwk.d = Buffer.from(material.privateKey!).toString('base64url')
-        jwk.x = Buffer.from(material.publicKey).toString('base64url')
         jwk.kty = 'OKP'
+        jwk.crv = algorithm.name
+        jwk.x = Buffer.from(material.publicKey).toString('base64url')
+        if (material.type === 'private') jwk.d = Buffer.from(material.privateKey!).toString('base64url')
         return jwk
     }
 
@@ -720,13 +736,16 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
     const check = (operation: string, algorithm: unknown, length?: number | null, additional?: unknown): boolean => {
         if (!namesJsAlgorithm(algorithm)) return nativeCheck(operation, algorithm, length, additional)
         const normalizedOperation: string = operation === 'encapsulateBits' || operation === 'encapsulateKey' ? 'encapsulate' : operation === 'decapsulateBits' || operation === 'decapsulateKey' ? 'decapsulate' : operation
+        let normalized: NormalizedAlgorithm
         try {
-            normalize(algorithm, normalizedOperation)
+            normalized = normalize(algorithm, normalizedOperation)
         } catch {
             if (normalizedOperation === 'wrapKey') return check('encrypt', algorithm)
             if (normalizedOperation === 'unwrapKey') return check('decrypt', algorithm)
             return false
         }
+        //The bits X448 derives at most (from Node.js 24.24)
+        if (normalizedOperation === 'deriveBits' && normalized.name === 'X448' && typeof length === 'number' && length > 448) return false
         return true
     }
 
@@ -761,7 +780,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             const publicKey: object = cryptoKey(pair.publicKey as KeyMaterial, name, publicUsages, true)
             const privateKey: object = cryptoKey(pair.privateKey as KeyMaterial, name, privateUsages, extractable)
             if (privateUsages.length === 0) throw domException('Usages cannot be empty when creating a key.', 'SyntaxError')
-            return Object.assign(Object.create(null), {privateKey: privateKey, publicKey: publicKey})
+            //An object of Object.prototype, its public key first (Node.js 24.24)
+            return {publicKey: publicKey, privateKey: privateKey}
         },
         importKey: async (self: unknown, args: unknown[]): Promise<unknown> => {
             checkThis(self)
@@ -812,7 +832,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             const baseKey: object = cryptoKeyArgument(args[1], {prefix: prefix, context: '2nd argument'})
             //A default of null, as the parameter of Node.js
             let length: number | null = args[2] === undefined ? null : args[2] as number
-            if (length !== null) length = unsignedLong(length, {prefix: prefix, context: '3rd argument'})
+            //Its range enforced (from Node.js 24.24)
+            if (length !== null) length = unsignedLong(length, {prefix: prefix, context: '3rd argument', enforceRange: true})
             const normalized: NormalizedAlgorithm = normalize(algorithm, 'deriveBits')
             const base: KeyInfo = info(baseKey)
             if (!base.usages.includes('deriveBits')) throw domException('baseKey does not have deriveBits usage', 'InvalidAccessError')
@@ -957,7 +978,8 @@ export function createWebCrypto(host: WebCryptoHost): WebCryptoOperations {
             additional = algorithmIdentifier(extra, {prefix: prefix, context: '3rd argument'})
             if (!check(operation === 'wrapKey' ? 'exportKey' : 'importKey', additional)) return false
         } else if (operation === 'deriveBits') {
-            length = extra === null ? null : unsignedLong(extra, {prefix: prefix, context: '3rd argument'})
+            //A number, its range enforced; anything else is no length (from Node.js 24.24)
+            length = typeof extra !== 'number' ? null : unsignedLong(extra, {prefix: prefix, context: '3rd argument', enforceRange: true})
         } else if (operation === 'getPublicKey') {
             if (!namesJsAlgorithm(algorithm)) return nativeCheck(operation, algorithm, undefined, undefined)
             try {

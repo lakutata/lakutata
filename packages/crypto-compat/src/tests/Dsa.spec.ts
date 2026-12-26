@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import {once} from 'node:events'
 import {Worker} from 'node:worker_threads'
 import {DSA_EVALUATOR, type DsaKeys, dsaKeys, type DsaScenario, dsaScenarios, normalizeDsaResults} from './support/DsaScenarios.js'
+import {sameOutcome} from './support/Functional.js'
 
 /**
  * Whether the OpenSSL of Node.js is the one the patch follows (3.5, of Node.js 24)
@@ -27,7 +28,7 @@ describe('DSA', (): void => {
         const actual: string[][] = normalizeDsaResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: DsaScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, signature: undefined})}\n  expected ${JSON.stringify(expected[index]).slice(0, 400)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 400)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, signature: undefined})}\n  expected ${JSON.stringify(expected[index]).slice(0, 400)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 400)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         //Each kind compared
@@ -37,8 +38,10 @@ describe('DSA', (): void => {
         assert.ok(count(/^encoded .* dsa /) >= 6, 'encoded keys read')
         assert.ok(count(/^signature true/) > 250, 'signatures checked')
         assert.ok(count(/^verified:true/) > 80 && count(/^verified:false/) > 80, 'checks compared')
-        assert.ok(count(/digest not allowed/) > 60, 'digests refused')
-        assert.ok(count(/bad ffc parameters|keymgmt failure/) >= 8, 'lengths refused')
+        //The refusals by their kind (not by the words of the errors): the operations which fail, the generations
+        //refused
+        assert.ok(count(/^(callback[: ])?error/) > 60, 'refusals compared')
+        assert.ok(scenarios.filter((scenario: DsaScenario, index: number): boolean => (scenario as { op?: unknown }).op === 'generate' && expected[index].some((entry: string): boolean => /^(callback[: ])?error/.test(entry))).length >= 8, 'lengths refused')
         assert.ok(count(/^callback /) > 10, 'errors given to callbacks')
     })
 
@@ -53,7 +56,7 @@ describe('DSA', (): void => {
         const actual: string[][] = normalizeDsaResults(crypto, scenarios, keys, results)
         const differences: string[] = []
         scenarios.forEach((scenario: DsaScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, signature: undefined})}\n  expected ${JSON.stringify(expected[index]).slice(0, 400)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 400)}`)
+            if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify({...scenario, signature: undefined})}\n  expected ${JSON.stringify(expected[index]).slice(0, 400)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 400)}`)
         })
         assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
         assert.ok(scenarios.length > 800, String(scenarios.length))

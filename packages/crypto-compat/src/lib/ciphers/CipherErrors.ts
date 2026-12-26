@@ -87,3 +87,8 @@ export const UPDATE_FAILURE: string = 'Trying to add data in unsupported state'
  * The failure of the final of an authenticated cipher
  */
 export const AUTHENTICATION_FAILURE: string = 'Unsupported state or unable to authenticate data'
+
+/**
+ * The failure of the final of a cipher which is not authenticated
+ */
+export const FINAL_FAILURE: string = 'Unsupported state'

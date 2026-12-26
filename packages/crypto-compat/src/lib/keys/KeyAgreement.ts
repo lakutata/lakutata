@@ -168,7 +168,8 @@ export function setEcdhPublicKey(state: EcdhState, key: Uint8Array): void {
 export function computeEcdhSecret(state: EcdhState, key: Uint8Array): Buffer {
     const point: Uint8Array | undefined = decodePoint(state.curve, key)
     if (!point) throw nodeError(Error, 'ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY', 'Public key is not valid for specified curve')
-    if (!state.privateKey) throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Failed to compute ECDH key')
+    //An ECDH object refuses the secret on SM2, as from Node.js 24.24 (crypto.diffieHellman() takes its EC keys)
+    if (!state.privateKey || state.curve === 'SM2') throw nodeError(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'Failed to compute ECDH key')
     return ecdhX(state.curve, state.privateKey, point)
 }
 
