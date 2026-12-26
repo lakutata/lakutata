@@ -130,6 +130,7 @@ export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'c
     {name: 'sm4-cfb', key: 16, iv: 16, kind: 'stream'},
     {name: 'sm4-cfb128', key: 16, iv: 16, kind: 'stream'},
     {name: 'sm4-ofb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'sm4-ofb128', key: 16, iv: 16, kind: 'stream'},
     {name: 'sm4-ctr', key: 16, iv: 16, kind: 'stream'},
     {name: '1.2.156.10197.1.104.7', key: 16, iv: 16, kind: 'stream'}
 ]

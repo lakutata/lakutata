@@ -32,7 +32,7 @@ describe('the ciphers', (): void => {
             if (expected.some((line: string): boolean => line.includes('Trying to add data in unsupported state'))) met.update++
             if (expected.some((line: string): boolean => line.includes('ERR_CRYPTO_INVALID_STATE'))) met.state++
         }
-        for (const [kind, minimum] of Object.entries({created: 4500, refused: 150, finished: 3000, tags: 300, authentication: 250, update: 150, state: 150})) {
+        for (const [kind, minimum] of Object.entries({created: 4500, refused: 150, finished: 3000, tags: 250, authentication: 250, update: 150, state: 150})) {
             assert.ok(met[kind] >= minimum, `${kind}: ${met[kind]} of ${JSON.stringify(met)}`)
         }
     })

@@ -75,11 +75,11 @@ for (const [bits, ccm, wrap, wrapPad] of [[128, 896, 788, 897], [192, 899, 789, 
 //SM4 in the modes OpenSSL gives it, under its names and object identifiers (the plain name is CBC)
 register(['sm4-ecb', '1.2.156.10197.1.104.1'], {kind: 'sm4', info: {mode: 'ecb', name: 'sm4-ecb', nid: 1133, blockSize: 16, keyLength: 16}})
 register(['sm4-cbc', 'sm4', '1.2.156.10197.1.104.2'], {kind: 'sm4', info: {mode: 'cbc', name: 'sm4-cbc', nid: 1134, blockSize: 16, ivLength: 16, keyLength: 16}})
-register(['sm4-ofb', '1.2.156.10197.1.104.3'], {kind: 'sm4', info: {mode: 'ofb', name: 'sm4-ofb', nid: 1135, blockSize: 1, ivLength: 16, keyLength: 16}})
+register(['sm4-ofb', 'sm4-ofb128', '1.2.156.10197.1.104.3'], {kind: 'sm4', info: {mode: 'ofb', name: 'sm4-ofb', nid: 1135, blockSize: 1, ivLength: 16, keyLength: 16}})
 register(['sm4-cfb', 'sm4-cfb128', '1.2.156.10197.1.104.4'], {kind: 'sm4', info: {mode: 'cfb', name: 'sm4-cfb', nid: 1137, blockSize: 1, ivLength: 16, keyLength: 16}})
 register(['sm4-ctr', '1.2.156.10197.1.104.7'], {kind: 'sm4', info: {mode: 'ctr', name: 'sm4-ctr', nid: 1139, blockSize: 1, ivLength: 16, keyLength: 16}})
 //The names node:crypto lists (getCiphers()): not the aliases and the object identifiers OpenSSL takes besides
-for (const hidden of ['1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', 'sm4-cfb128', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) (CIPHER_NAMES as string[]).splice((CIPHER_NAMES as string[]).indexOf(hidden), 1)
+for (const hidden of ['1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', 'sm4-ofb128', 'sm4-cfb128', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) (CIPHER_NAMES as string[]).splice((CIPHER_NAMES as string[]).indexOf(hidden), 1)
 ;(CIPHER_NAMES as string[]).sort()
 
 /**
