@@ -74,11 +74,13 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
     const encryption = await support('KeyEncryptionScenarios.js')
     const dsa = await support('DsaScenarios.js')
     const rsa = await support('RsaDecryptionScenarios.js')
+    const digests = await support('KeyDigestScenarios.js')
     const evaluate = (source: string): AnyFunction => new Function(`return ${source}`)()
     const encryptionKeys = encryption.keyEncryptionKeys(crypto)
     const dsaKeys = dsa.dsaKeys(crypto)
     const dsaPair = crypto.generateKeyPairSync('dsa', {modulusLength: 2048, divisorLength: 256})
     const rsaPair = crypto.generateKeyPairSync('rsa', {modulusLength: 2048})
+    const digestKeys = digests.keyDigestKeys(crypto)
     const input = {
         //The ciphers Bun lacks; SM4 is compared by the test of the Chinese algorithms
         ciphers: [...ciphers.seededScenarios(seed, 6000)].filter((scenario: { algorithm: string }): boolean => !/sm4|1\.2\.156\.10197/i.test(scenario.algorithm) && !NATIVE.has(crypto.getCipherInfo(scenario.algorithm)?.name ?? '')),
@@ -87,6 +89,8 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
         encryption: {scenarios: encryption.prepareKeyEncryptionScenarios(crypto, encryption.keyEncryptionScenarios(seed, 1500), encryptionKeys), keys: encryptionKeys},
         dsa: {scenarios: dsa.dsaScenarios(seed, 500, dsaKeys, crypto), keys: dsaKeys},
         rsa: rsa.rsaDecryptionCases(crypto, seed, 40),
+        //The signatures and OAEP on the digests Bun refuses for a type of key, by their object identifiers too
+        signatures: {scenarios: digests.prepareKeyDigestScenarios(crypto, digests.keyDigestScenarios(seed, 2000, true, digests.REFUSED_DIGESTS), digestKeys), keys: digestKeys},
         worker: {
             dsaPublic: dsaPair.publicKey.export({type: 'spki', format: 'pem'}),
             dsaSignature: crypto.sign('sha256', Buffer.from('signed'), dsaPair.privateKey).toString('hex'),
@@ -99,7 +103,8 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
         ciphers: (results.ciphers as string[][]).map((outcomes: string[], index: number): string[] => ciphers.afterFinalNormalized(input.ciphers[index], outcomes)),
         encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, results.encryption),
         dsa: dsa.normalizeDsaResults(crypto, input.dsa.scenarios, dsaKeys, results.dsa),
-        rsa: (results.rsa as string[]).map((outcome: string): string[] => [outcome])
+        rsa: (results.rsa as string[]).map((outcome: string): string[] => [outcome]),
+        signatures: digests.normalizeKeyDigestResults(crypto, input.signatures.scenarios, digestKeys, results.signatures)
     })
     const expected: Record<string, unknown> = normalized({
         ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.run(crypto, scenario)),
@@ -107,6 +112,7 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
         encryption: await evaluate(encryption.KEY_ENCRYPTION_EVALUATOR)(crypto, input.encryption.scenarios, encryptionKeys),
         dsa: await evaluate(dsa.DSA_EVALUATOR)(crypto, input.dsa.scenarios, dsaKeys),
         rsa: await evaluate(rsa.RSA_DECRYPTION_EVALUATOR)(crypto, input.rsa),
+        signatures: await evaluate(digests.KEY_DIGEST_EVALUATOR)(crypto, input.signatures.scenarios, digestKeys),
         worker: await new Function('require', `return ${WORKER}`)(createRequire(import.meta.url))(input.worker)
     })
     const program: string = `const crypto = require('node:crypto')
@@ -118,6 +124,7 @@ const hashes = ${hashes.HASH_EVALUATOR}
 const encryption = ${encryption.KEY_ENCRYPTION_EVALUATOR}
 const dsa = ${dsa.DSA_EVALUATOR}
 const rsa = ${rsa.RSA_DECRYPTION_EVALUATOR}
+const signatures = ${digests.KEY_DIGEST_EVALUATOR}
 const work = ${WORKER}
 ;(async () => {
     const results = {
@@ -126,6 +133,7 @@ const work = ${WORKER}
         encryption: await encryption(crypto, input.encryption.scenarios, input.encryption.keys),
         dsa: await dsa(crypto, input.dsa.scenarios, input.dsa.keys),
         rsa: await rsa(crypto, input.rsa),
+        signatures: await signatures(crypto, input.signatures.scenarios, input.signatures.keys),
         worker: await new Promise((resolve, reject) => {
             const worker = new Worker("const {parentPort, workerData} = require('node:worker_threads'); (" + work.toString() + ")(workerData).then((results) => parentPort.postMessage(results))", {eval: true, workerData: input.worker})
             worker.once('message', resolve)
@@ -156,9 +164,9 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
             const samples: Record<string, string> = {}
             const compared: Record<string, number> = {}
             const ours: Record<string, unknown> = normalized(actual)
-            for (const kind of ['ciphers', 'hashes', 'encryption', 'dsa', 'rsa'] as const) {
+            for (const kind of ['ciphers', 'hashes', 'encryption', 'dsa', 'rsa', 'signatures'] as const) {
                 const theirs: string[][] = expected[kind] as string[][], mine: string[][] = ours[kind] as string[][]
-                const scenarios: unknown[] = kind === 'encryption' || kind === 'dsa' ? input[kind].scenarios : input[kind]
+                const scenarios: unknown[] = kind === 'encryption' || kind === 'dsa' || kind === 'signatures' ? input[kind].scenarios : input[kind]
                 compared[kind] = theirs.length
                 if (mine.length !== theirs.length) differences.push(`${kind}: ${mine.length} results for ${theirs.length} scenarios`)
                 theirs.forEach((outcomes: string[], index: number): void => {

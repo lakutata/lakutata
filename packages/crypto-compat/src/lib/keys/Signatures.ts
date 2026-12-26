@@ -623,14 +623,92 @@ function pkcs1Encoded(digest: string, hash: Uint8Array, length: number): Buffer 
  * The padding of an RSA signature of a native key signed here, as OpenSSL checks it: PKCS #1 v1.5 or PSS
  * @param natives
  * @param padding
+ * @param digest The digest of X9.31 (signatureDigest), one of X931_HASH_IDS: refused without
  */
-function rsaPadding(natives: SignatureNatives, padding: number | undefined): 'pkcs1' | 'pss' {
+function rsaPadding(natives: SignatureNatives, padding: number | undefined, digest?: string): 'pkcs1' | 'pss' | 'x931' {
     if (padding === undefined || padding === 1) return 'pkcs1'
     if (padding === natives.constants.RSA_PKCS1_PSS_PADDING) return 'pss'
     if (padding === natives.constants.RSA_NO_PADDING) throw openssl('ERR_OSSL_INVALID_PADDING_MODE', 'error:1C8000A8:Provider routines::invalid padding mode')
-    //X9.31 takes the digests of SHA only
-    if (padding === 5) throw openssl('ERR_OSSL_INVALID_X931_DIGEST', 'error:1C8000AA:Provider routines::invalid x931 digest')
+    //X9.31 takes SHA-1, SHA-256, SHA-384 and SHA-512 only
+    if (padding === 5) {
+        if (digest === undefined || !X931_HASH_IDS.has(digest)) throw openssl('ERR_OSSL_INVALID_X931_DIGEST', 'error:1C8000AA:Provider routines::invalid x931 digest')
+        return 'x931'
+    }
     throw openssl('ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE', 'error:1C8000A5:Provider routines::illegal or unsupported padding mode')
+}
+
+/**
+ * The identifiers of the digests X9.31 takes (the byte after the digest: RSA_X931_hash_id of OpenSSL)
+ */
+const X931_HASH_IDS: ReadonlyMap<string, number> = new Map([['sha1', 0x33], ['sha256', 0x34], ['sha384', 0x36], ['sha512', 0x35]])
+
+/**
+ * The modulus of an RSA key of the material
+ * @param material
+ */
+function modulusOf(material: KeyMaterial): bigint {
+    return BigInt(`0x${Buffer.from(rsaNumbers(material).modulus).toString('hex')}`)
+}
+
+/**
+ * A number in bytes of a length, big-endian
+ * @param value
+ * @param length
+ */
+function bytesOfNumber(value: bigint, length: number): Buffer {
+    return Buffer.from(value.toString(16).padStart(length * 2, '0'), 'hex')
+}
+
+/**
+ * The encoded message of a signature of X9.31 (RSA_padding_add_X931 of OpenSSL): 6B BB…BB BA, the digest, the
+ * identifier of the digest, CC
+ * @param digest
+ * @param hash
+ * @param length
+ */
+function x931Encoded(digest: string, hash: Uint8Array, length: number): Buffer {
+    const padding: number = length - hash.length - 3
+    if (padding < 0) throw openssl('ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE', 'error:0200006E:rsa routines::data too large for key size')
+    const head: Buffer = padding === 0 ? Buffer.of(0x6a) : Buffer.concat([Buffer.of(0x6b), Buffer.alloc(padding - 1, 0xbb), Buffer.of(0xba)])
+    return Buffer.concat([head, hash, Buffer.of(X931_HASH_IDS.get(digest)!, 0xcc)])
+}
+
+/**
+ * Sign with X9.31: the RSA operation native on the encoded message, the smaller of the result and its complement to the
+ * modulus (rsa_ossl_private_encrypt of OpenSSL)
+ * @param natives
+ * @param key
+ * @param material
+ * @param digest
+ * @param hash
+ */
+function x931Sign(natives: SignatureNatives, key: NativeSigningKey, material: KeyMaterial, digest: string, hash: Uint8Array): Buffer {
+    const length: number = Math.ceil(modulusBits(material) / 8)
+    const s: bigint = BigInt(`0x${Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, x931Encoded(digest, hash, length)) as Uint8Array).toString('hex')}`)
+    const complement: bigint = modulusOf(material) - s
+    return bytesOfNumber(s > complement ? complement : s, length)
+}
+
+/**
+ * Check a signature of X9.31: the RSA operation native, the result taken as its complement to the modulus unless it
+ * ends in 0xC (rsa_ossl_public_decrypt of OpenSSL), then its encoding
+ * @param natives
+ * @param material
+ * @param digest
+ * @param hash
+ * @param signature
+ */
+function x931Verify(natives: SignatureNatives, material: KeyMaterial, digest: string, hash: Uint8Array, signature: Uint8Array): boolean {
+    const length: number = Math.ceil(modulusBits(material) / 8)
+    if (signature.length !== length) return false
+    let opened: bigint
+    try {
+        opened = BigInt(`0x${Buffer.from(natives.publicEncrypt({key: rsaKey(natives, material, 'public'), padding: natives.constants.RSA_NO_PADDING}, signature)).toString('hex')}`)
+    } catch {
+        return false
+    }
+    if ((opened & BigInt(0xf)) !== BigInt(12)) opened = modulusOf(material) - opened
+    return Buffer.compare(bytesOfNumber(opened, length), x931Encoded(digest, hash, length)) === 0
 }
 
 /**
@@ -674,10 +752,12 @@ export function nativeSignDigest(natives: SignatureNatives, key: NativeSigningKe
             //The digest checked before the padding in one shot; by a Sign object, after a padding OpenSSL refuses when it
             //is set (an unknown one, X9.31 on these digests) and before one it refuses when it signs (none)
             if (oneShot || options.padding === natives.constants.RSA_NO_PADDING) checkSignatureDigest('rsa', digest, oneShot)
-            const padding: 'pkcs1' | 'pss' = rsaPadding(natives, options.padding)
+            //X9.31 in one shot only: a Sign object of OpenSSL refuses it on every digest
+            const padding: 'pkcs1' | 'pss' | 'x931' = rsaPadding(natives, options.padding, oneShot ? digest : undefined)
             if (!oneShot) checkSignatureDigest('rsa', digest, false)
             const material: KeyMaterial = nativeRsaMaterial(natives, key)
             if (padding === 'pss') return pssSign(natives, material, {digest: digest, mask: digest}, hash, options)
+            if (padding === 'x931') return x931Sign(natives, key, material, digest, hash)
             const length: number = Math.ceil(modulusBits(material) / 8)
             return Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, pkcs1Encoded(digest, hash, length)) as Uint8Array)
         }
@@ -721,9 +801,9 @@ export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigning
         case 'rsa': {
             if (oneShot) checkSignatureDigest('rsa', digest, true)
             const material: KeyMaterial = nativeRsaMaterial(natives, key)
-            let padding: 'pkcs1' | 'pss'
+            let padding: 'pkcs1' | 'pss' | 'x931'
             try {
-                padding = rsaPadding(natives, options.padding)
+                padding = rsaPadding(natives, options.padding, oneShot ? digest : undefined)
             } catch (error) {
                 //A Verify object gives false for a padding OpenSSL refuses
                 if (!oneShot) return false
@@ -731,6 +811,7 @@ export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigning
             }
             if (!oneShot) checkSignatureDigest('rsa', digest, false)
             if (padding === 'pss') return pssVerify(natives, material, {digest: digest, mask: digest}, hash, signature, options)
+            if (padding === 'x931') return x931Verify(natives, material, digest, hash, signature)
             const length: number = Math.ceil(modulusBits(material) / 8)
             if (signature.length !== length) return false
             let encoded: Uint8Array

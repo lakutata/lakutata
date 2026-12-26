@@ -355,9 +355,11 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
             //The differences of the runtime, each of a kind named
-            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object', 'Bun hash arguments', 'Bun Hmac digest']
+            //(the signatures: the names of the comparison of the Chinese algorithms, Bun's own checks of its keys and options)
+            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object', 'Bun hash arguments', 'Bun Hmac digest',
+                'BoringSSL Ed25519 digest', 'BoringSSL padding', 'BoringSSL key type', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'engine message']
             assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
-            assert.ok(compared.ciphers > 3000 && compared.hashes > 1000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100, JSON.stringify(compared))
+            assert.ok(compared.ciphers > 3000 && compared.hashes > 1000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100 && compared.signatures > 1500, JSON.stringify(compared))
         } finally {
             rmSync(application, {recursive: true, force: true})
         }

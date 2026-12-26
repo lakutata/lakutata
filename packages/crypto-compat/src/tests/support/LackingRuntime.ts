@@ -157,7 +157,10 @@ const RSA_REFUSED: RegExp = /^(sha512-256|rsa-sha512\/256|ripemd160|rsa-ripemd16
  */
 function keyType(input: unknown, kind: 'private' | 'public'): string | undefined {
     try {
-        const key: unknown = input instanceof crypto.KeyObject ? input : (kind === 'private' ? crypto.createPrivateKey : crypto.createPublicKey)(input as never)
+        const inner: unknown = input !== null && typeof input === 'object' && (input as { key?: unknown }).key instanceof crypto.KeyObject ? (input as { key: unknown }).key : input
+        //A key object of another kind: the runtime's check of the kind comes first
+        if (inner instanceof crypto.KeyObject && (inner.type === 'secret' || (kind === 'private' && inner.type !== 'private'))) return undefined
+        const key: unknown = inner instanceof crypto.KeyObject ? inner : (kind === 'private' ? crypto.createPrivateKey : crypto.createPublicKey)(input as never)
         return (key as { asymmetricKeyType?: string }).asymmetricKeyType
     } catch {
         return undefined
@@ -183,6 +186,10 @@ function refusedForKey(algorithm: unknown, input: unknown, kind: 'private' | 'pu
     const type: string | undefined = keyType(input, kind)
     if (type === 'ec' && EC_REFUSED.test(algorithm)) throw Object.assign(new Error('error:06000071:public key routines:OPENSSL_internal:INVALID_DIGEST_TYPE'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST_TYPE'})
     if (type === 'rsa' && RSA_REFUSED.test(algorithm) && (paddingOf(input) === undefined || paddingOf(input) === 1)) throw Object.assign(new Error('error:04000070:RSA routines:OPENSSL_internal:UNKNOWN_ALGORITHM_TYPE'), {code: 'ERR_OSSL_RSA_UNKNOWN_ALGORITHM_TYPE'})
+    //BoringSSL has no X9.31, nor PSS with the largest or the automatic salt length
+    if (type === 'rsa' && paddingOf(input) === 5) throw Object.assign(new Error('error:0600006d:public key routines:OPENSSL_internal:ILLEGAL_OR_UNSUPPORTED_PADDING_MODE'), {code: 'ERR_OSSL_EVP_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE'})
+    const saltLength: unknown = input !== null && typeof input === 'object' && !(input instanceof crypto.KeyObject) ? (input as { saltLength?: unknown }).saltLength : undefined
+    if (type === 'rsa' && paddingOf(input) === crypto.constants.RSA_PKCS1_PSS_PADDING && (saltLength === -2 || saltLength === -3)) throw new Error('sign operation failed')
 }
 
 /**

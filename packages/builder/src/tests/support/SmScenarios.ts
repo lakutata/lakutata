@@ -105,6 +105,9 @@ export function runtimeDifference(expected: string, actual: string): string | un
         if (ours.code === 'ERR_OSSL_EVP_COMMAND_NOT_SUPPORTED' && theirs.message.endsWith('invalid digest')) return 'BoringSSL Ed25519 digest'
         const pairs: Record<string, string> = {
             'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE ERR_OSSL_EVP_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE': 'BoringSSL padding',
+            'ERR_OSSL_INVALID_PADDING_MODE ERR_OSSL_EVP_INVALID_PADDING_MODE': 'BoringSSL padding',
+            //A key too small for OAEP on its digest: BoringSSL names the size of the key, OpenSSL the size of the data
+            'ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_KEY_SIZE ERR_OSSL_RSA_KEY_SIZE_TOO_SMALL': 'BoringSSL message',
             'ERR_OSSL_EVP_INVALID_OPERATION ERR_OSSL_EVP_INVALID_OPERATION': 'BoringSSL message',
             'ERR_OSSL_UNSUPPORTED ERR_OSSL_PEM_NO_START_LINE': 'BoringSSL key data',
             'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM': 'BoringSSL key type',
