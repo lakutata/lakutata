@@ -10,6 +10,8 @@
 // write prints the versions to probe next when a feature appears between two versions probed in a release line, else
 // writes src/lib/polyfills/Features.ts. The versions of Node.js run in Docker:
 //   docker run --rm -v <repo>:<repo> -w <repo>/packages/builder node:<version>-slim node scripts/polyfills.mjs ...
+// The files of the current table are in scripts/polyfill-probes (diff.json, releases.json, probes/<version>.json): a new
+// release of Node.js is probed, its file added, and the table written again.
 
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
@@ -75,7 +77,8 @@ for (const [name, properties] of Object.entries(after)) {
     const old = before[name]
     if (!old && name !== 'globalThis') continue
     for (const [key, value] of Object.entries(properties)) {
-        if (key.includes('__core-js')) continue
+        //The constructor of a prototype comes with the constructor itself (Iterator), which is compared
+        if (key.includes('__core-js') || key === 'constructor') continue
         if (!(key in old)) added.push(name + '.' + key)
         else if (!Object.is(old[key], value)) replaced.push(name + '.' + key)
     }
@@ -198,7 +201,12 @@ function write(diffFile, indexFile, probeFiles) {
         features[name] = {module: `core-js/modules/${name}.js`, context: module.context, paths: paths}
     }
     Object.assign(features, Object.fromEntries(Object.entries(OTHERS).map(([name, other]) => [name, {...other, context: []}])))
-    const present = (probe, feature) => feature.paths.every(at => probe.has[at] ?? probe.has[at.replace(/^%IteratorPrototype%\./, 'Iterator.prototype.')])
+    const present = (probe, feature) => feature.paths.every(at => {
+        const value = probe.has[at] ?? probe.has[at.replace(/^%IteratorPrototype%\./, 'Iterator.prototype.')]
+        //A path the probe did not look for: probe that version again
+        if (value === undefined) throw new Error(`The probe of Node.js ${probe.node} lacks ${at}: run probe again for it`)
+        return value
+    })
     const next = new Set()
     for (const feature of Object.values(features)) {
         feature.added = []

@@ -1,0 +1,744 @@
+{
+ "node": "18.10.0",
+ "modules": {
+  "es.array-buffer.detached": {
+   "context": [],
+   "added": [
+    "ArrayBuffer.prototype.detached"
+   ],
+   "replaced": []
+  },
+  "es.array-buffer.transfer": {
+   "context": [],
+   "added": [
+    "ArrayBuffer.prototype.transfer"
+   ],
+   "replaced": []
+  },
+  "es.array-buffer.transfer-to-fixed-length": {
+   "context": [],
+   "added": [
+    "ArrayBuffer.prototype.transferToFixedLength"
+   ],
+   "replaced": []
+  },
+  "es.array.from-async": {
+   "context": [],
+   "added": [
+    "Array.fromAsync"
+   ],
+   "replaced": []
+  },
+  "es.array.to-reversed": {
+   "context": [],
+   "added": [
+    "Array.prototype.toReversed"
+   ],
+   "replaced": []
+  },
+  "es.array.to-sorted": {
+   "context": [],
+   "added": [
+    "Array.prototype.toSorted"
+   ],
+   "replaced": []
+  },
+  "es.array.to-spliced": {
+   "context": [],
+   "added": [
+    "Array.prototype.toSpliced"
+   ],
+   "replaced": []
+  },
+  "es.array.with": {
+   "context": [],
+   "added": [
+    "Array.prototype.with"
+   ],
+   "replaced": []
+  },
+  "es.async-disposable-stack.constructor": {
+   "context": [
+    "es.suppressed-error.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "globalThis.AsyncDisposableStack"
+   ],
+   "replaced": []
+  },
+  "es.data-view.get-float16": {
+   "context": [],
+   "added": [
+    "DataView.prototype.getFloat16"
+   ],
+   "replaced": []
+  },
+  "es.data-view.set-float16": {
+   "context": [],
+   "added": [
+    "DataView.prototype.setFloat16"
+   ],
+   "replaced": []
+  },
+  "es.disposable-stack.constructor": {
+   "context": [
+    "es.suppressed-error.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "globalThis.DisposableStack"
+   ],
+   "replaced": []
+  },
+  "es.error.is-error": {
+   "context": [],
+   "added": [
+    "Error.isError"
+   ],
+   "replaced": []
+  },
+  "es.iterator.chunks": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.chunks",
+    "Iterator.prototype.chunks"
+   ],
+   "replaced": []
+  },
+  "es.iterator.concat": {
+   "context": [
+    "es.iterator.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "Iterator.concat"
+   ],
+   "replaced": []
+  },
+  "es.iterator.constructor": {
+   "context": [],
+   "added": [
+    "globalThis.Iterator",
+    "%IteratorPrototype%.[Symbol.toStringTag]"
+   ],
+   "replaced": []
+  },
+  "es.iterator.dispose": {
+   "context": [],
+   "added": [
+    "%IteratorPrototype%.[Symbol.dispose]"
+   ],
+   "replaced": []
+  },
+  "es.iterator.drop": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.drop",
+    "Iterator.prototype.drop"
+   ],
+   "replaced": []
+  },
+  "es.iterator.every": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.every",
+    "Iterator.prototype.every"
+   ],
+   "replaced": []
+  },
+  "es.iterator.filter": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.filter",
+    "Iterator.prototype.filter"
+   ],
+   "replaced": []
+  },
+  "es.iterator.find": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.find",
+    "Iterator.prototype.find"
+   ],
+   "replaced": []
+  },
+  "es.iterator.flat-map": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.flatMap",
+    "Iterator.prototype.flatMap"
+   ],
+   "replaced": []
+  },
+  "es.iterator.for-each": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.forEach",
+    "Iterator.prototype.forEach"
+   ],
+   "replaced": []
+  },
+  "es.iterator.from": {
+   "context": [
+    "es.iterator.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "Iterator.from"
+   ],
+   "replaced": []
+  },
+  "es.iterator.includes": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.includes",
+    "Iterator.prototype.includes"
+   ],
+   "replaced": []
+  },
+  "es.iterator.join": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.join",
+    "Iterator.prototype.join"
+   ],
+   "replaced": []
+  },
+  "es.iterator.map": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.map",
+    "Iterator.prototype.map"
+   ],
+   "replaced": []
+  },
+  "es.iterator.reduce": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.reduce",
+    "Iterator.prototype.reduce"
+   ],
+   "replaced": []
+  },
+  "es.iterator.some": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.some",
+    "Iterator.prototype.some"
+   ],
+   "replaced": []
+  },
+  "es.iterator.take": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.take",
+    "Iterator.prototype.take"
+   ],
+   "replaced": []
+  },
+  "es.iterator.to-array": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.toArray",
+    "Iterator.prototype.toArray"
+   ],
+   "replaced": []
+  },
+  "es.iterator.windows": {
+   "context": [
+    "es.iterator.constructor"
+   ],
+   "added": [
+    "%IteratorPrototype%.windows",
+    "Iterator.prototype.windows"
+   ],
+   "replaced": []
+  },
+  "es.iterator.zip": {
+   "context": [
+    "es.iterator.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "Iterator.zip"
+   ],
+   "replaced": []
+  },
+  "es.iterator.zip-keyed": {
+   "context": [
+    "es.iterator.constructor",
+    "es.iterator.dispose"
+   ],
+   "added": [
+    "Iterator.zipKeyed"
+   ],
+   "replaced": []
+  },
+  "es.json.is-raw-json": {
+   "context": [],
+   "added": [
+    "JSON.isRawJSON"
+   ],
+   "replaced": []
+  },
+  "es.json.raw-json": {
+   "context": [],
+   "added": [
+    "JSON.rawJSON"
+   ],
+   "replaced": []
+  },
+  "es.map.get-or-insert": {
+   "context": [],
+   "added": [
+    "Map.prototype.getOrInsert"
+   ],
+   "replaced": []
+  },
+  "es.map.get-or-insert-computed": {
+   "context": [],
+   "added": [
+    "Map.prototype.getOrInsertComputed"
+   ],
+   "replaced": []
+  },
+  "es.map.group-by": {
+   "context": [
+    "es.map.get-or-insert",
+    "es.map.get-or-insert-computed"
+   ],
+   "added": [
+    "Map.groupBy"
+   ],
+   "replaced": []
+  },
+  "es.math.f16round": {
+   "context": [],
+   "added": [
+    "Math.f16round"
+   ],
+   "replaced": []
+  },
+  "es.math.sum-precise": {
+   "context": [],
+   "added": [
+    "Math.sumPrecise"
+   ],
+   "replaced": []
+  },
+  "es.object.group-by": {
+   "context": [],
+   "added": [
+    "Object.groupBy"
+   ],
+   "replaced": []
+  },
+  "es.promise.try": {
+   "context": [],
+   "added": [
+    "Promise.try"
+   ],
+   "replaced": []
+  },
+  "es.promise.with-resolvers": {
+   "context": [],
+   "added": [
+    "Promise.withResolvers"
+   ],
+   "replaced": []
+  },
+  "es.regexp.escape": {
+   "context": [],
+   "added": [
+    "RegExp.escape"
+   ],
+   "replaced": []
+  },
+  "es.set.difference.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.difference"
+   ],
+   "replaced": []
+  },
+  "es.set.intersection.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.intersection"
+   ],
+   "replaced": []
+  },
+  "es.set.is-disjoint-from.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.isDisjointFrom"
+   ],
+   "replaced": []
+  },
+  "es.set.is-subset-of.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.isSubsetOf"
+   ],
+   "replaced": []
+  },
+  "es.set.is-superset-of.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.isSupersetOf"
+   ],
+   "replaced": []
+  },
+  "es.set.symmetric-difference.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.symmetricDifference"
+   ],
+   "replaced": []
+  },
+  "es.set.union.v2": {
+   "context": [],
+   "added": [
+    "Set.prototype.union"
+   ],
+   "replaced": []
+  },
+  "es.string.is-well-formed": {
+   "context": [],
+   "added": [
+    "String.prototype.isWellFormed"
+   ],
+   "replaced": []
+  },
+  "es.string.to-well-formed": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed"
+   ],
+   "replaced": []
+  },
+  "es.suppressed-error.constructor": {
+   "context": [],
+   "added": [
+    "globalThis.SuppressedError"
+   ],
+   "replaced": []
+  },
+  "es.symbol": {
+   "context": [],
+   "added": [
+    "Symbol.useSetter",
+    "Symbol.useSimple"
+   ],
+   "replaced": [
+    "JSON.stringify"
+   ]
+  },
+  "es.symbol.async-dispose": {
+   "context": [],
+   "added": [
+    "Symbol.asyncDispose"
+   ],
+   "replaced": []
+  },
+  "es.symbol.constructor": {
+   "context": [],
+   "added": [
+    "Symbol.useSetter",
+    "Symbol.useSimple"
+   ],
+   "replaced": []
+  },
+  "es.symbol.dispose": {
+   "context": [],
+   "added": [
+    "Symbol.dispose"
+   ],
+   "replaced": []
+  },
+  "es.typed-array.to-reversed": {
+   "context": [],
+   "added": [
+    "%TypedArray%.prototype.toReversed"
+   ],
+   "replaced": []
+  },
+  "es.typed-array.to-sorted": {
+   "context": [],
+   "added": [
+    "%TypedArray%.prototype.toSorted"
+   ],
+   "replaced": []
+  },
+  "es.typed-array.with": {
+   "context": [],
+   "added": [
+    "%TypedArray%.prototype.with"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.from-base64": {
+   "context": [],
+   "added": [
+    "Uint8Array.fromBase64"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.from-hex": {
+   "context": [],
+   "added": [
+    "Uint8Array.fromHex"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.set-from-base64": {
+   "context": [],
+   "added": [
+    "Uint8Array.prototype.setFromBase64"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.set-from-hex": {
+   "context": [],
+   "added": [
+    "Uint8Array.prototype.setFromHex"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.to-base64": {
+   "context": [],
+   "added": [
+    "Uint8Array.prototype.toBase64"
+   ],
+   "replaced": []
+  },
+  "es.uint8-array.to-hex": {
+   "context": [],
+   "added": [
+    "Uint8Array.prototype.toHex"
+   ],
+   "replaced": []
+  },
+  "es.weak-map.get-or-insert": {
+   "context": [],
+   "added": [
+    "WeakMap.prototype.getOrInsert"
+   ],
+   "replaced": []
+  },
+  "es.weak-map.get-or-insert-computed": {
+   "context": [],
+   "added": [
+    "WeakMap.prototype.getOrInsertComputed"
+   ],
+   "replaced": []
+  },
+  "web.self": {
+   "context": [],
+   "added": [
+    "globalThis.self"
+   ],
+   "replaced": []
+  },
+  "web.url": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed",
+    "URLSearchParams.prototype.size"
+   ],
+   "replaced": [
+    "globalThis.URL",
+    "globalThis.URLSearchParams",
+    "URL.prototype",
+    "URL.createObjectURL",
+    "URL.revokeObjectURL",
+    "URL.prototype.href",
+    "URL.prototype.origin",
+    "URL.prototype.protocol",
+    "URL.prototype.username",
+    "URL.prototype.password",
+    "URL.prototype.host",
+    "URL.prototype.hostname",
+    "URL.prototype.port",
+    "URL.prototype.pathname",
+    "URL.prototype.search",
+    "URL.prototype.searchParams",
+    "URL.prototype.hash",
+    "URL.prototype.toJSON",
+    "URL.prototype.toString",
+    "URLSearchParams.prototype",
+    "URLSearchParams.prototype.append",
+    "URLSearchParams.prototype.delete",
+    "URLSearchParams.prototype.get",
+    "URLSearchParams.prototype.getAll",
+    "URLSearchParams.prototype.has",
+    "URLSearchParams.prototype.set",
+    "URLSearchParams.prototype.sort",
+    "URLSearchParams.prototype.forEach",
+    "URLSearchParams.prototype.keys",
+    "URLSearchParams.prototype.values",
+    "URLSearchParams.prototype.entries",
+    "URLSearchParams.prototype.toString",
+    "URLSearchParams.prototype.[Symbol.iterator]"
+   ]
+  },
+  "web.url-search-params": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed",
+    "URLSearchParams.prototype.size"
+   ],
+   "replaced": [
+    "globalThis.URLSearchParams",
+    "URLSearchParams.prototype",
+    "URLSearchParams.prototype.append",
+    "URLSearchParams.prototype.delete",
+    "URLSearchParams.prototype.get",
+    "URLSearchParams.prototype.getAll",
+    "URLSearchParams.prototype.has",
+    "URLSearchParams.prototype.set",
+    "URLSearchParams.prototype.sort",
+    "URLSearchParams.prototype.forEach",
+    "URLSearchParams.prototype.keys",
+    "URLSearchParams.prototype.values",
+    "URLSearchParams.prototype.entries",
+    "URLSearchParams.prototype.toString",
+    "URLSearchParams.prototype.[Symbol.iterator]"
+   ]
+  },
+  "web.url-search-params.constructor": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed",
+    "URLSearchParams.prototype.size"
+   ],
+   "replaced": [
+    "globalThis.URLSearchParams",
+    "URLSearchParams.prototype",
+    "URLSearchParams.prototype.append",
+    "URLSearchParams.prototype.delete",
+    "URLSearchParams.prototype.get",
+    "URLSearchParams.prototype.getAll",
+    "URLSearchParams.prototype.has",
+    "URLSearchParams.prototype.set",
+    "URLSearchParams.prototype.sort",
+    "URLSearchParams.prototype.forEach",
+    "URLSearchParams.prototype.keys",
+    "URLSearchParams.prototype.values",
+    "URLSearchParams.prototype.entries",
+    "URLSearchParams.prototype.toString",
+    "URLSearchParams.prototype.[Symbol.iterator]"
+   ]
+  },
+  "web.url-search-params.delete": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed"
+   ],
+   "replaced": [
+    "URLSearchParams.prototype.delete"
+   ]
+  },
+  "web.url-search-params.has": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed"
+   ],
+   "replaced": [
+    "URLSearchParams.prototype.has"
+   ]
+  },
+  "web.url-search-params.size": {
+   "context": [],
+   "added": [
+    "URLSearchParams.prototype.size"
+   ],
+   "replaced": []
+  },
+  "web.url.can-parse": {
+   "context": [],
+   "added": [
+    "URL.canParse"
+   ],
+   "replaced": []
+  },
+  "web.url.constructor": {
+   "context": [],
+   "added": [
+    "String.prototype.toWellFormed",
+    "URLSearchParams.prototype.size"
+   ],
+   "replaced": [
+    "globalThis.URL",
+    "globalThis.URLSearchParams",
+    "URL.prototype",
+    "URL.createObjectURL",
+    "URL.revokeObjectURL",
+    "URL.prototype.href",
+    "URL.prototype.origin",
+    "URL.prototype.protocol",
+    "URL.prototype.username",
+    "URL.prototype.password",
+    "URL.prototype.host",
+    "URL.prototype.hostname",
+    "URL.prototype.port",
+    "URL.prototype.pathname",
+    "URL.prototype.search",
+    "URL.prototype.searchParams",
+    "URL.prototype.hash",
+    "URL.prototype.toJSON",
+    "URL.prototype.toString",
+    "URLSearchParams.prototype",
+    "URLSearchParams.prototype.append",
+    "URLSearchParams.prototype.delete",
+    "URLSearchParams.prototype.get",
+    "URLSearchParams.prototype.getAll",
+    "URLSearchParams.prototype.has",
+    "URLSearchParams.prototype.set",
+    "URLSearchParams.prototype.sort",
+    "URLSearchParams.prototype.forEach",
+    "URLSearchParams.prototype.keys",
+    "URLSearchParams.prototype.values",
+    "URLSearchParams.prototype.entries",
+    "URLSearchParams.prototype.toString",
+    "URLSearchParams.prototype.[Symbol.iterator]"
+   ]
+  },
+  "web.url.parse": {
+   "context": [],
+   "added": [
+    "URL.parse"
+   ],
+   "replaced": []
+  }
+ }
+}

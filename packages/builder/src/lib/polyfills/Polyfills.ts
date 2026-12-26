@@ -108,10 +108,11 @@ function presentCode(feature: Feature): string {
 function loadCode(name: string): string {
     const feature: Feature = FEATURES[name]
     const condition: string = `!(${presentCode(feature)})`
-    //Temporal and Date.prototype.toTemporalInstant, not the Intl.DateTimeFormat of temporal-polyfill/global, which would
-    //replace the runtime's; temporal-polyfill reads Intl when it loads: a runtime without Intl keeps its lack of Temporal
-    if (feature.module === 'temporal-polyfill') return `if(${condition}&&typeof Intl==='object'){var temporal=require('temporal-polyfill');Object.defineProperty(globalThis,'Temporal',{value:temporal.Temporal,writable:true,configurable:true});` +
-        'if(!has(Date.prototype,\'toTemporalInstant\'))Object.defineProperty(Date.prototype,\'toTemporalInstant\',{value:temporal.toTemporalInstant,writable:true,configurable:true})}'
+    //Temporal, Date.prototype.toTemporalInstant, and the Intl.DateTimeFormat of temporal-polyfill, which formats the
+    //Temporal objects too and the dates as the runtime's (the one replacement of the polyfills, where Temporal is added);
+    //temporal-polyfill reads Intl when it loads: a runtime without Intl keeps its lack of Temporal
+    if (feature.module === 'temporal-polyfill') return `if(${condition}&&typeof Intl==='object'){var temporal=require('temporal-polyfill'),define=function(o,k,v){Object.defineProperty(o,k,{value:v,writable:true,configurable:true})};` +
+        'define(globalThis,\'Temporal\',temporal.Temporal);define(Intl,\'DateTimeFormat\',temporal.Intl.DateTimeFormat);if(!has(Date.prototype,\'toTemporalInstant\'))define(Date.prototype,\'toTemporalInstant\',temporal.toTemporalInstant)}'
     if (feature.module === '@petamoriken/float16') return `if(${condition})Object.defineProperty(globalThis,'Float16Array',{value:require('@petamoriken/float16').Float16Array,writable:true,configurable:true});`
     return `if(${condition})require(${JSON.stringify(feature.module)});`
 }

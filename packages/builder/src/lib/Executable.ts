@@ -10,7 +10,7 @@ import {applicationIcon, icoFile} from './Icons.js'
 import {type NativeFile} from './Native.js'
 import {probeRuntime} from './polyfills/Polyfills.js'
 
-export type ExecutableOptions = Omit<BundleOptions, 'outfile' | 'native' | 'directories' | 'minify' | 'compile' | 'node' | 'executable'> & {
+export type ExecutableOptions = Omit<BundleOptions, 'outfile' | 'native' | 'directories' | 'minify' | 'compile' | 'node' | 'executable' | 'runtime'> & {
     /**
      * The directory holding the directory of the executable (dist/<name>), dist by default
      */

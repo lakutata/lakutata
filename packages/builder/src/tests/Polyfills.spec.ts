@@ -51,6 +51,7 @@ async function main() {
         using resource = {[Symbol.dispose]() { out.using = 'disposed' }}
     }
     out.temporal = Temporal.PlainDate.from('2026-12-26').add({days: 6}).toString()
+    out.dateTimeFormat = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC'}).format(Temporal.PlainDate.from('2026-12-26')) + ' ' + new Intl.DateTimeFormat('en-US', {timeZone: 'UTC'}).format(new Date(0))
     out.canParse = URL.canParse('https://example.com')
     out.parse = URL.parse('https://example.com/a').pathname
     out.size = new URLSearchParams('a=1&b=2').size
@@ -68,7 +69,7 @@ const EXPECTED: Record<string, unknown> = {
     union: '1,2,3', intersection: '2', iterator: '4,6', iteratorFrom: '1,2', wellFormed: 'false 2', transfer: 4,
     escape: '\\x61\\.b', isError: true, concat: '1,2', f16round: 1.3369140625, float16: '1.5,2.25', base64: 'AQID 1,2,3',
     hex: 'ff 255', getOrInsert: 1, rawJSON: true, disposableStack: 1, suppressed: 'both', using: 'disposed',
-    temporal: '2027-01-01', canParse: true, parse: '/a', size: 2
+    temporal: '2027-01-01', dateTimeFormat: '12/26/2026 1/1/1970', canParse: true, parse: '/a', size: 2
 }
 
 /**
@@ -186,12 +187,13 @@ for (const {groupBy} of []) groupBy`, 'code.js')
         assert.deepStrictEqual(JSON.parse(output), EXPECTED)
     })
 
-    it('replaces no native implementation of the versions having part of the features (Node.js 20.0, 22.0)', {skip: !DOCKER && 'LAKUTATA_DOCKER=1 runs it in containers'}, async (): Promise<void> => {
+    it('replaces no native implementation of the versions having part of the features (Node.js 20.0, 22.0), but Intl.DateTimeFormat with Temporal', {skip: !DOCKER && 'LAKUTATA_DOCKER=1 runs it in containers'}, async (): Promise<void> => {
         const old = await bundleProject({project: project, outfile: path.join(project, 'dist', 'mixed.cjs'), node: '18.10'})
         for (const image of ['node:20.0.0-slim', 'node:22.0.0-slim']) {
             const output: string = execFileSync('docker', ['run', '--rm', '-i', image, 'node', '-e', SNAPSHOT_RUN], {input: readFileSync(old.outfile)}).toString()
             const [replaced, printed] = output.trim().split('\n')
-            assert.deepStrictEqual(JSON.parse(replaced), [], image)
+            //Where Temporal is added: its Intl.DateTimeFormat, which formats the dates as the runtime's
+            assert.deepStrictEqual(JSON.parse(replaced), ['Intl.DateTimeFormat'], image)
             assert.deepStrictEqual(JSON.parse(printed), EXPECTED, image)
         }
     })
