@@ -108,10 +108,11 @@ iOS, `/data/storage/el2/base/files` on HarmonyOS and `packages/app/data` on the 
 ## The native addons
 
 `lakutata mobile stage` builds the native addons of the dependencies from their sources (their `binding.gyp`) against
-the libnode of the system: for Android with the NDK, for each architecture of the libnode; for iOS on macOS with Xcode,
-as frameworks in `ios/NodeAddons`, which the build of the application embeds and signs; and for HarmonyOS with the
-native SDK of DevEco Studio, as libraries of the HAP (`harmony/entry/libs/arm64-v8a`). The builds are kept in the
-lakutata cache, and `npm run deploy:<platform>` builds only for the device it deploys to.
+the libnode of the system: for Android with the NDK (on Windows also with Git for Windows, whose POSIX tools run the
+makefiles of node-gyp), for each architecture of the libnode; for iOS on macOS with Xcode, as frameworks in
+`ios/NodeAddons`, which the build of the application embeds and signs; and for HarmonyOS with the native SDK of DevEco
+Studio, as libraries of the HAP (`harmony/entry/libs/arm64-v8a`). The builds are kept in the lakutata cache, and
+`npm run deploy:<platform>` builds only for the device it deploys to.
 
 ## The release builds
 

@@ -361,7 +361,7 @@ NW.js 应用（`nwjs-react` 和 `nwjs-vue` 模板）运行在其 `package.json` 
 
 将应用的 Node.js 项目生成到该平台原生工程读取它的位置：`android/app/src/main/assets/nodejs`（应用首次启动时复制到应用的文件目录）、`ios/nodejs`（构建应用时放入应用包）或 `harmony/entry/src/main/resources/resfile/nodejs`（直接从 HAP 的资源中运行）。项目包含面向 libnode 中 Node.js 版本的应用单文件包、资源、`package.json` 和入口；在没有 WebAssembly 的环境中（鸿蒙），入口会移除 `fetch()`。
 
-依赖中的原生插件会从各自包的源码（`binding.gyp`）为目标系统编译，编译使用 libnode 的头文件和库。在 Android 上，libnode 的每种架构各有一棵原生树，使用 node-gyp 和 NDK 编译（Android SDK 中最新的 NDK，或 `ANDROID_NDK_HOME`）；自带 Android 预编译插件（`prebuilds/android-<arch>`）的包直接使用这些预编译插件。在 iOS 上（在 macOS 中），每个插件分别为真机和模拟器编译为一个 framework，由 Xcode 编译到 `ios/NodeAddons` 中，并在构建应用时嵌入应用。编译时使用的是插件所在包为 macOS 编写的设置（其 `binding.gyp` 以及 node-addon-api 的 gyp 文件中 `OS=="mac"` 的部分），SDK、架构和部署版本则采用 iOS 的设置。在鸿蒙上，每个插件编译为 HAP 中的一个库（`harmony/entry/libs/arm64-v8a` 中的 `libaddon-<包>-<文件>.so`），使用 DevEco Studio 的原生 SDK 编译（或 `OHOS_NDK_HOME`）。编译结果保存在 Lakutata 的缓存目录中。
+依赖中的原生插件会从各自包的源码（`binding.gyp`）为目标系统编译，编译使用 libnode 的头文件和库。在 Android 上，libnode 的每种架构各有一棵原生树，使用 node-gyp 和 NDK 编译（Android SDK 中最新的 NDK，或 `ANDROID_NDK_HOME`）；自带 Android 预编译插件（`prebuilds/android-<arch>`）的包直接使用这些预编译插件。在 Windows 上从源码编译时还需要 Git for Windows，node-gyp 的 makefile 由它附带的 POSIX 工具（`sh`）执行。在 iOS 上（在 macOS 中），每个插件分别为真机和模拟器编译为一个 framework，由 Xcode 编译到 `ios/NodeAddons` 中，并在构建应用时嵌入应用。编译时使用的是插件所在包为 macOS 编写的设置（其 `binding.gyp` 以及 node-addon-api 的 gyp 文件中 `OS=="mac"` 的部分），SDK、架构和部署版本则采用 iOS 的设置。在鸿蒙上，每个插件编译为 HAP 中的一个库（`harmony/entry/libs/arm64-v8a` 中的 `libaddon-<包>-<文件>.so`），使用 DevEco Studio 的原生 SDK 编译（或 `OHOS_NDK_HOME`）。编译结果保存在 Lakutata 的缓存目录中。
 
 | 选项 | |
 |---|---|

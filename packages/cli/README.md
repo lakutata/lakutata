@@ -619,7 +619,8 @@ resources). The project holds the application's bundle for the libnode's Node.js
 The native addons of the dependencies are built for the system from their package sources (`binding.gyp`), against the
 libnode's headers and libraries. For Android, each libnode architecture has its own native tree, built by node-gyp with
 the NDK (the latest in the Android SDK, or `ANDROID_NDK_HOME`); a package that ships prebuilt Android addons
-(`prebuilds/android-<arch>`) keeps them. For iOS, on macOS, each addon becomes a framework for devices and one for
+(`prebuilds/android-<arch>`) keeps them. On Windows, building from source also needs Git for Windows, whose POSIX tools
+(`sh`) run node-gyp's makefiles. For iOS, on macOS, each addon becomes a framework for devices and one for
 simulators, built with Xcode into `ios/NodeAddons`, which the application build embeds. An addon is built with the
 settings its package specifies for macOS (`OS=="mac"` in its `binding.gyp` and in node-addon-api's gyp files), while the
 SDK, architecture and deployment target are those of iOS. For HarmonyOS, each addon becomes a HAP library
