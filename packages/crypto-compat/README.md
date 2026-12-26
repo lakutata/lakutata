@@ -2,18 +2,18 @@
 
 English | [中文](README.zh-CN.md)
 
-The `node:crypto` algorithms that some runtimes lack, in JavaScript, with the interface, the results and the errors of
-`node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES in the CCM, OCB, XTS and CFB modes, AES
-key wrap with and without padding, SM4, ARIA (with ARIA-GCM and ARIA-CCM) and Camellia, and the digests SM3, SHA-3,
-SHAKE, BLAKE2, SHA-512/224 and SHA-512/256. In the executables that `@lakutata/builder` compiles with Bun, these
-algorithms are part of `node:crypto` itself, along with the key types Bun lacks (Ed448, X448, EC on secp256k1, SM2 and
-the brainpool curves, RSA-PSS), the generation of DSA keys and their signatures, and AES-OCB in `crypto.subtle`, so
-application and dependency code that uses them runs there as it does on Node.js. Elsewhere, `compatCrypto()` gives
-libraries a `node:crypto` with these algorithms in any runtime, Electron included, without changing `node:crypto`
-itself. The package also implements SM2 as GB/T 32918 defines it (signatures with the identifier of the signer,
-encryption, key exchange), which `node:crypto` lacks in every runtime. Applications do not need to install the package:
-the builder includes it in the executables, and `@lakutata/security` uses it where the runtime has no native
-implementation.
+The `node:crypto` algorithms that some runtimes lack, in JavaScript: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305,
+ChaCha20, AES in the CCM, OCB, XTS and CFB modes, AES key wrap with and without padding, SM4, ARIA (with ARIA-GCM and
+ARIA-CCM) and Camellia, and the digests SM3, SHA-3, SHAKE, BLAKE2, SHA-512/224 and SHA-512/256. They have the interface
+of `node:crypto`, give the same results, and throw where it throws. In the executables that `@lakutata/builder` compiles
+with Bun, these algorithms are part of `node:crypto` itself, along with the key types Bun lacks (Ed448, X448, EC on
+secp256k1, SM2 and the brainpool curves, RSA-PSS), the generation of DSA keys and their signatures, and AES-OCB in
+`crypto.subtle`, so application and dependency code that uses them runs there as it does on Node.js. Elsewhere,
+`compatCrypto()` gives libraries a `node:crypto` with these algorithms in any runtime, Electron included, without
+changing `node:crypto` itself. The package also implements SM2 as GB/T 32918 defines it (signatures with the identifier
+of the signer, encryption, key exchange), which `node:crypto` lacks in every runtime. Applications do not need to
+install the package: the builder includes it in the executables, and `@lakutata/security` uses it where the runtime has
+no native implementation.
 
 ## Installation
 
@@ -48,7 +48,7 @@ argon2('argon2id', parameters, (error: Error | null, derived?: Buffer): void => 
 
 `createCipheriv` and `createDecipheriv` give cipher objects that behave as those of `node:crypto`: transform streams with
 `update()`, `final()`, `setAAD()`, `getAuthTag()` and `setAuthTag()`, which give the same output for each call and throw
-the same errors (with the same `code`):
+where those of `node:crypto` throw:
 
 ```typescript
 import {randomBytes} from 'node:crypto'
@@ -89,11 +89,12 @@ The ciphers that have an object identifier also take it as a name, as OpenSSL do
 `aes-128-ccm`, `1.2.410.200046.1.1.2` for `aria-128-cbc`…). AES-CCM, AES-OCB, AES-XTS, AES in CFB and the key wraps
 compute the AES blocks with the native AES of the runtime; the modes around them are in JavaScript. SM4, ARIA and
 Camellia are in JavaScript entirely. ECB and CBC pad their blocks as OpenSSL does (`setAutoPadding(false)` turns the
-padding off); CFB, OFB and CTR are stream modes. Their sequences of calls follow those of OpenSSL, which `node:crypto`
-uses: a CCM message is taken in one update, and a CCM decryption gives its plaintext only when its tag matches; an OCB or
-GCM decryption gives its plaintext as it goes, and its `final()` throws when the tag does not match; each update of
-AES-XTS takes one data unit (16 bytes to 16 MiB) and encrypts it under the IV, and each update of a key wrap wraps the
-data it is given on its own.
+padding off); CFB, OFB and CTR are stream modes. Their sequences of calls are these: a CCM message is taken in one
+update (an encryption that never calls `update()` encrypts an empty message), and a CCM decryption gives its plaintext
+only when its tag matches; an OCB or GCM decryption gives its plaintext as it goes, and its `final()` throws when the
+tag does not match; AES-XTS takes one data unit (16 bytes to 16 MiB) in a single update and encrypts it under the IV,
+and a key wrap takes its data in a single update (the `final()` of either throws without that update); ChaCha20-Poly1305
+takes its additional data before its message.
 
 ### node:crypto in any runtime: compatCrypto()
 
@@ -192,13 +193,17 @@ as on Node.js: `crypto.sign('sm3', …)` gives an SM2 signature with an empty us
 `1234567812345678` that other SM2 tools often use. To sign with SM2 by a generated pair, export its private key and read
 it back; to sign with an identifier, use `sm2Sign()`.
 
+A signature with the PSS padding and no `saltLength` uses the largest salt length
+(`crypto.constants.RSA_PSS_SALTLEN_MAX_SIGN`) and checks a signature of any salt length, as Node.js does from version
+24.24; give `saltLength` where the other side expects a fixed one.
+
 Private keys can be encrypted with the ciphers of the table above, and with those Bun has but does not encrypt keys with
-(AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES); each cipher gives the results and the errors it gives
-on Node.js. PKCS #8 with PBES2 takes the ciphers PBES2 has an object identifier for (`cipher: 'sm4-cbc'`,
-`'aria-256-cbc'`, `'camellia-128-ctr'`…): AES in ECB, CBC, CFB (CFB1 and CFB8 written as CFB) and OFB; ARIA, Camellia
-and SM4 in ECB, CBC, CFB, OFB and CTR; Triple DES (`des-ede`, `des-ede3-cbc`); and the AES key wraps. The PEM of PKCS #1
-and SEC 1 takes every cipher with an IV. As on Node.js, the keys written with CCM, GCM, OCB or the key wrap with padding
-in PEM cannot be read back, and the key wrap without padding takes only data whose length is a multiple of 8 bytes.
+(AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES); each cipher gives the results it gives on Node.js and
+throws where it throws there. PKCS #8 with PBES2 takes the ciphers PBES2 has an object identifier for
+(`cipher: 'sm4-cbc'`, `'aria-256-cbc'`, `'camellia-128-ctr'`…): AES in ECB, CBC, CFB (CFB1 and CFB8 written as CFB) and
+OFB; ARIA, Camellia and SM4 in ECB, CBC, CFB, OFB and CTR; Triple DES (`des-ede`, `des-ede3-cbc`); and the AES key
+wraps. The PEM of PKCS #1 and SEC 1 takes every cipher with an IV. As on Node.js, the keys written in PEM with CCM, GCM
+or OCB cannot be read back, and the key wrap without padding takes only data whose length is a multiple of 8 bytes.
 Encrypted keys whose PBKDF2 uses HMAC-SM3 can be read too. This applies when keys are exported, when key pairs are
 generated, and when an encrypted private key is given to any `node:crypto` function that takes a key, whatever the type
 of the key.
@@ -227,9 +232,11 @@ The typings document every declaration, with examples.
 
 ## Errors
 
-The errors are those of `node:crypto`, with its codes: `ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`,
-`ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_CRYPTO_INVALID_STATE`, `ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`… A failed
-authentication throws `Error: Unsupported state or unable to authenticate data` from `final()`, as OpenSSL does.
+A call throws where the same call to `node:crypto` throws. A call with invalid arguments, or in an invalid state, throws
+an error with a code of `node:crypto` (`ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`,
+`ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_CRYPTO_INVALID_STATE`, `ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`…), and a failed
+authentication throws `Error: Unsupported state or unable to authenticate data` from `final()`, as OpenSSL does. The
+wording of the messages changes between versions of Node.js: check whether a call throws rather than its message.
 
 ## License
 
