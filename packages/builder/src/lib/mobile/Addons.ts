@@ -561,7 +561,8 @@ ${entries.map(([key, value]: [string, string]): string => `\t<key>${key}</key>\n
 const OBJECT_WRAP_HOOKS: RegExp = /^[ \t]*(?:Add|Remove)CleanupHook\(\);[ \t]*\r?\n/gm
 
 /**
- * The headers of a libnode as node-gyp builds the addons against them, linked but for these:
+ * The headers of a libnode as node-gyp builds the addons against them, linked (on Windows its directories by junctions,
+ * its files copied), its files of gyp copied (gyp names them in the makefiles by their real paths), and these:
  * - node_object_wrap.h without the calls of the cleanup hooks of node::ObjectWrap (OBJECT_WRAP_HOOKS), as in the headers
  *   of Node.js 24.18: an addon built on node::ObjectWrap (better-sqlite3, the addons of NAN) would abort the application
  *   whenever the garbage collector frees one of its objects. A header without them is copied as it is;
@@ -587,8 +588,12 @@ export async function addonNodeHeaders(node: string, work: string, os?: 'mac'): 
             await writeFile(target, (await readFile(path.join(source, entry), 'utf8')).replace(OBJECT_WRAP_HOOKS, ''))
         } else if (entry === 'config.gypi' && os) {
             await writeFile(target, (await readFile(path.join(source, entry), 'utf8')).replace(/(["']OS["']\s*:\s*)(["'])ios\2/, `$1$2${os}$2`))
+        } else if (entry.endsWith('.gypi') || (process.platform === 'win32' && !(await stat(path.join(source, entry))).isDirectory())) {
+            //Copied: the files of gyp, which names them in the makefiles by their real paths; on Windows the other files
+            //too (a link of a file needs a privilege there)
+            await cp(path.join(source, entry), target)
         } else {
-            await symlink(path.join(source, entry), target)
+            await symlink(path.join(source, entry), target, process.platform === 'win32' ? 'junction' : undefined)
         }
     }
     return directory

@@ -319,6 +319,7 @@ describe('The Node.js projects of the mobile applications', (): void => {
             //The links of the build removed, not what they lead to
             assert.ok(existsSync(path.join(ndk, 'source.properties')))
             assert.ok(existsSync(path.join(node, 'libs', 'arm64-v8a', 'libnode.so')))
+            assert.ok(existsSync(path.join(node, 'include', 'node', 'node_api.h')) && existsSync(path.join(node, 'include', 'node', 'uv')))
             assert.ok(existsSync(path.join(project, 'node_modules', 'hello-addon', 'binding.gyp')))
         } finally {
             for (const [name, value] of Object.entries(saved)) {
@@ -411,13 +412,19 @@ describe('The Node.js projects of the mobile applications', (): void => {
             writeFileSync(path.join(include, 'node_object_wrap.h'), hooked)
             writeFileSync(path.join(include, 'config.gypi'), "{'variables': {'OS': 'ios', 'napi_build_version': '10'}}\n")
             writeFileSync(path.join(include, 'node.h'), '#define NODE_H 1\n')
+            mkdirSync(path.join(include, 'uv'))
+            writeFileSync(path.join(include, 'uv', 'version.h'), '#define UV_VERSION_MAJOR 1\n')
             const headers: string = path.join(await addonNodeHeaders(path.join(work, 'node'), path.join(work, 'android')), 'include', 'node')
             //The calls removed, the rest of the header as it is (the methods the calls named are left, unused)
             assert.strictEqual(readFileSync(path.join(headers, 'node_object_wrap.h'), 'utf8'), hooked.replace('    AddCleanupHook();\n', '').replace('    RemoveCleanupHook();\n', ''))
             assert.doesNotMatch(readFileSync(path.join(headers, 'node_object_wrap.h'), 'utf8'), /^\s*(Add|Remove)CleanupHook\(\);/m)
-            //The other headers linked, the configuration as it is
-            assert.ok(lstatSync(path.join(headers, 'node.h')).isSymbolicLink())
-            assert.ok(lstatSync(path.join(headers, 'config.gypi')).isSymbolicLink())
+            //The other headers linked (on Windows the directories by junctions, the files copied), the files of gyp copied as
+            //they are (gyp names them by their real paths)
+            assert.strictEqual(lstatSync(path.join(headers, 'node.h')).isSymbolicLink(), process.platform !== 'win32')
+            assert.ok(lstatSync(path.join(headers, 'uv')).isSymbolicLink())
+            assert.strictEqual(readFileSync(path.join(headers, 'uv', 'version.h'), 'utf8'), '#define UV_VERSION_MAJOR 1\n')
+            assert.ok(!lstatSync(path.join(headers, 'config.gypi')).isSymbolicLink())
+            assert.strictEqual(readFileSync(path.join(headers, 'config.gypi'), 'utf8'), "{'variables': {'OS': 'ios', 'napi_build_version': '10'}}\n")
             //For iOS, the configuration of OS "mac"
             const ios: string = path.join(await addonNodeHeaders(path.join(work, 'node'), path.join(work, 'ios'), 'mac'), 'include', 'node')
             assert.strictEqual(readFileSync(path.join(ios, 'config.gypi'), 'utf8'), "{'variables': {'OS': 'mac', 'napi_build_version': '10'}}\n")
