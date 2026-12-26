@@ -355,7 +355,7 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
             //The differences of the runtime, each of a kind named
-            const named: string[] = ['BoringSSL message', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object']
+            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object']
             assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
             assert.ok(compared.ciphers > 3000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100, JSON.stringify(compared))
         } finally {

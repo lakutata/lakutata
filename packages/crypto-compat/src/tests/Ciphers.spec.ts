@@ -217,6 +217,31 @@ describe('the ciphers', (): void => {
         }
     })
 
+    it('give the outcomes of node:crypto under the object identifiers of AES-CCM, the AES key wraps, AES-XTS and AES-CFB', {skip: REFERENCE}, (): void => {
+        const random = generator(3394)
+        const identifiers: [string, typeof CIPHERS[number]['kind']][] = [
+            ...[0, 20, 40].flatMap((arc: number): [string, typeof CIPHERS[number]['kind']][] => [
+                [`2.16.840.1.101.3.4.1.${arc + 4}`, 'stream'], [`2.16.840.1.101.3.4.1.${arc + 5}`, 'wrap'],
+                [`2.16.840.1.101.3.4.1.${arc + 7}`, 'ccm'], [`2.16.840.1.101.3.4.1.${arc + 8}`, 'wrap-pad']
+            ]),
+            ['1.3.111.2.1619.0.1.1', 'xts'], ['1.3.111.2.1619.0.1.2', 'xts']
+        ]
+        for (const [name, kind] of identifiers) {
+            const info: crypto.CipherInfo = crypto.getCipherInfo(name)!
+            assert.ok(hasCipher(name), name)
+            assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
+            const cipher = {name: name, key: info.keyLength, iv: info.ivLength ?? 0, kind: kind}
+            for (let round: number = 0; round < 12; round++) {
+                const scenario: Scenario | undefined = round % 2 ? scenarioOf(random, cipher) : decryptionOf(random, cipher)
+                if (!scenario) continue
+                const expected: string[] = afterFinalNormalized(scenario, run(crypto, scenario))
+                assert.deepStrictEqual(afterFinalNormalized(scenario, run({createCipheriv, createDecipheriv}, scenario)), expected, `${name} ${round}`)
+            }
+        }
+        //Not listed, as node:crypto does not list them
+        assert.ok(!getCiphers().some((name: string): boolean => /^\d+(\.\d+)+$/.test(name)))
+    })
+
     it('give the outputs of the examples of RFC 5794 for ARIA and RFC 3713 for Camellia', (): void => {
         for (const [name, key, plaintext, expected] of [
             ['aria-128-ecb', '000102030405060708090a0b0c0d0e0f', '00112233445566778899aabbccddeeff', 'd718fbd6ab644c739da95f3be6451778'],

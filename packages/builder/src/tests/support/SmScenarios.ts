@@ -94,13 +94,15 @@ export function runtimeDifference(expected: string, actual: string): string | un
         if (theirs.name === ours.name && theirs.code === ours.code) return 'BoringSSL message'
         const reason = (message: string, separator: string): string => (message.split(separator).pop() ?? '').trim().toUpperCase().replace(/ /g, '_')
         if (theirs.code === 'undefined' && reason(theirs.message, '::') === reason(ours.message, ':')) return 'BoringSSL message'
+        //Bytes both refuse as a key (those of a key Bun decrypts itself with a wrong passphrase): an error of OpenSSL's
+        //decoders, whose reason depends on the bytes (ASN.1, DECODER routines), and BoringSSL's decode error
+        if (theirs.code.startsWith('ERR_OSSL_') && ours.code === 'ERR_OSSL_EVP_DECODE_ERROR') return 'BoringSSL key data'
         //Ed25519 with a digest: OpenSSL refuses the digest, BoringSSL the command
         if (ours.code === 'ERR_OSSL_EVP_COMMAND_NOT_SUPPORTED' && theirs.message.endsWith('invalid digest')) return 'BoringSSL Ed25519 digest'
         const pairs: Record<string, string> = {
             'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE ERR_OSSL_EVP_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE': 'BoringSSL padding',
             'ERR_OSSL_EVP_INVALID_OPERATION ERR_OSSL_EVP_INVALID_OPERATION': 'BoringSSL message',
             'ERR_OSSL_UNSUPPORTED ERR_OSSL_PEM_NO_START_LINE': 'BoringSSL key data',
-            'ERR_OSSL_ASN1_WRONG_TAG ERR_OSSL_EVP_DECODE_ERROR': 'BoringSSL key data',
             'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM': 'BoringSSL key type',
             'ERR_OSSL_EVP_PROVIDER_SIGNATURE_NOT_SUPPORTED ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE': 'BoringSSL key type'
         }
