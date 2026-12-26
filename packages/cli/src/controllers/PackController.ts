@@ -38,6 +38,8 @@ export class PackController extends Controller {
             done(`${path.relative(process.cwd(), result.nativeDirectory)}: ${contents.join(' and ')}, distributed with the bundle`)
         }
         if (result.resourcesDirectory) done(`${path.relative(process.cwd(), result.resourcesDirectory)}: the resources (${result.resources.join(', ')}), distributed with the bundle`)
+        //A builder older than the tool gives no polyfills
+        if (result.polyfills?.length) step(`The built-in objects the Node.js of the bundle lacks, implemented at its start: ${result.polyfills.join(', ')}`)
         for (const warning of result.warnings) warn(warning)
         return undefined
     }

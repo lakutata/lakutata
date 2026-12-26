@@ -4,6 +4,7 @@ import {createRequire} from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import {bundleApplication, type BundleResult} from '../Bundle.js'
+import {probeRuntime} from '../polyfills/Polyfills.js'
 import type {ExecutableResult} from '../Executable.js'
 import {applicationIcon, icnsFile, icoFile, writeLinuxIcons} from '../Icons.js'
 import type {InstallerConfig, InstallerOptions, InstallerResult} from '../Installer.js'
@@ -235,6 +236,18 @@ async function nsisInclude(scripts: TargetScripts, directory: string): Promise<s
 }
 
 /**
+ * The program of the electron package, found as the package finds it (path.txt, ELECTRON_OVERRIDE_DIST_PATH)
+ * @param electron The directory of the electron package.
+ */
+function electronProgram(electron: string): string {
+    const pathFile: string = path.join(electron, 'path.txt')
+    const executable: string | undefined = existsSync(pathFile) ? readFileSync(pathFile, 'utf8') : undefined
+    if (process.env.ELECTRON_OVERRIDE_DIST_PATH) return path.join(process.env.ELECTRON_OVERRIDE_DIST_PATH, executable || 'electron')
+    if (!executable) throw new Error(`Electron is not installed in ${electron} (no path.txt): install it again`)
+    return path.join(electron, 'dist', executable)
+}
+
+/**
  * Make the installers of an Electron application (lakutata.installer.runtime: electron) for the platform it is made on,
  * by electron-builder: its main process bundled with its dependencies (lakutata package bundle), Electron left out; its native
  * addons and its resources (lakutata.resources: its renderer, its preload script) next to its archive (app.asar), in the
@@ -288,13 +301,17 @@ export async function buildElectronInstaller(project: string, manifest: Record<s
         //The directory of the native addons and of the resources, copied into the resources of Electron: electron-builder
         //leaves out the node_modules at the root of a directory it copies, the packages of the native tree
         const extra: string = path.join(work, 'extra')
+        //The Node.js of Electron, and the built-in objects it lacks: Electron run as Node.js
+        const runtime: { node: string, lacking: Set<string> } | undefined = await Promise.resolve().then(() => probeRuntime(electronProgram(electron), {...process.env, ELECTRON_RUN_AS_NODE: '1'})).catch((): undefined => undefined)
+        if (!runtime) warnings.push(`Electron (${electron}) did not run as Node.js: the main process is bundled for the Node.js running the build (${process.versions.node}), and gets the polyfills of the built-in objects that version lacks`)
         //electron is the one of its runtime
         const bundle: BundleResult = await bundleApplication({
             project: project,
             entry: options.entry,
             minify: options.minify,
             outfile: path.join(application, 'main.cjs'),
-            directories: {native: path.join(extra, 'main.native'), resources: path.join(extra, 'main.resources')}
+            directories: {native: path.join(extra, 'main.native'), resources: path.join(extra, 'main.resources')},
+            ...runtime ? {node: runtime.node, runtime: runtime} : {}
         }, ['electron'])
         warnings.push(...bundle.warnings)
         //The native addons of another architecture: copied as they are installed (for the machine)

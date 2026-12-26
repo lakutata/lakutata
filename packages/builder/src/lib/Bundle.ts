@@ -10,6 +10,8 @@ import {EMBEDDED_RESOURCES, nativeBanner, packagedBanner} from './NativeRuntime.
 import {FILES_DIRECTORY, FileCollector} from './Files.js'
 import {keepNeededNames} from './Names.js'
 import {GlobCollector} from './Globs.js'
+import {neededFeatures, polyfillPrelude, type PolyfillTarget} from './polyfills/Polyfills.js'
+import {BuiltinUsage} from './polyfills/Usage.js'
 
 /**
  * The application bundled into one file
@@ -57,6 +59,11 @@ export type BundleOptions = {
      * default (<name>.native and <name>.resources): the bundle loads them by their names from its directory
      */
     directories?: { native?: string, resources?: string }
+    /**
+     * The runtime running the bundle when it was run to tell the built-in objects it lacks (Bun for the executables,
+     * Electron): its version of Node.js and the features it lacks. Without, the features follow the version of node
+     */
+    runtime?: { node: string, lacking: Set<string> }
 }
 
 /**
@@ -113,6 +120,11 @@ export type BundleResult = {
      * The resources declared as code whose scripts are compiled with the bundle (compile): their paths in the resources
      */
     code?: string[]
+    /**
+     * The built-in objects the bundle uses and its runtime lacks, given by the polyfills at its start and at the start of
+     * each of its scripts (the features of ECMAScript, by the names of their modules of core-js; temporal, float16-array)
+     */
+    polyfills: string[]
     /**
      * What the bundle cannot follow: the scripts of the workers given by paths known at run time only, the directories
      * which cannot be shipped (holding the modules, holding code), the scripts bundled twice
@@ -365,6 +377,24 @@ export async function bundleApplication(options: BundleOptions, provided: string
     files.warnBundled(application.inputs)
     const embedded: boolean = options.native === 'embedded'
     let native: NativeTree | undefined = await collector.collect(inputs)
+    //The built-in objects the code uses, of the bundles and of the packages copied into the tree as they are (those
+    //holding addons), given where the runtime lacks them
+    const usage: BuiltinUsage = new BuiltinUsage()
+    const unread: string[] = []
+    //A code which cannot be read is taken as using every built-in object
+    const read = (source: string, file: string): void => {
+        try {
+            usage.add(source, file)
+        } catch {
+            unread.push(`${path.relative(project, file)} cannot be read for the built-in objects it uses: the bundle gets the polyfills of all those its runtime lacks`)
+        }
+    }
+    read(application.code, outfile)
+    for (const [at, script] of scripts) read(script, files.scripts.get(at) ?? at)
+    for (const file of native?.files ?? []) if (/\.[cm]?js$/.test(file.path) && !file.content) read(await readFile(file.source, 'utf8'), file.source)
+    const target: PolyfillTarget = options.runtime ? {lacking: options.runtime.lacking} : {node: options.node?.replace(/^v/, '') ?? process.versions.node}
+    const polyfills: string[] = neededFeatures(usage, target)
+    const polyfillCode: string = await polyfillPrelude(build, polyfills, compile ? 'esnext' : `node${options.runtime?.node ?? options.node?.replace(/^v/, '') ?? process.versions.node}`)
     if (compile) {
         //The packages loading their native files by paths the builder does not follow; in the directories declared as code,
         //the requires the builder does not rewrite
@@ -385,7 +415,7 @@ export async function bundleApplication(options: BundleOptions, provided: string
                 nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: false, root: path.basename(nativeDirectory), compiled: [...scripts.keys()].sort(), packages: native?.packages}) :
                 packagedBanner(path.relative(directory, resourcesDirectory).split(path.sep).join('/')) +
                 nativeBanner({name: name, hash: '', directory: '', modules: modules, embedded: embedded, root: path.relative(directory, nativeDirectory).split(path.sep).join('/')})
-            const file: NativeFile = {path: at, source: files.scripts.get(at)!, mode: 0o644, content: Buffer.from(prepend(script, banner))}
+            const file: NativeFile = {path: at, source: files.scripts.get(at)!, mode: 0o644, content: Buffer.from(prepend(script, polyfillCode + banner))}
             if (compile) compiled.push(file)
             else tree.push(file)
         }
@@ -434,6 +464,8 @@ export async function bundleApplication(options: BundleOptions, provided: string
     code = prepend(code, packagedBanner(path.basename(resourcesDirectory)))
     //Before the require of the native tree, which loads the modules of node by it
     if (compile) code = prepend(code, prelude)
+    //The first code: the polyfills require nothing
+    code = prepend(code, polyfillCode)
     await mkdir(path.dirname(outfile), {recursive: true})
     await writeFile(outfile, code)
     await chmod(outfile, 0o755)
@@ -448,8 +480,9 @@ export async function bundleApplication(options: BundleOptions, provided: string
         resourcesDirectory: resources.files.length && !embedded ? resourcesDirectory : undefined,
         workers: [...new Set([...scripts.keys()].map((at: string): string => files.nameOf(files.scripts.get(at)!)))].sort(),
         scripts: compile ? compiled : undefined,
+        polyfills: polyfills,
         code: codeDirectories ? resources.code.map(({to}): string => to) : undefined,
         files: [...files.roots].filter((root: string): boolean => !files.scriptPaths().has(root)).map((root: string): string => files.nameOf(root)).sort(),
-        warnings: [...new Set([...files.warnings, ...globs.warnings]), ...collector.unshippedAddons(inputs, files.files.values())]
+        warnings: [...new Set([...files.warnings, ...globs.warnings]), ...collector.unshippedAddons(inputs, files.files.values()), ...unread]
     }
 }

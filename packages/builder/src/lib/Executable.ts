@@ -8,6 +8,7 @@ import {runCommand} from './Processes.js'
 import {bundleProject, programName, type BundleOptions, type BundleResult} from './Bundle.js'
 import {applicationIcon, icoFile} from './Icons.js'
 import {type NativeFile} from './Native.js'
+import {probeRuntime} from './polyfills/Polyfills.js'
 
 export type ExecutableOptions = Omit<BundleOptions, 'outfile' | 'native' | 'directories' | 'minify' | 'compile' | 'node' | 'executable'> & {
     /**
@@ -219,7 +220,9 @@ export async function buildExecutable(options: ExecutableOptions): Promise<Execu
             outfile: path.join(work, 'main.cjs'),
             native: 'directory',
             executable: true,
-            directories: {native: path.join(target, 'native'), resources: path.join(target, 'resources')}
+            directories: {native: path.join(target, 'native'), resources: path.join(target, 'resources')},
+            //The built-in objects Bun lacks, given by the polyfills
+            runtime: await probeRuntime(bun.command)
         })
         const file: string = path.join(target, process.platform === 'win32' ? `${bundle.name}.exe` : bundle.name)
         await rm(file, {force: true})
