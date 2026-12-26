@@ -193,9 +193,8 @@ as on Node.js: `crypto.sign('sm3', …)` gives an SM2 signature with an empty us
 `1234567812345678` that other SM2 tools often use. To sign with SM2 by a generated pair, export its private key and read
 it back; to sign with an identifier, use `sm2Sign()`.
 
-A signature with the PSS padding and no `saltLength` uses the largest salt length
-(`crypto.constants.RSA_PSS_SALTLEN_MAX_SIGN`) and checks a signature of any salt length, as Node.js does from version
-24.24; give `saltLength` where the other side expects a fixed one.
+With PSS padding and no `saltLength`, signing uses the largest salt length (`crypto.constants.RSA_PSS_SALTLEN_MAX_SIGN`)
+and verifying accepts any salt length. Pass `saltLength` when the other side expects a fixed one.
 
 Private keys can be encrypted with the ciphers of the table above, and with those Bun has but does not encrypt keys with
 (AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES); each cipher gives the results it gives on Node.js and

@@ -160,6 +160,10 @@ export const REFERENCE = {
         return ours.computeSecret(theirs.generateKeys())
     }),
     /**
+     * crypto.hash() takes SHAKE by its object identifier (Node.js 24; Node.js 22 fails)
+     */
+    hashXofByIdentifier: !throws((): unknown => crypto.hash('2.16.840.1.101.3.4.2.11', 'a')),
+    /**
      * The PSS padding without a salt length signs with the largest one (Node.js 24.24)
      */
     pssLargestSalt: ((): boolean => {

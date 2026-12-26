@@ -7,7 +7,7 @@ import {jsDigest} from '../lib/hashes/HashTable.js'
 import {sm3} from '../lib/hashes/Sm3.js'
 import {HASH_EVALUATOR, type HashScenario, hashScenarios} from './support/HashScenarios.js'
 import {assertSameOutcome, sameOutcome} from './support/Functional.js'
-import {NEW_DIGESTS} from './support/Reference.js'
+import {NEW_DIGESTS, REFERENCE} from './support/Reference.js'
 
 type AnyFunction = (...args: any[]) => any
 
@@ -99,6 +99,8 @@ function assertSameHashNames(environment: { createHash: AnyFunction, getHashes: 
 function differencesOf(scenarios: HashScenario[], expected: string[][], actual: string[][]): string[] {
     const differences: string[] = []
     scenarios.forEach((scenario: HashScenario, index: number): void => {
+        //crypto.hash() on SHAKE by its identifier, which the Node.js of the tests refuses (Node.js 22)
+        if (!REFERENCE.hashXofByIdentifier && scenario.make === 'hash' && /^2\.16\.840\.1\.101\.3\.4\.2\.1[12]$/.test(String(scenario.algorithm))) return
         if (!sameOutcome(actual[index], expected[index])) differences.push(`${JSON.stringify(scenario).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
     })
     return differences
