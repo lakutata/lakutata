@@ -157,6 +157,8 @@ export function prepareKeyEncryptionScenarios(crypto: Crypto, scenarios: KeyEncr
  * scenario: its values, or its errors; the encrypted keys as they came, for normalizeKeyEncryptionResults)
  */
 export const KEY_ENCRYPTION_EVALUATOR: string = `async (crypto, scenarios, keys) => {
+    //A compatible node:crypto (compatCrypto) exports its key objects by a function
+    const exportOf = (key, options) => typeof crypto.exportKey === 'function' ? crypto.exportKey(key, options) : key.export(options)
     const failure = (error) => 'error:' + error?.constructor?.name + ' ' + error?.code + ' ' + error?.message
     const value = (encoded) => typeof encoded === 'string' ? 'text:' + encoded : Buffer.isBuffer(encoded) ? 'der:' + encoded.toString('hex') : 'object:' + typeof encoded
     const passphraseOf = (given) => given !== null && typeof given === 'object' && 'hex' in given ? Buffer.from(given.hex, 'hex') : given
@@ -166,7 +168,7 @@ export const KEY_ENCRYPTION_EVALUATOR: string = `async (crypto, scenarios, keys)
         const out = []
         try {
             if (scenario.op === 'export') {
-                out.push(value(crypto.createPrivateKey(keys[scenario.key]).export(encodingOf(scenario))))
+                out.push(value(exportOf(crypto.createPrivateKey(keys[scenario.key]), encodingOf(scenario))))
             } else if (scenario.op === 'generate' || scenario.op === 'generateAsync') {
                 const [type, options] = {
                     rsa1024: ['rsa', {modulusLength: 1024}], p256: ['ec', {namedCurve: 'P-256'}], ed25519: ['ed25519', {}], x25519: ['x25519', {}],
@@ -193,8 +195,8 @@ export const KEY_ENCRYPTION_EVALUATOR: string = `async (crypto, scenarios, keys)
                 const algorithm = ['ed25519', 'ed448', 'x25519'].includes(scenario.key) ? null : 'sha256'
                 const message = Buffer.from('signed')
                 switch (scenario.use) {
-                    case 'createPrivateKey': out.push(value(crypto.createPrivateKey(input).export({type: 'pkcs8', format: 'der'}))); break
-                    case 'createPublicKey': out.push(value(crypto.createPublicKey(input).export({type: 'spki', format: 'der'}))); break
+                    case 'createPrivateKey': out.push(value(exportOf(crypto.createPrivateKey(input), {type: 'pkcs8', format: 'der'}))); break
+                    case 'createPublicKey': out.push(value(exportOf(crypto.createPublicKey(input), {type: 'spki', format: 'der'}))); break
                     case 'sign': out.push('signature:' + crypto.sign(algorithm, message, input).toString('hex')); break
                     case 'Sign': out.push('signature:' + crypto.createSign('sha256').update(message).sign(input).toString('hex')); break
                     default: out.push(value(crypto.privateDecrypt(input, Buffer.from(scenario.ciphertext, 'hex'))))

@@ -35,6 +35,12 @@ export interface DsaNatives {
     randomBytes(size: number): Uint8Array
 
     verify(algorithm: string, data: Uint8Array, key: { key: Uint8Array, format: 'der', type: 'spki' }, signature: Uint8Array): boolean
+
+    /**
+     * The export of a key object of the runtime, as the patch gives it (a private key encrypted with a cipher the runtime
+     * lacks)
+     */
+    exportKey?(key: unknown, options: object): unknown
 }
 
 /**

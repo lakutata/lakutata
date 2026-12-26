@@ -226,12 +226,12 @@ function refuseOnPrototypes(): void {
 
 const environment: Record<string, unknown> = lackingCrypto()
 refuseOnPrototypes()
+//An evaluator of the package, or the source of one; contained: the patches of compatCrypto (the object patched alone)
+const {evaluator, source, scenarios, keys, contained} = workerData as { evaluator?: string, source?: string, scenarios: unknown[], keys: unknown, contained?: boolean }
 //As the executables patch: the ciphers, the keys, the digests
 patchCrypto(environment as unknown as PatchedCrypto, (): typeof ciphers => ciphers)
-patchKeys(environment as unknown as PatchedKeyCrypto, util as unknown as PatchedKeyUtil, {}, (): typeof keyImplementations => keyImplementations)
-patchHashes(environment as unknown as PatchedHashCrypto, (): typeof hashes => hashes)
+patchKeys(environment as unknown as PatchedKeyCrypto, (contained ? {types: {...util.types}, inspect: util.inspect} : util) as unknown as PatchedKeyUtil, {}, (): typeof keyImplementations => keyImplementations, {contained: contained === true})
+patchHashes(environment as unknown as PatchedHashCrypto, (): typeof hashes => hashes, {contained: contained === true})
 const evaluators: Record<string, string> = {keyDigest: KEY_DIGEST_EVALUATOR, keyEncryption: KEY_ENCRYPTION_EVALUATOR}
-//An evaluator of the package, or the source of one
-const {evaluator, source, scenarios, keys} = workerData as { evaluator?: string, source?: string, scenarios: unknown[], keys: unknown }
 const run: (crypto: unknown, scenarios: unknown[], keys: unknown) => Promise<unknown[]> = new Function(`return ${source ?? evaluators[evaluator!]}`)()
 parentPort!.postMessage(await run(environment, scenarios, keys))

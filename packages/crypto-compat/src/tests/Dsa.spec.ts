@@ -41,4 +41,21 @@ describe('DSA', (): void => {
         assert.ok(count(/bad ffc parameters|keymgmt failure/) >= 8, 'lengths refused')
         assert.ok(count(/^callback /) > 10, 'errors given to callbacks')
     })
+
+    it('(contained, as compatCrypto patches a copy of node:crypto) generates keys, signs and checks signatures as Node.js does, on a runtime which only reads DSA keys', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, async (): Promise<void> => {
+        const keys: DsaKeys = dsaKeys(crypto)
+        const scenarios: DsaScenario[] = (dsaScenarios(20261226, 1500, keys, crypto)).filter((scenario): boolean => scenario.form !== 'object')
+        const run: (crypto: unknown, scenarios: DsaScenario[], keys: DsaKeys) => Promise<string[][]> = new Function(`return ${DSA_EVALUATOR}`)()
+        const expected: string[][] = normalizeDsaResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
+        const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {source: DSA_EVALUATOR, scenarios: scenarios, keys: keys, contained: true}})
+        const [results] = await once(worker, 'message') as [string[][]]
+        await worker.terminate()
+        const actual: string[][] = normalizeDsaResults(crypto, scenarios, keys, results)
+        const differences: string[] = []
+        scenarios.forEach((scenario: DsaScenario, index: number): void => {
+            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, signature: undefined})}\n  expected ${JSON.stringify(expected[index]).slice(0, 400)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 400)}`)
+        })
+        assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+        assert.ok(scenarios.length > 800, String(scenarios.length))
+    })
 })

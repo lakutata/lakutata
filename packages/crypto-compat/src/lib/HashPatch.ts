@@ -47,17 +47,21 @@ const UNLISTED_DIGESTS: readonly [string, object?][] = [['blake2s256'], ['shake1
 const PATCHED: unique symbol = Symbol.for('lakutata.cryptoCompat.hashes')
 
 /**
- * Replace a method of a prototype with one which serves the objects of a map first
+ * Replace a method of a prototype with one which serves the objects of a map first, or define it so on another object
+ * (a prototype of the objects of the package, made of the runtime's)
  * @param prototype
  * @param name
  * @param map
  * @param own The call for an object of the map
+ * @param target Where the method is defined: the prototype by default
  */
-function serveFirst(prototype: object, name: string, map: WeakMap<object, HashState>, own: (self: object, state: HashState, args: any[]) => unknown): void {
-    const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(prototype, name)
+function serveFirst(prototype: object, name: string, map: WeakMap<object, HashState>, own: (self: object, state: HashState, args: any[]) => unknown, target: object = prototype): void {
+    let holder: object | null = prototype
+    while (holder && !Object.hasOwn(holder, name)) holder = Object.getPrototypeOf(holder)
+    const descriptor: PropertyDescriptor | undefined = holder ? Object.getOwnPropertyDescriptor(holder, name) : undefined
     if (typeof descriptor?.value !== 'function') throw new Error(`The patch of node:crypto found no method ${name} on the hash objects of the runtime`)
     const original: AnyFunction = descriptor.value
-    Object.defineProperty(prototype, name, {
+    Object.defineProperty(target, name, {
         ...descriptor,
         value: shaped(original, (self: unknown, args: any[]): unknown => {
             const state: HashState | undefined = self !== null && typeof self === 'object' ? map.get(self) : undefined
@@ -73,8 +77,10 @@ function serveFirst(prototype: object, name: string, map: WeakMap<object, HashSt
  * @param crypto The node:crypto module object
  * @param load Loads the implementations; called when a name is first one of their digests
  */
-export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplementations): void {
+export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplementations, options: { contained?: boolean } = {}): void {
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
+    //Contained: the hash objects of the package on prototypes of their own, made of the runtime's
+    const contained: boolean = options.contained === true
     const native = {...crypto}
     const nativeNames: string[] = Reflect.apply(native.getHashes, crypto, [])
     recordRuntimeList(crypto, RUNTIME_HASHES, nativeNames)
@@ -146,8 +152,10 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
      */
     const installHashObjects = (): { hash: object, hmac: object } => {
         const impl: HashImplementations = implementation()
-        const hash: object = Object.getPrototypeOf(Reflect.apply(native.createHash, crypto, ['sha256']))
-        const hmac: object = Object.getPrototypeOf(Reflect.apply(native.createHmac, crypto, ['sha256', '']))
+        const runtimeHash: object = Object.getPrototypeOf(Reflect.apply(native.createHash, crypto, ['sha256']))
+        const runtimeHmac: object = Object.getPrototypeOf(Reflect.apply(native.createHmac, crypto, ['sha256', '']))
+        const hash: object = contained ? Object.create(runtimeHash) : runtimeHash
+        const hmac: object = contained ? Object.create(runtimeHmac) : runtimeHmac
         const update = (self: object, state: HashState, [data, encoding]: any[]): object => (impl.updateHash(state, data, encoding), self)
         const digest = (_self: object, state: HashState, [outputEncoding]: any[]): unknown => impl.digestHash(state, outputEncoding)
         const transform = (_self: object, state: HashState, [chunk, encoding, callback]: any[]): void => {
@@ -158,13 +166,13 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
             (self as { push(chunk: Buffer): void }).push(impl.flushHash(state))
             callback()
         }
-        for (const prototype of [hash, hmac]) {
-            serveFirst(prototype, 'update', states, update)
-            serveFirst(prototype, 'digest', states, digest)
-            serveFirst(prototype, '_transform', states, transform)
-            serveFirst(prototype, '_flush', states, flush)
+        for (const [prototype, target] of [[runtimeHash, hash], [runtimeHmac, hmac]]) {
+            serveFirst(prototype, 'update', states, update, target)
+            serveFirst(prototype, 'digest', states, digest, target)
+            serveFirst(prototype, '_transform', states, transform, target)
+            serveFirst(prototype, '_flush', states, flush, target)
         }
-        serveFirst(hash, 'copy', states, (_self: object, state: HashState, [options]: any[]): object => hashObject(impl.copyHash(state, options), options))
+        serveFirst(runtimeHash, 'copy', states, (_self: object, state: HashState, [given]: any[]): object => hashObject(impl.copyHash(state, given), given), hash)
         return {hash: hash, hmac: hmac}
     }
 

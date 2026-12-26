@@ -217,9 +217,11 @@ function signatureOf(crypto: Crypto, key: DsaKeys[string], algorithm: string | n
  * scenario: its values, or its errors)
  */
 export const DSA_EVALUATOR: string = `async (crypto, scenarios, keys) => {
+    //A compatible node:crypto (compatCrypto) exports its key objects by a function
+    const exportOf = (key, options) => typeof crypto.exportKey === 'function' ? crypto.exportKey(key, options) : key.export(options)
     const failure = (error) => 'error:' + error?.constructor?.name + ' ' + error?.code + ' ' + error?.message + ' ' + JSON.stringify(Object.keys(error ?? {}).filter((name) => !['library', 'reason', 'opensslErrorStack', 'function'].includes(name)))
     const message = Buffer.from('the message')
-    const encoded = (value) => typeof value === 'string' ? 'text:' + value : Buffer.isBuffer(value) ? 'der:' + value.toString('hex') : value instanceof crypto.KeyObject ? 'key:' + value.type + ' ' + value.asymmetricKeyType + ' ' + JSON.stringify(value.asymmetricKeyDetails) + ' ' + (value.type === 'private' ? value.export({type: 'pkcs8', format: 'der'}).toString('hex') : '') : 'value:' + typeof value
+    const encoded = (value) => typeof value === 'string' ? 'text:' + value : Buffer.isBuffer(value) ? 'der:' + value.toString('hex') : value instanceof crypto.KeyObject ? 'key:' + value.type + ' ' + value.asymmetricKeyType + ' ' + JSON.stringify(value.asymmetricKeyDetails) + ' ' + (value.type === 'private' ? exportOf(value, {type: 'pkcs8', format: 'der'}).toString('hex') : '') : 'value:' + typeof value
     const results = []
     for (const scenario of scenarios) {
         const out = []
@@ -240,7 +242,7 @@ export const DSA_EVALUATOR: string = `async (crypto, scenarios, keys) => {
                 const signing = scenario.op === 'sign'
                 const pem = signing ? key.private : key.public
                 const object = signing ? crypto.createPrivateKey({key: key.private, passphrase: key.passphrase}) : crypto.createPublicKey(key.public)
-                const der = object.export(signing ? {type: 'pkcs8', format: 'der'} : {type: 'spki', format: 'der'})
+                const der = exportOf(object, signing ? {type: 'pkcs8', format: 'der'} : {type: 'spki', format: 'der'})
                 const given = {
                     keyObject: {key: object, dsaEncoding: scenario.dsaEncoding},
                     pem: key.passphrase ? {key: pem, passphrase: key.passphrase, dsaEncoding: scenario.dsaEncoding} : scenario.dsaEncoding === 'der' ? pem : {key: pem, dsaEncoding: scenario.dsaEncoding},

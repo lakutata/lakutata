@@ -296,6 +296,19 @@ function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<
 }
 
 /**
+ * The options of the patch of the keys
+ */
+export interface KeyPatchOptions {
+    /**
+     * Patch the object given only (a copy of node:crypto): its one-shot functions (the generations, createPrivateKey,
+     * createPublicKey, sign, verify, diffieHellman, the RSA encryption) and an exportKey(key, options) of any key
+     * object; the key objects made here on prototypes of their own; the prototypes of the runtime, its Sign, Verify and
+     * ECDH, WebCrypto, util.types, the messages to other threads and every global left as they are
+     */
+    contained?: boolean
+}
+
+/**
  * Patch node:crypto (its module object, shared by every import and require in the thread) with the keys its runtime
  * lacks. It runs at the start of executables compiled by Bun (@lakutata/builder), in each thread, before the
  * application code; a second run does nothing.
@@ -304,8 +317,9 @@ function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<
  * @param threads The node:worker_threads module object (the messages sent to other threads)
  * @param load Loads the implementations; called when an input is first one of their keys
  */
-export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, threads: { Worker?: { prototype: object } & AnyFunction, MessagePort?: { prototype: object }, BroadcastChannel?: { prototype: object } }, load: () => KeyImplementations): void {
+export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, threads: { Worker?: { prototype: object } & AnyFunction, MessagePort?: { prototype: object }, BroadcastChannel?: { prototype: object } }, load: () => KeyImplementations, options: KeyPatchOptions = {}): void {
     if ((crypto as unknown as Record<symbol, unknown>)[PATCHED]) return
+    const contained: boolean = options.contained === true
     const native = {...crypto}
     //The digests and the ciphers of the runtime itself (those the other patches recorded, or its lists)
     const runtimeDigests: Set<string> = runtimeList(crypto, RUNTIME_HASHES, (): string[] => Reflect.apply(native.getHashes, crypto, []))
@@ -366,6 +380,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         generatePrime: (...args: any[]) => Reflect.apply(native.generatePrime, crypto, args),
         verify: (...args: any[]) => Reflect.apply(native.verify, crypto, args),
         createSecretKey: (...args: any[]) => Reflect.apply(native.createSecretKey, crypto, args),
+        //Contained, the runtime's keys exported by the export of the copy (their prototypes are not patched)
+        exportKey: (key: object, given: object): unknown => contained ? (crypto as PatchedKeyCrypto & { exportKey: AnyFunction }).exportKey(key, given) : (key as { export: AnyFunction }).export(given),
         constants: crypto.constants
     } as unknown as Natives
     //The key objects made here; the CryptoKeys made here, which node:crypto reads as their key objects
@@ -582,19 +598,35 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const privatePrototype: object = Object.getPrototypeOf(pair.privateKey)
         const publicPrototype: object = Object.getPrototypeOf(pair.publicKey)
         const impl: KeyImplementations = implementation()
+        const type = (material: KeyMaterial): string => material.type
+        const equals = (self: object, material: KeyMaterial | undefined, [other]: any[]): { value: unknown } | undefined => {
+            const theirs: KeyMaterial | undefined = lookup(other)
+            if (!material && !theirs) return undefined
+            if (!(other instanceof crypto.KeyObject)) throw invalidArgType('otherKeyObject', 'an instance of KeyObject', other)
+            return {value: !!material && !!theirs && impl.keysEqual(material, theirs)}
+        }
+        const asymmetricKeyType = (material: KeyMaterial): string | undefined => impl.asymmetricKeyType(material)
+        const asymmetricKeyDetails = (material: KeyMaterial): unknown => impl.keyDetails(material)
+        //Contained: the key objects made here on prototypes of their own, made of the runtime's (instanceof KeyObject
+        //holds), the accessors and methods defined there; those of the runtime left as they are
+        if (contained) {
+            const derived = (sample: object, prototype: object): object => {
+                const own: object = Object.create(prototype)
+                Object.defineProperty(own, 'type', getterDescriptor(ownerOf(sample, 'type'), 'type', keys, type))
+                Object.defineProperty(own, 'equals', methodDescriptor(ownerOf(sample, 'equals'), 'equals', keys, equals))
+                Object.defineProperty(own, 'asymmetricKeyType', getterDescriptor(ownerOf(sample, 'asymmetricKeyType'), 'asymmetricKeyType', keys, asymmetricKeyType))
+                Object.defineProperty(own, 'asymmetricKeyDetails', getterDescriptor(ownerOf(sample, 'asymmetricKeyDetails'), 'asymmetricKeyDetails', keys, asymmetricKeyDetails))
+                Object.defineProperty(own, 'export', methodDescriptor(ownerOf(sample, 'export'), 'export', keys, (self: object, material: KeyMaterial | undefined, [given]: any[]): MethodResult => material ? {value: impl.exportKey(material, given, natives)} : undefined))
+                return own
+            }
+            return {private: derived(pair.privateKey, privatePrototype), public: derived(pair.publicKey, publicPrototype)}
+        }
         //Each name patched once, on the prototype holding it in the chain of the private or the public key
         const owners = (name: string): Set<object> => new Set([ownerOf(pair.privateKey, name), ownerOf(pair.publicKey, name)])
-        for (const owner of owners('type')) patchGetter(owner, 'type', keys, (material: KeyMaterial): string => material.type)
-        for (const owner of owners('equals')) {
-            patchMethod(owner, 'equals', keys, (self: object, material: KeyMaterial | undefined, [other]: any[]): { value: unknown } | undefined => {
-                const theirs: KeyMaterial | undefined = lookup(other)
-                if (!material && !theirs) return undefined
-                if (!(other instanceof crypto.KeyObject)) throw invalidArgType('otherKeyObject', 'an instance of KeyObject', other)
-                return {value: !!material && !!theirs && impl.keysEqual(material, theirs)}
-            })
-        }
-        for (const owner of owners('asymmetricKeyType')) patchGetter(owner, 'asymmetricKeyType', keys, (material: KeyMaterial): string | undefined => impl.asymmetricKeyType(material))
-        for (const owner of owners('asymmetricKeyDetails')) patchGetter(owner, 'asymmetricKeyDetails', keys, (material: KeyMaterial): unknown => impl.keyDetails(material))
+        for (const owner of owners('type')) patchGetter(owner, 'type', keys, type)
+        for (const owner of owners('equals')) patchMethod(owner, 'equals', keys, equals)
+        for (const owner of owners('asymmetricKeyType')) patchGetter(owner, 'asymmetricKeyType', keys, asymmetricKeyType)
+        for (const owner of owners('asymmetricKeyDetails')) patchGetter(owner, 'asymmetricKeyDetails', keys, asymmetricKeyDetails)
         for (const owner of owners('toCryptoKey')) {
             patchMethod(owner, 'toCryptoKey', keys, (self: object, material: KeyMaterial | undefined, args: any[]): { value: unknown } | undefined => material ? {value: toCryptoKey(self, material, args)} : undefined)
         }
@@ -620,8 +652,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         }
     })
     const WebWorker: AnyFunction | undefined = (globalThis as { Worker?: AnyFunction }).Worker
-    if (typeof threads.Worker === 'function') threads.Worker = guardConstructor(threads.Worker) as typeof threads.Worker
-    if (typeof WebWorker === 'function' && WebWorker !== threads.Worker) (globalThis as { Worker?: unknown }).Worker = guardConstructor(WebWorker)
+    if (!contained && typeof threads.Worker === 'function') threads.Worker = guardConstructor(threads.Worker) as typeof threads.Worker
+    if (!contained && typeof WebWorker === 'function' && WebWorker !== threads.Worker) (globalThis as { Worker?: unknown }).Worker = guardConstructor(WebWorker)
     const keyObject = (material: KeyMaterial): object => {
         prototypes ??= installKeyObjects()
         const key: object = Object.create(material.type === 'private' ? prototypes.private : prototypes.public)
@@ -633,13 +665,21 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //keys with a cipher it lacks (encrypted here); on the prototype holding export in the chain of each kind of key
     const probe = Reflect.apply(native.generateKeyPairSync, crypto, ['ed25519']) as { privateKey: object, publicKey: object }
     const nativeExport: AnyFunction = (ownerOf(probe.privateKey, 'export') as Record<string, AnyFunction>).export
-    for (const owner of new Set([ownerOf(probe.privateKey, 'export'), ownerOf(probe.publicKey, 'export')])) {
-        patchMethod(owner, 'export', keys, (self: object, material: KeyMaterial | undefined, [options]: any[]): MethodResult => {
-            if (material) return {value: implementation().exportKey(material, options, natives)}
-            const cipher: unknown = options !== null && typeof options === 'object' ? (options as { cipher?: unknown }).cipher : undefined
-            if ((self as { type?: unknown }).type !== 'private' || !lacksCipher(cipher, formOf((options as { type?: unknown }).type))) return undefined
-            return {value: implementation().exportRuntimeKey(self as never, options, natives)}
-        })
+    const exported = (self: object, material: KeyMaterial | undefined, [given]: any[]): MethodResult => {
+        if (material) return {value: implementation().exportKey(material, given, natives)}
+        const cipher: unknown = given !== null && typeof given === 'object' ? (given as { cipher?: unknown }).cipher : undefined
+        if ((self as { type?: unknown }).type !== 'private' || !lacksCipher(cipher, formOf((given as { type?: unknown }).type))) return undefined
+        return {value: implementation().exportRuntimeKey(self as never, given, natives)}
+    }
+    if (contained) {
+        //The export of any key object, as key.export() gives it in the executables (the runtime's keys with a cipher it
+        //lacks encrypted here)
+        (crypto as PatchedKeyCrypto & { exportKey?: AnyFunction }).exportKey = (key: object, given?: unknown): unknown => {
+            const result: MethodResult = exported(key, keys.get(key), [given])
+            return result && 'value' in result ? result.value : Reflect.apply((key as { export: AnyFunction }).export, key, [given])
+        }
+    } else {
+        for (const owner of new Set([ownerOf(probe.privateKey, 'export'), ownerOf(probe.publicKey, 'export')])) patchMethod(owner, 'export', keys, exported)
     }
 
     crypto.createPrivateKey = shaped(native.createPrivateKey, (self: unknown, args: any[]): unknown => served((): unknown => {
@@ -752,6 +792,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
 
     //The Sign and Verify objects: a hash of what they are given, for the keys made here; on a digest the runtime
     //lacks, an object of the runtime made on another digest (which never signs), all of whose keys sign here
+    //The Sign and Verify objects patched, except contained (their prototypes are the runtime's)
+    if (!contained) {
     const signPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createSign, crypto, ['sha256']))
     const verifyPrototype: object = Object.getPrototypeOf(Reflect.apply(native.createVerify, crypto, ['sha256']))
     const carried = (args: any[]): { lacking: boolean, args: any[] } => {
@@ -869,7 +911,10 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             throw error
         }
     }))
+    }
 
+    //The ECDH objects patched, except contained
+    if (!contained) {
     //The ECDH objects on the curves of the package
     const ecdhPrototype: object = crypto.ECDH.prototype
     const installEcdh = (): void => {
@@ -918,6 +963,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         })
     })
     crypto.ECDH = ECDH
+    }
     crypto.getCurves = shaped(native.getCurves, (self: unknown, args: any[]): string[] => {
         const curves: string[] = Reflect.apply(native.getCurves, self, args)
         return [...curves, ...[...JS_CURVES].filter((curve: string): boolean => !curves.includes(curve))].sort()
@@ -1008,7 +1054,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
 
     //KeyObject.from() of a CryptoKey made here: its key object, the same each time
     const from: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(crypto.KeyObject, 'from')
-    if (typeof from?.value === 'function') {
+    if (!contained && typeof from?.value === 'function') {
         const nativeFrom: AnyFunction = from.value
         Object.defineProperty(crypto.KeyObject, 'from', {...from, value: shaped(nativeFrom, (self: unknown, args: any[]): unknown => isJsCryptoKey(args[0]) ? cryptoKeys.get(args[0])!.keyObject : Reflect.apply(nativeFrom, self, args))})
     }
@@ -1016,7 +1062,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //The methods of SubtleCrypto: those given an algorithm implemented here, or a CryptoKey made here (a key, or the
     //public key of an agreement), go to the WebCrypto of the package; the arguments read without a throw. Each
     //replaced by a statement naming it as a member of the global (see SubtleCrypto)
-    if (subtle && cryptoKeyPrototype && typeof SubtleCrypto === 'function' && subtlePrototype === SubtleCrypto.prototype) {
+    if (!contained && subtle && cryptoKeyPrototype && typeof SubtleCrypto === 'function' && subtlePrototype === SubtleCrypto.prototype) {
         const publicOf = (algorithm: unknown): unknown => {
             try {
                 return algorithm !== null && typeof algorithm === 'object' ? (algorithm as { public?: unknown }).public : undefined

@@ -54,6 +54,16 @@
         "default": "./dist/cjs/exports/CryptoCompat.js"
       }
     },
+    "./compat": {
+      "import": {
+        "types": "./dist/types/exports/Compat.d.ts",
+        "default": "./dist/esm/exports/Compat.js"
+      },
+      "require": {
+        "types": "./dist/cjs/exports/Compat.d.ts",
+        "default": "./dist/cjs/exports/Compat.js"
+      }
+    },
     "./executable": {
       "default": "./dist/cjs/executable/Executable.js"
     },

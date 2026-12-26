@@ -41,6 +41,23 @@ describe('the encryption of the keys', (): void => {
         assert.ok(count(/error:/) > 300, 'errors compared')
     })
 
+    it('(contained, as compatCrypto patches a copy of node:crypto) exports, generates and reads encrypted keys as Node.js does, SM4 among the ciphers: the keys of the runtime and those of the package, on seeded scenarios', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, async (): Promise<void> => {
+        const keys: KeyEncryptionKeys = keyEncryptionKeys(crypto)
+        const scenarios: KeyEncryptionScenario[] = (prepareKeyEncryptionScenarios(crypto, keyEncryptionScenarios(20261226, 3000), keys)).filter((scenario): boolean => scenario.use !== 'Sign')
+        const run: (crypto: unknown, scenarios: KeyEncryptionScenario[], keys: KeyEncryptionKeys) => Promise<string[][]> = new Function(`return ${KEY_ENCRYPTION_EVALUATOR}`)()
+        const expected: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
+        const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {evaluator: 'keyEncryption', scenarios: scenarios, keys: keys, contained: true}})
+        const [results] = await once(worker, 'message') as [string[][]]
+        await worker.terminate()
+        const actual: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, results)
+        const differences: string[] = []
+        scenarios.forEach((scenario: KeyEncryptionScenario, index: number): void => {
+            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined, ciphertext: undefined}).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 500)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 500)}`)
+        })
+        assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+        assert.ok(scenarios.length > 2000, String(scenarios.length))
+    })
+
     //The bytes a wrong passphrase decrypts into, which the runtime would read with its own errors: random ones, keys
     //changed, and structures of DER cut short, each encrypted with PBES2 and read by Node.js
     it('give the errors of OpenSSL for the bytes a wrong passphrase decrypts into', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, (): void => {

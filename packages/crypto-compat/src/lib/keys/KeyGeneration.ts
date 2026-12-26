@@ -326,10 +326,12 @@ function dsaJob(options: unknown): { encodings: { publicKey?: KeyEncoding, priva
  * @param pair
  * @param encodings
  */
-function encodedPair(pair: { publicKey: unknown, privateKey: unknown }, encodings: { publicKey?: KeyEncoding, privateKey?: KeyEncoding }): { publicKey: unknown, privateKey: unknown } {
-    const encode = (key: unknown, encoding: KeyEncoding | undefined): unknown => encoding
-        ? (key as { export(options: object): unknown }).export(encoding.format === 'jwk' ? {format: 'jwk'} : {format: encoding.format, type: encoding.type, cipher: encoding.cipher, passphrase: encoding.passphrase})
-        : key
+function encodedPair(pair: { publicKey: unknown, privateKey: unknown }, encodings: { publicKey?: KeyEncoding, privateKey?: KeyEncoding }, natives: DsaNatives): { publicKey: unknown, privateKey: unknown } {
+    const encode = (key: unknown, encoding: KeyEncoding | undefined): unknown => {
+        if (!encoding) return key
+        const options: object = encoding.format === 'jwk' ? {format: 'jwk'} : {format: encoding.format, type: encoding.type, cipher: encoding.cipher, passphrase: encoding.passphrase}
+        return natives.exportKey ? natives.exportKey(key, options) : (key as { export(options: object): unknown }).export(options)
+    }
     return {publicKey: encode(pair.publicKey, encodings.publicKey), privateKey: encode(pair.privateKey, encodings.privateKey)}
 }
 
@@ -341,7 +343,7 @@ function encodedPair(pair: { publicKey: unknown, privateKey: unknown }, encoding
  */
 export function generateDsaKeyPairSyncHere(options: unknown, natives: DsaNatives): { publicKey: unknown, privateKey: unknown } {
     const job = dsaJob(options)
-    return encodedPair(generateDsaKeyPairSync(natives, job.modulusLength, job.divisorLength), job.encodings)
+    return encodedPair(generateDsaKeyPairSync(natives, job.modulusLength, job.divisorLength), job.encodings, natives)
 }
 
 /**
@@ -365,7 +367,7 @@ export function generateDsaKeyPairHere(options: unknown, callback: unknown, nati
         if (error) return done(error)
         let encoded: { publicKey: unknown, privateKey: unknown }
         try {
-            encoded = encodedPair(pair!, job.encodings)
+            encoded = encodedPair(pair!, job.encodings, natives)
         } catch (failure) {
             return done(failure as Error)
         }

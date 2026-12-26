@@ -193,6 +193,8 @@ export function prepareKeyDigestScenarios(crypto: Crypto, scenarios: KeyDigestSc
  * normalizeKeyDigestResults)
  */
 export const KEY_DIGEST_EVALUATOR: string = `async (crypto, scenarios, keys) => {
+    //A compatible node:crypto (compatCrypto) exports its key objects by a function
+    const exportOf = (key, options) => typeof crypto.exportKey === 'function' ? crypto.exportKey(key, options) : key.export(options)
     const pairs = {}
     const pairOf = (name) => pairs[name] ??= {privateKey: crypto.createPrivateKey(keys[name].privateKey), publicKey: crypto.createPublicKey(keys[name].publicKey)}
     const failure = (error) => 'error:' + error?.constructor?.name + ' ' + error?.code + ' ' + error?.message
@@ -244,8 +246,8 @@ export const KEY_DIGEST_EVALUATOR: string = `async (crypto, scenarios, keys) => 
             case 'options': return {...options, key: key}
             case 'pem': return pem
             case 'pemOptions': return {...options, key: pem}
-            case 'der': return {...options, key: key.export({type: type, format: 'der'}), format: 'der', type: type}
-            case 'jwk': return {...options, key: key.export({format: 'jwk'}), format: 'jwk'}
+            case 'der': return {...options, key: exportOf(key, {type: type, format: 'der'}), format: 'der', type: type}
+            case 'jwk': return {...options, key: exportOf(key, {format: 'jwk'}), format: 'jwk'}
             case 'cryptoKey': {
                 const [algorithm, publicUsages, privateUsages] = webAlgorithm(key, !scenario.op.endsWith('ign') && scenario.op !== 'verify')
                 return {...options, key: key.toCryptoKey(algorithm, true, kind === 'private' ? privateUsages : publicUsages)}

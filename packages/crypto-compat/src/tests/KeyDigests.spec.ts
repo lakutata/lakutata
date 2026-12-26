@@ -41,4 +41,21 @@ describe('the digests the runtime lacks, with keys', (): void => {
         assert.ok(count(/^ciphertext:decrypts/) > 60, 'ciphertexts compared')
         assert.ok(count(/^buffer:/) > 40, 'decryptions compared')
     })
+
+    it('(contained, as compatCrypto patches a copy of node:crypto) sign, check and encrypt with OAEP as Node.js does: its keys and those of the package, on seeded scenarios', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, async (): Promise<void> => {
+        const keys: KeyDigestKeys = keyDigestKeys(crypto)
+        const scenarios: KeyDigestScenario[] = (prepareKeyDigestScenarios(crypto, keyDigestScenarios(20261226, 3000), keys)).filter((scenario): boolean => scenario.make === 'oneShot' && scenario.form !== 'cryptoKey')
+        const run: (crypto: unknown, scenarios: KeyDigestScenario[], keys: KeyDigestKeys) => Promise<string[][]> = new Function(`return ${KEY_DIGEST_EVALUATOR}`)()
+        const expected: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
+        const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {evaluator: 'keyDigest', scenarios: scenarios, keys: keys, contained: true}})
+        const [results] = await once(worker, 'message') as [string[][]]
+        await worker.terminate()
+        const actual: string[][] = normalizeKeyDigestResults(crypto, scenarios, keys, results)
+        const differences: string[] = []
+        scenarios.forEach((scenario: KeyDigestScenario, index: number): void => {
+            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify({...scenario, input: undefined}).slice(0, 500)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
+        })
+        assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+        assert.ok(scenarios.length > 600, String(scenarios.length))
+    })
 })

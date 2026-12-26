@@ -29,4 +29,18 @@ describe('the decryption of RSAES-PKCS1-v1_5', (): void => {
         assert.ok(expected.filter((outcome: string): boolean => outcome.startsWith('value:')).length > 250, 'messages compared')
         assert.ok(expected.filter((outcome: string): boolean => outcome.includes('DATA_GREATER_THAN_MOD_LEN') || outcome.includes('DATA_TOO_LARGE_FOR_MODULUS')).length > 20, 'errors compared')
     })
+
+    it('(contained, as compatCrypto patches a copy of node:crypto) gives the messages of Node.js, the synthetic ones of its implicit rejection among them, and its errors', {skip: !IMPLICIT_REJECTION && 'the implicit rejection of OpenSSL 3.2, of Node.js 24'}, async (): Promise<void> => {
+        const cases: RsaDecryptionCase[] = rsaDecryptionCases(crypto, 20261226, 120)
+        const run: (crypto: unknown, cases: RsaDecryptionCase[]) => Promise<string[]> = new Function(`return ${RSA_DECRYPTION_EVALUATOR}`)()
+        const expected: string[] = await run(crypto, cases)
+        const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {source: RSA_DECRYPTION_EVALUATOR, scenarios: cases, keys: undefined, contained: true}})
+        const [actual] = await once(worker, 'message') as [string[]]
+        await worker.terminate()
+        const differences: string[] = cases.flatMap((item: RsaDecryptionCase, index: number): string[] => expected[index] === actual[index] ? [] : [`${JSON.stringify({...item, key: item.key.slice(0, 40)})}\n  expected ${expected[index].slice(0, 200)}\n  actual   ${actual[index].slice(0, 200)}`])
+        assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+        assert.ok(cases.length > 300, String(cases.length))
+        assert.ok(expected.filter((outcome: string): boolean => outcome.startsWith('value:')).length > 250, 'messages compared')
+        assert.ok(expected.filter((outcome: string): boolean => outcome.includes('DATA_GREATER_THAN_MOD_LEN') || outcome.includes('DATA_TOO_LARGE_FOR_MODULUS')).length > 20, 'errors compared')
+    })
 })
