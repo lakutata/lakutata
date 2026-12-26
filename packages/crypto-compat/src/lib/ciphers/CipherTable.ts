@@ -23,16 +23,21 @@ export interface CompatCipherInfo {
      */
     keyLength: number
     /**
-     * Its mode: `'ccm'`, `'ocb'`, `'xts'`, `'stream'`, `'wrap'`, or the mode of a block cipher (`'ecb'`, `'cbc'`, `'cfb'`, `'ofb'`,
-     * `'ctr'`).
+     * Its mode: `'ccm'`, `'gcm'`, `'ocb'`, `'xts'`, `'stream'`, `'wrap'`, or the mode of a block cipher (`'ecb'`, `'cbc'`,
+     * `'cfb'`, `'ofb'`, `'ctr'`).
      */
-    mode: 'ccm' | 'ocb' | 'xts' | 'stream' | 'wrap' | 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
+    mode: 'ccm' | 'gcm' | 'ocb' | 'xts' | 'stream' | 'wrap' | 'ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr'
 }
 
 /**
  * The kinds of the ciphers of the package
  */
-export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wrap-pad' | 'sm4' | 'aes' | 'ocb' | 'xts'
+export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'gcm' | 'wrap' | 'wrap-pad' | 'block' | 'ocb' | 'xts'
+
+/**
+ * The block ciphers of the modes (AES on the runtime's ECB, the others in JavaScript)
+ */
+export type BlockAlgorithm = 'aes' | 'aria' | 'camellia' | 'sm4'
 
 /**
  * A cipher of the package: its kind and its information (without its implementation, loaded when it is used)
@@ -40,6 +45,10 @@ export type CipherKind = 'chacha20-poly1305' | 'chacha20' | 'ccm' | 'wrap' | 'wr
 export interface CipherEntry {
     kind: CipherKind
     info: CompatCipherInfo
+    /**
+     * The block cipher of a mode of block ciphers, of CCM and of GCM (AES when absent)
+     */
+    algorithm?: BlockAlgorithm
     /**
      * The mode of a block cipher where its information names another (CFB1 and CFB8 are CFB there)
      */
@@ -58,14 +67,13 @@ export const CIPHER_NAMES: readonly string[] = []
 
 /**
  * Register a cipher under its names
- * @param names
+ * @param names The names node:crypto lists (getCiphers())
  * @param entry
+ * @param hidden The aliases and the object identifiers OpenSSL takes besides, which node:crypto does not list
  */
-function register(names: string[], entry: CipherEntry): void {
-    for (const name of names) {
-        (CIPHER_TABLE as Map<string, CipherEntry>).set(name.toLowerCase(), entry)
-        ;(CIPHER_NAMES as string[]).push(name)
-    }
+function register(names: string[], entry: CipherEntry, hidden: string[] = []): void {
+    for (const name of [...names, ...hidden]) (CIPHER_TABLE as Map<string, CipherEntry>).set(name.toLowerCase(), entry)
+    ;(CIPHER_NAMES as string[]).push(...names)
 }
 
 register(['chacha20-poly1305'], {kind: 'chacha20-poly1305', info: {mode: 'stream', name: 'chacha20-poly1305', nid: 1018, ivLength: 12, keyLength: 32}})
@@ -84,19 +92,67 @@ register(['aes-256-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-256-xts',
 //AES in the modes of CFB some runtimes lack (CFB1, CFB8; CFB with a 192-bit key), on the runtime's ECB
 for (const [bits, cfb, cfb1, cfb8] of [[128, 421, 650, 653], [192, 425, 651, 654], [256, 429, 652, 655]]) {
     const keyLength: number = bits / 8
-    register([`aes-${bits}-cfb`], {kind: 'aes', info: {mode: 'cfb', name: `aes-${bits}-cfb`, nid: cfb, blockSize: 1, ivLength: 16, keyLength: keyLength}})
-    register([`aes-${bits}-cfb1`], {kind: 'aes', blockMode: 'cfb1', info: {mode: 'cfb', name: `aes-${bits}-cfb1`, nid: cfb1, blockSize: 1, ivLength: 16, keyLength: keyLength}})
-    register([`aes-${bits}-cfb8`], {kind: 'aes', blockMode: 'cfb8', info: {mode: 'cfb', name: `aes-${bits}-cfb8`, nid: cfb8, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb`], {kind: 'block', algorithm: 'aes', info: {mode: 'cfb', name: `aes-${bits}-cfb`, nid: cfb, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb1`], {kind: 'block', algorithm: 'aes', blockMode: 'cfb1', info: {mode: 'cfb', name: `aes-${bits}-cfb1`, nid: cfb1, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb8`], {kind: 'block', algorithm: 'aes', blockMode: 'cfb8', info: {mode: 'cfb', name: `aes-${bits}-cfb8`, nid: cfb8, blockSize: 1, ivLength: 16, keyLength: keyLength}})
 }
 //SM4 in the modes OpenSSL gives it, under its names and object identifiers (the plain name is CBC)
-register(['sm4-ecb', '1.2.156.10197.1.104.1'], {kind: 'sm4', info: {mode: 'ecb', name: 'sm4-ecb', nid: 1133, blockSize: 16, keyLength: 16}})
-register(['sm4-cbc', 'sm4', '1.2.156.10197.1.104.2'], {kind: 'sm4', info: {mode: 'cbc', name: 'sm4-cbc', nid: 1134, blockSize: 16, ivLength: 16, keyLength: 16}})
-register(['sm4-ofb', 'sm4-ofb128', '1.2.156.10197.1.104.3'], {kind: 'sm4', info: {mode: 'ofb', name: 'sm4-ofb', nid: 1135, blockSize: 1, ivLength: 16, keyLength: 16}})
-register(['sm4-cfb', 'sm4-cfb128', '1.2.156.10197.1.104.4'], {kind: 'sm4', info: {mode: 'cfb', name: 'sm4-cfb', nid: 1137, blockSize: 1, ivLength: 16, keyLength: 16}})
-register(['sm4-ctr', '1.2.156.10197.1.104.7'], {kind: 'sm4', info: {mode: 'ctr', name: 'sm4-ctr', nid: 1139, blockSize: 1, ivLength: 16, keyLength: 16}})
-//The names node:crypto lists (getCiphers()): not the aliases and the object identifiers OpenSSL takes besides
-for (const hidden of ['1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', 'sm4-ofb128', 'sm4-cfb128', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) (CIPHER_NAMES as string[]).splice((CIPHER_NAMES as string[]).indexOf(hidden), 1)
-;(CIPHER_NAMES as string[]).sort()
+register(['sm4-ecb'], {kind: 'block', algorithm: 'sm4', info: {mode: 'ecb', name: 'sm4-ecb', nid: 1133, blockSize: 16, keyLength: 16}}, ['1.2.156.10197.1.104.1'])
+register(['sm4-cbc', 'sm4'], {kind: 'block', algorithm: 'sm4', info: {mode: 'cbc', name: 'sm4-cbc', nid: 1134, blockSize: 16, ivLength: 16, keyLength: 16}}, ['1.2.156.10197.1.104.2'])
+register(['sm4-ofb'], {kind: 'block', algorithm: 'sm4', info: {mode: 'ofb', name: 'sm4-ofb', nid: 1135, blockSize: 1, ivLength: 16, keyLength: 16}}, ['sm4-ofb128', '1.2.156.10197.1.104.3'])
+register(['sm4-cfb'], {kind: 'block', algorithm: 'sm4', info: {mode: 'cfb', name: 'sm4-cfb', nid: 1137, blockSize: 1, ivLength: 16, keyLength: 16}}, ['sm4-cfb128', '1.2.156.10197.1.104.4'])
+register(['sm4-ctr'], {kind: 'block', algorithm: 'sm4', info: {mode: 'ctr', name: 'sm4-ctr', nid: 1139, blockSize: 1, ivLength: 16, keyLength: 16}}, ['1.2.156.10197.1.104.7'])
+
+/**
+ * The modes of ARIA and Camellia, by the information OpenSSL gives them: [mode, blockSize, ivLength]
+ */
+const MODES: Record<string, ['ecb' | 'cbc' | 'cfb' | 'ofb' | 'ctr' | 'ccm' | 'gcm', number, number | undefined]> = {
+    ecb: ['ecb', 16, undefined], cbc: ['cbc', 16, 16], cfb: ['cfb', 1, 16], cfb1: ['cfb', 1, 16], cfb8: ['cfb', 1, 16], ofb: ['ofb', 1, 16], ctr: ['ctr', 1, 16], ccm: ['ccm', 1, 12], gcm: ['gcm', 1, 12]
+}
+
+/**
+ * Register a mode of ARIA or Camellia
+ * @param algorithm
+ * @param bits
+ * @param mode
+ * @param nid
+ * @param hidden Its object identifier, and any alias OpenSSL takes besides
+ * @param listed Its other names node:crypto lists
+ */
+function registerMode(algorithm: 'aria' | 'camellia', bits: number, mode: string, nid: number, hidden: string[], listed: string[] = []): void {
+    const [infoMode, blockSize, ivLength] = MODES[mode]
+    const name: string = `${algorithm}-${bits}-${mode}`
+    const kind: CipherKind = infoMode === 'ccm' || infoMode === 'gcm' ? infoMode : 'block'
+    register([name, ...listed], {
+        kind: kind,
+        algorithm: algorithm,
+        ...mode === 'cfb1' || mode === 'cfb8' ? {blockMode: mode} : {},
+        info: {mode: infoMode, name: name, nid: nid, blockSize: blockSize, ...ivLength ? {ivLength: ivLength} : {}, keyLength: bits / 8}
+    }, hidden)
+}
+
+//ARIA (RFC 5794): its modes, the names aria128… of CBC, the object identifiers of RFC 5794 (1.2.410.200046.1.1)
+for (const [index, bits] of [128, 192, 256].entries()) {
+    const nids: Record<string, number> = [
+        {ecb: 1065, cbc: 1066, cfb: 1067, ofb: 1068, ctr: 1069, cfb1: 1080, cfb8: 1083, ccm: 1120, gcm: 1123},
+        {ecb: 1070, cbc: 1071, cfb: 1072, ofb: 1073, ctr: 1074, cfb1: 1081, cfb8: 1084, ccm: 1121, gcm: 1124},
+        {ecb: 1075, cbc: 1076, cfb: 1077, ofb: 1078, ctr: 1079, cfb1: 1082, cfb8: 1085, ccm: 1122, gcm: 1125}
+    ][index]
+    const identifiers: Record<string, number> = {ecb: 1 + index * 5, cbc: 2 + index * 5, cfb: 3 + index * 5, ofb: 4 + index * 5, ctr: 5 + index * 5, gcm: 34 + index, ccm: 37 + index}
+    for (const mode of Object.keys(nids)) registerMode('aria', bits, mode, nids[mode], identifiers[mode] ? [`1.2.410.200046.1.1.${identifiers[mode]}`] : [], mode === 'cbc' ? [`aria${bits}`] : [])
+}
+//Camellia (RFC 3713): its modes, the names camellia128… of CBC, the object identifiers of CBC (RFC 3657) and of the
+//other modes (0.3.4401.5.3.1.9)
+for (const [index, bits] of [128, 192, 256].entries()) {
+    const nids: Record<string, number> = [
+        {ecb: 754, cbc: 751, cfb: 757, ofb: 766, ctr: 963, cfb1: 760, cfb8: 763},
+        {ecb: 755, cbc: 752, cfb: 758, ofb: 767, ctr: 967, cfb1: 761, cfb8: 764},
+        {ecb: 756, cbc: 753, cfb: 759, ofb: 768, ctr: 971, cfb1: 762, cfb8: 765}
+    ][index]
+    const identifiers: Record<string, string> = {ecb: `0.3.4401.5.3.1.9.${1 + index * 20}`, cbc: `1.2.392.200011.61.1.1.1.${2 + index}`, ofb: `0.3.4401.5.3.1.9.${3 + index * 20}`, cfb: `0.3.4401.5.3.1.9.${4 + index * 20}`, ctr: `0.3.4401.5.3.1.9.${9 + index * 20}`}
+    for (const mode of Object.keys(nids)) registerMode('camellia', bits, mode, nids[mode], identifiers[mode] ? [identifiers[mode]] : [], mode === 'cbc' ? [`camellia${bits}`] : [])
+}
+(CIPHER_NAMES as string[]).sort()
 
 /**
  * The entry of a cipher by its name (in any case) or its numeric identifier
@@ -110,7 +166,7 @@ export function cipherEntry(nameOrNid: string | number): CipherEntry | undefined
 
 /**
  * The information of a cipher, checked against the key and IV lengths given, as `crypto.getCipherInfo` of Node.js
- * checks them (AES-CCM takes IVs of 7 to 13 bytes, AES-OCB of 1 to 15; the other ciphers, their own length)
+ * checks them (CCM takes IVs of 7 to 13 bytes, OCB of 1 to 15, GCM of any length; the other ciphers, their own length)
  * @param entry
  * @param keyLength
  * @param ivLength
@@ -119,6 +175,12 @@ export function checkedInfo(entry: CipherEntry, keyLength: number | undefined, i
     const info: CompatCipherInfo = {...entry.info}
     if (keyLength !== undefined && keyLength !== info.keyLength) return undefined
     if (ivLength !== undefined) {
+        //GCM takes any length there (Node.js does not check it), and describes a length of 0 as none
+        if (info.mode === 'gcm') {
+            if (ivLength) info.ivLength = ivLength
+            else delete info.ivLength
+            return info
+        }
         if (info.mode === 'ccm' ? ivLength < 7 || ivLength > 13 : info.mode === 'ocb' ? ivLength < 1 || ivLength > 15 : ivLength !== (info.ivLength ?? 0)) return undefined
         //A cipher without an IV (ECB) is described without one
         if (info.ivLength !== undefined) info.ivLength = ivLength

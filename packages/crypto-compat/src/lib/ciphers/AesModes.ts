@@ -4,6 +4,7 @@
  */
 import {createCipheriv, createDecipheriv, timingSafeEqual, type Cipher, type Decipher} from 'node:crypto'
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
+import {type BlockFunction} from './BlockModes.js'
 import {
     AUTHENTICATION_FAILURE,
     cipherFailure,
@@ -68,16 +69,22 @@ function ccmMaxMessage(ivLength: number): number {
 }
 
 /**
- * The CCM mode of OpenSSL (crypto/modes/ccm128.c): its two registers, the nonce (the flags, the nonce, the length or
- * the counter) and the CBC-MAC, changed as OpenSSL changes them, so that every sequence of calls gives what OpenSSL
- * gives. The blocks are those of a native AES: ECB for one block, CBC (from the CBC-MAC) and CTR (from the counter) for
- * the full blocks of a message.
+ * The blocks of a cipher the CCM mode is built on: a block encrypted, the last block of a CBC from an IV (the CBC-MAC),
+ * whole blocks XORed with the key stream of a counter (CTR)
  */
-class Ccm128 {
+export interface CcmBlocks {
+    encrypt(block: Uint8Array): Buffer
 
-    readonly nonce: Buffer = Buffer.alloc(16)
+    cbcMac(iv: Uint8Array, data: Uint8Array): Buffer
 
-    cmac: Buffer = Buffer.alloc(16)
+    ctr(counter: Uint8Array, data: Uint8Array): Buffer
+}
+
+/**
+ * The blocks of the native AES: ECB for one block, CBC and CTR for the whole blocks of a message (every runtime has
+ * them, in constant time)
+ */
+export class NativeAesCcmBlocks implements CcmBlocks {
 
     readonly #key: Uint8Array
 
@@ -85,13 +92,89 @@ class Ccm128 {
 
     /**
      * @param key
-     * @param m The tag length
-     * @param l The length of the length field (15 - nonce length)
      */
-    constructor(key: Uint8Array, m: number, l: number) {
+    constructor(key: Uint8Array) {
         this.#key = key
         this.#ecb = createCipheriv(`${aes(key)}-ecb`, key, null)
         this.#ecb.setAutoPadding(false)
+    }
+
+    public encrypt(block: Uint8Array): Buffer {
+        return this.#ecb.update(block)
+    }
+
+    public cbcMac(iv: Uint8Array, data: Uint8Array): Buffer {
+        const cbc: Buffer = run(createCipheriv(`${aes(this.#key)}-cbc`, this.#key, iv), data)
+        return Buffer.from(cbc.subarray(cbc.length - 16))
+    }
+
+    public ctr(counter: Uint8Array, data: Uint8Array): Buffer {
+        return run(createCipheriv(`${aes(this.#key)}-ctr`, this.#key, counter), data)
+    }
+}
+
+/**
+ * The blocks of a block cipher of the package (ARIA), one at a time
+ */
+export class FunctionCcmBlocks implements CcmBlocks {
+
+    readonly #cipher: BlockFunction
+
+    /**
+     * @param cipher The block cipher, encrypting
+     */
+    constructor(cipher: BlockFunction) {
+        this.#cipher = cipher
+    }
+
+    public encrypt(block: Uint8Array): Buffer {
+        const output: Buffer = Buffer.alloc(16)
+        this.#cipher.block(block, 0, output, 0)
+        return output
+    }
+
+    public cbcMac(iv: Uint8Array, data: Uint8Array): Buffer {
+        const mac: Buffer = Buffer.from(iv)
+        for (let offset: number = 0; offset < data.length; offset += 16) {
+            for (let i: number = 0; i < 16; i++) mac[i] ^= data[offset + i]
+            this.#cipher.block(mac, 0, mac, 0)
+        }
+        return mac
+    }
+
+    public ctr(counter: Uint8Array, data: Uint8Array): Buffer {
+        const block: Buffer = Buffer.from(counter)
+        const stream: Buffer = Buffer.alloc(16)
+        const output: Buffer = Buffer.alloc(data.length)
+        for (let offset: number = 0; offset < data.length; offset += 16) {
+            this.#cipher.block(block, 0, stream, 0)
+            for (let i: number = 0; i < 16; i++) output[offset + i] = data[offset + i] ^ stream[i]
+            for (let j: number = 15; j >= 0; j--) if (++block[j] & 0xff) break
+        }
+        return output
+    }
+}
+
+/**
+ * The CCM mode of OpenSSL (crypto/modes/ccm128.c): its two registers, the nonce (the flags, the nonce, the length or
+ * the counter) and the CBC-MAC, changed as OpenSSL changes them, so that every sequence of calls gives what OpenSSL
+ * gives. The blocks are those of the cipher ({@link CcmBlocks}).
+ */
+class Ccm128 {
+
+    readonly nonce: Buffer = Buffer.alloc(16)
+
+    cmac: Buffer = Buffer.alloc(16)
+
+    readonly #blocks: CcmBlocks
+
+    /**
+     * @param blocks
+     * @param m The tag length
+     * @param l The length of the length field (15 - nonce length)
+     */
+    constructor(blocks: CcmBlocks, m: number, l: number) {
+        this.#blocks = blocks
         this.nonce[0] = ((l - 1) & 7) | ((((m - 2) / 2) & 7) << 3)
     }
 
@@ -100,7 +183,7 @@ class Ccm128 {
      * @param block
      */
     #block(block: Uint8Array): Buffer {
-        return this.#ecb.update(block)
+        return this.#blocks.encrypt(block)
     }
 
     /**
@@ -191,20 +274,19 @@ class Ccm128 {
     }
 
     /**
-     * The CBC-MAC of full blocks, from the current one (a native CBC whose IV is the CBC-MAC)
+     * The CBC-MAC of full blocks, from the current one (a CBC whose IV is the CBC-MAC)
      * @param data
      */
     #mac(data: Uint8Array): void {
-        const cbc: Buffer = run(createCipheriv(`${aes(this.#key)}-cbc`, this.#key, this.cmac), data)
-        this.cmac = Buffer.from(cbc.subarray(cbc.length - 16))
+        this.cmac = this.#blocks.cbcMac(this.cmac, data)
     }
 
     /**
-     * The full blocks xored with the key stream from the counter block (a native CTR)
+     * The full blocks xored with the key stream from the counter block (a CTR)
      * @param data
      */
     #ctr(data: Uint8Array): Buffer {
-        const output: Buffer = run(createCipheriv(`${aes(this.#key)}-ctr`, this.#key, this.nonce), data)
+        const output: Buffer = this.#blocks.ctr(this.nonce, data)
         this.#increase(data.length / 16)
         return output
     }
@@ -265,13 +347,13 @@ class Ccm128 {
 }
 
 /**
- * AES-CCM (RFC 3610, NIST SP 800-38C) as node:crypto runs it on OpenSSL 3.0 to 3.5 (Node.js 18 to 24): the CCM mode of
- * OpenSSL ({@link Ccm128}), its provider (providers/implementations/ciphers/ciphercommon_ccm.c) and the CipherBase of
- * Node.js. The message is taken in one update, its length given with the additional data (setAAD's plaintextLength),
- * the tag of 4 to 16 bytes (an even number) required. A decryption gives its plaintext only when the tag matches;
- * otherwise its update gives nothing and its final throws.
+ * CCM (RFC 3610, NIST SP 800-38C) of AES and ARIA as node:crypto runs it on OpenSSL 3.0 to 3.5 (Node.js 18 to 24): the
+ * CCM mode of OpenSSL ({@link Ccm128}), its provider (providers/implementations/ciphers/ciphercommon_ccm.c) and the
+ * CipherBase of Node.js. The message is taken in one update, its length given with the additional data (setAAD's
+ * plaintextLength), the tag of 4 to 16 bytes (an even number) required. A decryption gives its plaintext only when the
+ * tag matches; otherwise its update gives nothing and its final throws.
  */
-export class AesCcm implements CipherHandle {
+export class CcmCipher implements CipherHandle {
 
     readonly #decrypt: boolean
 
@@ -308,8 +390,9 @@ export class AesCcm implements CipherHandle {
     /**
      * @param options
      * @param keyLength The length of the key of the variant (16, 24, 32)
+     * @param blocks The blocks of the cipher under a key
      */
-    constructor(options: CipherHandleOptions, keyLength: number) {
+    constructor(options: CipherHandleOptions, keyLength: number, blocks: (key: Uint8Array) => CcmBlocks) {
         //Checked as Node.js checks them: the IV, the tag length, then the key
         if (!options.iv || options.iv.length < 7 || options.iv.length > 13) throw invalidIV()
         if (options.authTagLength === -1) throw invalidAuthTag(`authTagLength required for ${options.name}`)
@@ -320,7 +403,7 @@ export class AesCcm implements CipherHandle {
         this.#tagLength = tagLength
         this.#maxMessage = ccmMaxMessage(options.iv.length)
         this.#nonce = Uint8Array.from(options.iv)
-        this.#ccm = new Ccm128(Uint8Array.from(options.key), tagLength, 15 - options.iv.length)
+        this.#ccm = new Ccm128(blocks(Uint8Array.from(options.key)), tagLength, 15 - options.iv.length)
     }
 
     /**

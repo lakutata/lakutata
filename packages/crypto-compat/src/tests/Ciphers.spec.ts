@@ -4,6 +4,8 @@ import crypto from 'node:crypto'
 import {createCipheriv, createDecipheriv, getCipherInfo, getCiphers, hasCipher} from '../exports/CryptoCompat.js'
 import {afterFinalNormalized, decryptionOf, generator, CIPHERS, run, scenarioOf, type Scenario, type Step} from './support/CipherScenarios.js'
 import {Sm4} from '../lib/ciphers/Sm4.js'
+import {GcmCipher} from '../lib/ciphers/Gcm.js'
+import {NativeAesBlock} from '../lib/ciphers/AesModes.js'
 
 /**
  * The versions of Node.js whose errors the ciphers reproduce: Node.js 24 is the reference, 22 gives the same errors;
@@ -11,6 +13,22 @@ import {Sm4} from '../lib/ciphers/Sm4.js'
  * encodings)
  */
 const REFERENCE: string | false = Number(process.versions.node.split('.')[0]) >= 22 ? false : 'node:crypto of Node.js before 22 words some errors otherwise'
+
+/**
+ * Whether node:crypto takes any IV length for GCM in getCipherInfo, as Node.js 24 does (the package follows it; older
+ * versions take 1 to 128 bytes only)
+ */
+const GCM_IV_UNCHECKED: boolean = Number(process.versions.node.split('.')[0]) >= 24
+
+/**
+ * The object identifiers of ARIA (RFC 5794) and Camellia (RFC 3657, and 0.3.4401.5.3.1.9), which OpenSSL takes and
+ * node:crypto does not list
+ */
+const HIDDEN_NAMES: string[] = [
+    ...[...Array.from({length: 15}, (_: unknown, i: number): number => i + 1), 34, 35, 36, 37, 38, 39].map((arc: number): string => `1.2.410.200046.1.1.${arc}`),
+    ...[2, 3, 4].map((arc: number): string => `1.2.392.200011.61.1.1.1.${arc}`),
+    ...[1, 3, 4, 9, 21, 23, 24, 29, 41, 43, 44, 49].map((arc: number): string => `0.3.4401.5.3.1.9.${arc}`)
+]
 
 describe('the ciphers', (): void => {
 
@@ -181,19 +199,73 @@ describe('the ciphers', (): void => {
         }
     })
 
+    it('give the outcomes of node:crypto for each name of ARIA and Camellia', {skip: REFERENCE}, (): void => {
+        const random = generator(5794)
+        const names: string[] = [...crypto.getCiphers().filter((name: string): boolean => /^(aria|camellia)/.test(name)), ...HIDDEN_NAMES]
+        for (const name of names) {
+            const info: crypto.CipherInfo = crypto.getCipherInfo(name)!
+            const kind = info.mode === 'ecb' || info.mode === 'cbc' ? 'block' : info.mode === 'gcm' || info.mode === 'ccm' ? info.mode : 'stream'
+            const cipher = {name: name, key: info.keyLength, iv: info.ivLength ?? 0, kind: kind as 'block'}
+            for (let round: number = 0; round < 12; round++) {
+                const scenario: Scenario | undefined = round % 2 ? scenarioOf(random, cipher) : decryptionOf(random, cipher)
+                if (!scenario) continue
+                //Node.js first: once the package read an empty input's buffer, node:crypto gives OpenSSL a null pointer for it,
+                //which CCM takes for its end
+                const expected: string[] = afterFinalNormalized(scenario, run(crypto, scenario))
+                assert.deepStrictEqual(afterFinalNormalized(scenario, run({createCipheriv, createDecipheriv}, scenario)), expected, `${name} ${round}`)
+            }
+        }
+    })
+
+    it('give the outputs of the examples of RFC 5794 for ARIA and RFC 3713 for Camellia', (): void => {
+        for (const [name, key, plaintext, expected] of [
+            ['aria-128-ecb', '000102030405060708090a0b0c0d0e0f', '00112233445566778899aabbccddeeff', 'd718fbd6ab644c739da95f3be6451778'],
+            ['aria-192-ecb', '000102030405060708090a0b0c0d0e0f1011121314151617', '00112233445566778899aabbccddeeff', '26449c1805dbe7aa25a468ce263a9e79'],
+            ['aria-256-ecb', '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f', '00112233445566778899aabbccddeeff', 'f92bd7c79fb72e2f2b8f80c1972d24fc'],
+            ['camellia-128-ecb', '0123456789abcdeffedcba9876543210', '0123456789abcdeffedcba9876543210', '67673138549669730857065648eabe43'],
+            ['camellia-192-ecb', '0123456789abcdeffedcba98765432100011223344556677', '0123456789abcdeffedcba9876543210', 'b4993401b3e996f84ee5cee7d79b09b9'],
+            ['camellia-256-ecb', '0123456789abcdeffedcba987654321000112233445566778899aabbccddeeff', '0123456789abcdeffedcba9876543210', '9acc237dff16d76c20ef7c919e3a7509']
+        ]) {
+            const cipher = createCipheriv(name, Buffer.from(key, 'hex'), null)
+            cipher.setAutoPadding(false)
+            assert.strictEqual((cipher.update(Buffer.from(plaintext, 'hex')) as Buffer).toString('hex'), expected, name)
+            const decipher = createDecipheriv(name, Buffer.from(key, 'hex'), null)
+            decipher.setAutoPadding(false)
+            assert.strictEqual((decipher.update(Buffer.from(expected, 'hex')) as Buffer).toString('hex'), plaintext, name)
+        }
+    })
+
+    it('count the blocks of GCM modulo 2^32, as OpenSSL does', (): void => {
+        //IVs of 16 bytes whose first counter is 525 (AES) and 98 (ARIA) blocks before 2^32, under the key 00..0f
+        const key: Buffer = Buffer.from('000102030405060708090a0b0c0d0e0f', 'hex')
+        const data: Buffer = crypto.randomBytes(16 * 700 + 5)
+        for (const [name, iv] of [['aes-128-gcm', '000000000000000000000000001a2ee0'], ['aria-128-gcm', '000000000000000000000000000dbab8']]) {
+            const native: crypto.CipherGCM = crypto.createCipheriv(name as crypto.CipherGCMTypes, key, Buffer.from(iv, 'hex'))
+            const expected: Buffer = Buffer.concat([native.update(data), native.final(), native.getAuthTag()])
+            //AES-GCM of the mode here on the runtime's AES, ARIA-GCM of the package
+            if (name === 'aes-128-gcm') {
+                const handle: GcmCipher = new GcmCipher({name: name, decrypt: false, key: key, iv: Buffer.from(iv, 'hex'), authTagLength: -1}, 16, (k: Uint8Array): NativeAesBlock => new NativeAesBlock(k))
+                assert.strictEqual(Buffer.concat([handle.update(data.subarray(0, 3000)), handle.update(data.subarray(3000)), handle.final(), handle.getAuthTag()!]).toString('hex'), expected.toString('hex'), name)
+            } else {
+                const cipher = createCipheriv(name, key, Buffer.from(iv, 'hex'))
+                assert.strictEqual(Buffer.concat([cipher.update(data) as Buffer, cipher.final() as Buffer, cipher.getAuthTag()]).toString('hex'), expected.toString('hex'), name)
+            }
+        }
+    })
+
     it('list their names and give their information as node:crypto does', (): void => {
-        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-(ccm|cfb|cfb1|cfb8|ocb|xts)|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?)$/i.test(name))
+        const names: string[] = crypto.getCiphers().filter((name: string): boolean => /^(aes-(128|192|256)-(ccm|cfb|cfb1|cfb8|ocb|xts)|id-aes(128|192|256)-(ccm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|chacha20(-poly1305)?|sm4(-(ecb|cbc|cfb|ofb|ctr))?|aria-(128|192|256)-(ecb|cbc|cfb|cfb1|cfb8|ofb|ctr|ccm|gcm)|aria(128|192|256)|camellia-(128|192|256)-(ecb|cbc|cfb|cfb1|cfb8|ofb|ctr)|camellia(128|192|256))$/i.test(name))
         //The names of Node.js 24 (older versions of OpenSSL do not list the names aes128-wrap-pad… of the wraps with padding)
         assert.deepStrictEqual(getCiphers().filter((name: string): boolean => names.includes(name) || !/^aes(128|192|256)-wrap-pad$/.test(name)), names)
         for (const name of names) {
             assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
             assert.deepStrictEqual(getCipherInfo(name.toUpperCase()), crypto.getCipherInfo(name.toUpperCase()), name)
             assert.deepStrictEqual(getCipherInfo(crypto.getCipherInfo(name)!.nid), crypto.getCipherInfo(crypto.getCipherInfo(name)!.nid), name)
-            for (const ivLength of [0, 1, 4, 7, 8, 12, 13, 14, 16]) assert.deepStrictEqual(getCipherInfo(name, {ivLength}), crypto.getCipherInfo(name, {ivLength}), `${name} ${ivLength}`)
+            for (const ivLength of [-1, 0, 1, 4, 7, 8, 12, 13, 14, 16, 128, 129, 1000].filter((length: number): boolean => GCM_IV_UNCHECKED || crypto.getCipherInfo(name)!.mode !== 'gcm' || (length >= 1 && length <= 128))) assert.deepStrictEqual(getCipherInfo(name, {ivLength}), crypto.getCipherInfo(name, {ivLength}), `${name} ${ivLength}`)
             for (const keyLength of [16, 24, 32]) assert.deepStrictEqual(getCipherInfo(name, {keyLength}), crypto.getCipherInfo(name, {keyLength}), `${name} ${keyLength}`)
         }
-        //The other names and the object identifiers of SM4, which OpenSSL takes and does not list
-        for (const name of ['sm4-cfb128', '1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7']) assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
+        //The other names and the object identifiers of SM4, ARIA and Camellia, which OpenSSL takes and does not list
+        for (const name of ['sm4-cfb128', '1.2.156.10197.1.104.1', '1.2.156.10197.1.104.2', '1.2.156.10197.1.104.3', '1.2.156.10197.1.104.4', '1.2.156.10197.1.104.7', ...HIDDEN_NAMES]) assert.deepStrictEqual(getCipherInfo(name), crypto.getCipherInfo(name), name)
         assert.strictEqual(getCipherInfo('aes-128-gcm'), undefined)
         assert.strictEqual(hasCipher('ID-AES128-WRAP'), true)
         assert.strictEqual(hasCipher('id-aes128-GCM'), false)

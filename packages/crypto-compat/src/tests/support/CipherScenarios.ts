@@ -128,7 +128,7 @@ export function generator(seed: number): { int: (limit: number) => number, pick:
 /**
  * The ciphers tested, with their key and IV lengths
  */
-export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'ccm' | 'ocb' | 'xts' | 'stream' | 'wrap' | 'wrap-pad' | 'block' }[] = [
+export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'ccm' | 'gcm' | 'ocb' | 'xts' | 'stream' | 'wrap' | 'wrap-pad' | 'block' }[] = [
     {name: 'chacha20-poly1305', key: 32, iv: 12, kind: 'aead'},
     {name: 'chacha20', key: 32, iv: 16, kind: 'stream'},
     ...[16, 24, 32].flatMap((key: number) => [
@@ -163,8 +163,46 @@ export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'c
     {name: 'sm4-ofb', key: 16, iv: 16, kind: 'stream'},
     {name: 'sm4-ofb128', key: 16, iv: 16, kind: 'stream'},
     {name: 'sm4-ctr', key: 16, iv: 16, kind: 'stream'},
-    {name: '1.2.156.10197.1.104.7', key: 16, iv: 16, kind: 'stream'}
+    {name: '1.2.156.10197.1.104.7', key: 16, iv: 16, kind: 'stream'},
+    //ARIA: ECB and CBC with each length of key (their decryption), the stream modes, GCM and CCM, under their names and
+    //identifiers
+    {name: 'aria-128-ecb', key: 16, iv: 0, kind: 'block'},
+    {name: 'aria-192-ecb', key: 24, iv: 0, kind: 'block'},
+    {name: 'aria-256-cbc', key: 32, iv: 16, kind: 'block'},
+    {name: 'aria192', key: 24, iv: 16, kind: 'block'},
+    {name: '1.2.410.200046.1.1.2', key: 16, iv: 16, kind: 'block'},
+    {name: 'aria-128-cfb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'aria-256-cfb1', key: 32, iv: 16, kind: 'stream'},
+    {name: 'aria-192-cfb8', key: 24, iv: 16, kind: 'stream'},
+    {name: 'aria-128-ofb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'ARIA-256-CTR', key: 32, iv: 16, kind: 'stream'},
+    {name: 'aria-128-gcm', key: 16, iv: 12, kind: 'gcm'},
+    {name: 'aria-256-gcm', key: 32, iv: 12, kind: 'gcm'},
+    {name: '1.2.410.200046.1.1.35', key: 24, iv: 12, kind: 'gcm'},
+    {name: 'aria-128-ccm', key: 16, iv: 12, kind: 'ccm'},
+    {name: 'aria-256-ccm', key: 32, iv: 12, kind: 'ccm'},
+    //Camellia: the same
+    {name: 'camellia-128-ecb', key: 16, iv: 0, kind: 'block'},
+    {name: 'camellia-256-ecb', key: 32, iv: 0, kind: 'block'},
+    {name: 'camellia-192-cbc', key: 24, iv: 16, kind: 'block'},
+    {name: 'camellia128', key: 16, iv: 16, kind: 'block'},
+    {name: '1.2.392.200011.61.1.1.1.4', key: 32, iv: 16, kind: 'block'},
+    {name: 'camellia-128-cfb', key: 16, iv: 16, kind: 'stream'},
+    {name: 'camellia-192-cfb1', key: 24, iv: 16, kind: 'stream'},
+    {name: 'camellia-256-cfb8', key: 32, iv: 16, kind: 'stream'},
+    {name: 'camellia-256-ofb', key: 32, iv: 16, kind: 'stream'},
+    {name: '0.3.4401.5.3.1.9.49', key: 32, iv: 16, kind: 'stream'}
 ]
+
+/**
+ * The IV lengths of GCM the scenarios take (1 to 128 bytes; 12 the most)
+ */
+const GCM_IVS: number[] = [1, 7, 12, 12, 12, 12, 16, 17, 60, 128]
+
+/**
+ * The tag lengths of GCM (4, 8, and 12 to 16 bytes)
+ */
+const GCM_TAGS: number[] = [4, 8, 12, 13, 14, 15, 16, 16, 16]
 
 /**
  * A random scenario of a cipher: mostly valid uses, with invalid arguments and misuses now and then
@@ -173,13 +211,14 @@ export const CIPHERS: { name: string, key: number, iv: number, kind: 'aead' | 'c
  */
 export function scenarioOf(random: ReturnType<typeof generator>, cipher: typeof CIPHERS[number]): Scenario {
     const keyLength: number = random.chance(0.06) ? random.pick([0, 15, 16, 24, 31, 32, 33]) : cipher.key
-    const ivLength: number = random.chance(0.08) ? random.pick([0, 4, 6, 7, 8, 11, 12, 13, 14, 16]) : cipher.kind === 'ccm' ? random.pick([7, 8, 10, 11, 12, 13]) : cipher.kind === 'ocb' ? random.pick([1, 7, 12, 12, 15]) : cipher.iv
+    const ivLength: number = random.chance(0.08) ? random.pick([0, 4, 6, 7, 8, 11, 12, 13, 14, 16, ...cipher.kind === 'gcm' ? [129, 200] : []]) : cipher.kind === 'ccm' ? random.pick([7, 8, 10, 11, 12, 13]) : cipher.kind === 'ocb' ? random.pick([1, 7, 12, 12, 15]) : cipher.kind === 'gcm' ? random.pick(GCM_IVS) : cipher.iv
     const key: unknown = random.chance(0.1) ? random.bytes(keyLength).toString('hex') : random.bytes(keyLength)
     const options: Record<string, unknown> = {...random.chance(0.1) && typeof key === 'string' ? {encoding: 'hex'} : {}}
     if (typeof key === 'string' && !options.encoding) options.encoding = 'hex'
     if (cipher.kind === 'ccm') options.authTagLength = random.chance(0.06) ? random.pick([undefined, 0, 5, 18, 3]) : random.pick([4, 6, 8, 10, 12, 14, 16])
     else if (cipher.kind === 'ocb') options.authTagLength = random.chance(0.06) ? random.pick([undefined, 0, 17]) : random.pick([1, 4, 8, 12, 15, 16, 16, 16])
     else if (cipher.kind === 'aead' && random.chance(0.5)) options.authTagLength = random.chance(0.06) ? random.pick([0, 17, 1.5, -1]) : 1 + random.int(16)
+    else if (cipher.kind === 'gcm' && random.chance(0.5)) options.authTagLength = random.chance(0.1) ? random.pick([0, 1, 5, 9, 11, 17]) : random.pick(GCM_TAGS)
     const iv: unknown = random.chance(0.03) ? null : random.bytes(ivLength)
     const steps: Step[] = []
     const encodings: string[] = ['hex', 'base64', 'latin1', 'utf8']
@@ -191,7 +230,7 @@ export function scenarioOf(random: ReturnType<typeof generator>, cipher: typeof 
         return {data: random.bytes(length)}
     }
     const outputEncoding: string | undefined = random.chance(0.15) ? random.pick(['hex', 'base64', 'latin1']) : undefined
-    if (cipher.kind === 'aead' || cipher.kind === 'ocb' || cipher.kind === 'stream') {
+    if (cipher.kind === 'aead' || cipher.kind === 'gcm' || cipher.kind === 'ocb' || cipher.kind === 'stream') {
         const count: number = random.int(6)
         if (random.chance(0.5)) steps.push({op: 'setAAD', data: random.bytes(random.int(40))})
         for (let index: number = 0; index < count; index++) {
@@ -234,17 +273,22 @@ export function scenarioOf(random: ReturnType<typeof generator>, cipher: typeof 
  */
 export function decryptionOf(random: ReturnType<typeof generator>, cipher: typeof CIPHERS[number]): Scenario | undefined {
     const key: Buffer = random.bytes(cipher.key)
-    const iv: Buffer = random.bytes(cipher.kind === 'ccm' ? random.pick([7, 9, 12, 13]) : cipher.kind === 'ocb' ? random.pick([1, 8, 12, 15]) : cipher.iv)
-    const options: Record<string, unknown> = cipher.kind === 'ccm' || cipher.kind === 'ocb' ? {authTagLength: random.pick([4, 8, 12, 16])} : cipher.kind === 'aead' && random.chance(0.3) ? {authTagLength: 1 + random.int(16)} : {}
+    const iv: Buffer = random.bytes(cipher.kind === 'ccm' ? random.pick([7, 9, 12, 13]) : cipher.kind === 'ocb' ? random.pick([1, 8, 12, 15]) : cipher.kind === 'gcm' ? random.pick(GCM_IVS) : cipher.iv)
+    const options: Record<string, unknown> = cipher.kind === 'ccm' || cipher.kind === 'ocb' ? {authTagLength: random.pick([4, 8, 12, 16])} : (cipher.kind === 'aead' || cipher.kind === 'gcm') && random.chance(0.3) ? {authTagLength: cipher.kind === 'gcm' ? random.pick(GCM_TAGS) : 1 + random.int(16)} : {}
+    const authenticated: boolean = cipher.kind === 'aead' || cipher.kind === 'ccm' || cipher.kind === 'gcm' || cipher.kind === 'ocb'
     //A block cipher encrypted with its padding, or without on whole blocks
     const padded: boolean = cipher.kind !== 'block' || random.chance(0.7)
     const plaintext: Buffer = random.bytes(cipher.kind === 'wrap' ? 8 * (2 + random.int(5)) : cipher.kind === 'wrap-pad' ? 1 + random.int(40) : cipher.kind === 'xts' ? random.pick([16, 17, 31, 33, 64, 200]) : !padded ? 16 * random.int(5) : random.pick([0, 1, 16, 33, 64, 200]))
-    const aad: Buffer | undefined = (cipher.kind === 'aead' || cipher.kind === 'ccm' || cipher.kind === 'ocb') && random.chance(0.6) ? random.bytes(random.pick([1, 16, 30])) : undefined
+    const aad: Buffer | undefined = authenticated && random.chance(0.6) ? random.bytes(random.pick([1, 16, 30])) : undefined
     const encrypt: crypto.Cipher = crypto.createCipheriv(cipher.name, key, iv, options as unknown as crypto.CipherCCMOptions)
     if (!padded) encrypt.setAutoPadding(false)
     if (aad) (encrypt as crypto.CipherCCM).setAAD(aad, {plaintextLength: plaintext.length})
     let ciphertext: Buffer = Buffer.concat([encrypt.update(plaintext), encrypt.final()])
-    let tag: Buffer | undefined = cipher.kind === 'aead' || cipher.kind === 'ccm' || cipher.kind === 'ocb' ? (encrypt as crypto.CipherCCM).getAuthTag() : undefined
+    let tag: Buffer | undefined = authenticated ? (encrypt as crypto.CipherCCM).getAuthTag() : undefined
+    //GCM: a tag cut short when no length was given (the decryption compares its bytes), now and then of another
+    //length than the one given
+    if (tag && cipher.kind === 'gcm' && options.authTagLength === undefined && random.chance(0.3)) tag = tag.subarray(0, random.pick(GCM_TAGS))
+    if (tag && cipher.kind === 'gcm' && options.authTagLength !== undefined && random.chance(0.05)) tag = Buffer.concat([tag, Buffer.alloc(1)]).subarray(0, random.pick([4, 8, 12, 16, 17]))
     if (random.chance(0.15) && ciphertext.length) {
         ciphertext = Buffer.from(ciphertext)
         ciphertext[random.int(ciphertext.length)] ^= 1 << random.int(8)

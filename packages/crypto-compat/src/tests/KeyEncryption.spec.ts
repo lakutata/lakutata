@@ -19,7 +19,7 @@ describe('the encryption of the keys', (): void => {
 
     it('exports, generates and reads encrypted keys as Node.js does, SM4 among the ciphers: the keys of the runtime and those of the package, on seeded scenarios', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, async (): Promise<void> => {
         const keys: KeyEncryptionKeys = keyEncryptionKeys(crypto)
-        const scenarios: KeyEncryptionScenario[] = prepareKeyEncryptionScenarios(crypto, keyEncryptionScenarios(20261226, 2400), keys)
+        const scenarios: KeyEncryptionScenario[] = prepareKeyEncryptionScenarios(crypto, keyEncryptionScenarios(20261226, 3000), keys)
         const run: (crypto: unknown, scenarios: KeyEncryptionScenario[], keys: KeyEncryptionKeys) => Promise<string[][]> = new Function(`return ${KEY_ENCRYPTION_EVALUATOR}`)()
         const expected: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
         const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {evaluator: 'keyEncryption', scenarios: scenarios, keys: keys}})

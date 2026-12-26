@@ -9,14 +9,28 @@ import {normalizeEncoding, secretKeyBytes, stringBytes, viewBytes} from '../inte
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
 import {invalidState, unknownCipher} from './CipherErrors.js'
 import {ChaCha20, ChaCha20Poly1305} from './ChaCha20.js'
-import {AesCcm, AesKeyWrap, NativeAesBlock} from './AesModes.js'
+import {AesKeyWrap, CcmCipher, FunctionCcmBlocks, NativeAesBlock, NativeAesCcmBlocks} from './AesModes.js'
 import {AesOcb} from './AesOcb.js'
 import {AesXts} from './AesXts.js'
-import {type BlockMode, BlockModeCipher} from './BlockModes.js'
+import {type BlockFunction, type BlockMode, BlockModeCipher} from './BlockModes.js'
+import {GcmCipher} from './Gcm.js'
 import {Sm4} from './Sm4.js'
-import {checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry, type CompatCipherInfo} from './CipherTable.js'
+import {Aria} from './Aria.js'
+import {Camellia} from './Camellia.js'
+import {type BlockAlgorithm, checkedInfo, CIPHER_NAMES, cipherEntry, type CipherEntry, type CompatCipherInfo} from './CipherTable.js'
 
 export type {CompatCipherInfo} from './CipherTable.js'
+
+/**
+ * The block ciphers under a key, for an encryption or a decryption (AES on the runtime's ECB, which encrypts only:
+ * the modes of AES here use the encryption alone)
+ */
+const BLOCK_CIPHERS: Record<BlockAlgorithm, (key: Uint8Array, decrypt: boolean) => BlockFunction> = {
+    aes: (key: Uint8Array): BlockFunction => new NativeAesBlock(key),
+    aria: (key: Uint8Array, decrypt: boolean): BlockFunction => new Aria(key, decrypt),
+    camellia: (key: Uint8Array, decrypt: boolean): BlockFunction => new Camellia(key, decrypt),
+    sm4: (key: Uint8Array, decrypt: boolean): BlockFunction => new Sm4(key, decrypt)
+}
 
 /**
  * The handle of a cipher of a kind
@@ -24,21 +38,22 @@ export type {CompatCipherInfo} from './CipherTable.js'
  * @param options
  */
 function handleOf(entry: CipherEntry, options: CipherHandleOptions): CipherHandle {
+    const algorithm: BlockAlgorithm = entry.algorithm ?? 'aes'
     switch (entry.kind) {
         case 'chacha20-poly1305':
             return new ChaCha20Poly1305(options)
         case 'chacha20':
             return new ChaCha20(options)
         case 'ccm':
-            return new AesCcm(options, entry.info.keyLength)
+            return new CcmCipher(options, entry.info.keyLength, algorithm === 'aes' ? (key: Uint8Array): NativeAesCcmBlocks => new NativeAesCcmBlocks(key) : (key: Uint8Array): FunctionCcmBlocks => new FunctionCcmBlocks(BLOCK_CIPHERS[algorithm](key, false)))
+        case 'gcm':
+            return new GcmCipher(options, entry.info.keyLength, (key: Uint8Array): BlockFunction => BLOCK_CIPHERS[algorithm](key, false))
         case 'ocb':
             return new AesOcb(options, entry.info.keyLength)
         case 'xts':
             return new AesXts(options, entry.info.keyLength)
-        case 'sm4':
-            return new BlockModeCipher(options, entry.info.mode as BlockMode, entry.info.keyLength, (key: Uint8Array, decrypt: boolean): Sm4 => new Sm4(key, decrypt))
-        case 'aes':
-            return new BlockModeCipher(options, entry.blockMode ?? entry.info.mode as BlockMode, entry.info.keyLength, (key: Uint8Array): NativeAesBlock => new NativeAesBlock(key))
+        case 'block':
+            return new BlockModeCipher(options, entry.blockMode ?? entry.info.mode as BlockMode, entry.info.keyLength, BLOCK_CIPHERS[algorithm])
         default:
             return new AesKeyWrap(options, entry.kind === 'wrap-pad', entry.info.keyLength)
     }
