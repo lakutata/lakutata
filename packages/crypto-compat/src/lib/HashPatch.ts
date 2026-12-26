@@ -1,7 +1,7 @@
 /**
  * The patch of node:crypto with the digests the runtime lacks (SM3): crypto.createHash, crypto.createHmac,
- * crypto.hash, crypto.getHashes, the deprecated constructors crypto.Hash and crypto.Hmac, and PBKDF2 and HKDF on these
- * digests. The other names go to the
+ * crypto.hash, crypto.getHashes (with the digests the runtime has and does not list), the deprecated constructors
+ * crypto.Hash and crypto.Hmac, and PBKDF2 and HKDF on these digests. The other names go to the
  * runtime at once; the implementations are loaded when a name is first one of them. Their hash objects are made from
  * the prototypes of the runtime's (`instanceof crypto.Hash` holds, their streams are the same), whose methods are
  * patched (the objects of the package first) when the first one is made.
@@ -34,6 +34,12 @@ export interface PatchedHashCrypto {
     hkdf?: AnyFunction
     hkdfSync?: AnyFunction
 }
+
+/**
+ * The digests node:crypto lists that some runtimes create without listing them (Bun lists neither BLAKE2s nor SHAKE),
+ * with the options that create them without a warning
+ */
+const UNLISTED_DIGESTS: readonly [string, object?][] = [['blake2s256'], ['shake128', {outputLength: 16}], ['shake256', {outputLength: 32}]]
 
 /**
  * The mark of node:crypto patched with the digests
@@ -131,8 +137,23 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
 
     crypto.createHash = shaped(native.createHash, (self: unknown, args: any[]): unknown => createHash(args) ?? Reflect.apply(native.createHash, self, args))
     crypto.createHmac = shaped(native.createHmac, (self: unknown, args: any[]): unknown => createHmac(args) ?? Reflect.apply(native.createHmac, self, args))
-    const names: string[] = [...nativeNames, ...DIGEST_NAMES.filter((name: string): boolean => !has.has(name.toLowerCase()))].sort()
-    crypto.getHashes = shaped(native.getHashes, (): string[] => [...names])
+    //The names of the runtime, those of the package, and those of the digests the runtime creates without listing them
+    //(their creations tried when the names are first asked for)
+    let names: string[] | undefined
+    const creates = (name: string, options?: object): boolean => {
+        try {
+            Reflect.apply(native.createHash, crypto, [name, options])
+            return true
+        } catch {
+            return false
+        }
+    }
+    const listed = (): string[] => names ??= [
+        ...nativeNames,
+        ...DIGEST_NAMES.filter((name: string): boolean => !has.has(name.toLowerCase())),
+        ...UNLISTED_DIGESTS.filter(([name, options]): boolean => !has.has(name) && creates(name, options)).map(([name]): string => name)
+    ].sort()
+    crypto.getHashes = shaped(native.getHashes, (): string[] => [...listed()])
     if (typeof native.hash === 'function') {
         const nativeHash: AnyFunction = native.hash
         crypto.hash = shaped(nativeHash, (self: unknown, args: any[]): unknown => {

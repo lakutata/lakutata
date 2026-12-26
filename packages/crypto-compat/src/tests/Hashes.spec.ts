@@ -41,7 +41,8 @@ describe('the digests implemented in JavaScript', (): void => {
         const expected: string[][] = await run(crypto, scenarios)
         const lacking = {
             createHash: crypto.createHash, createHmac: crypto.createHmac, hash: (crypto as unknown as { hash: AnyFunction }).hash, Hash: crypto.Hash, Hmac: crypto.Hmac,
-            getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name)),
+            //As Bun lists them: without SM3, nor the digests it creates without listing them
+            getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name) && !['blake2s256', 'shake128', 'shake256'].includes(name)),
             createSecretKey: crypto.createSecretKey, generateKeyPairSync: crypto.generateKeyPairSync,
             pbkdf2: crypto.pbkdf2, pbkdf2Sync: crypto.pbkdf2Sync, hkdf: crypto.hkdf, hkdfSync: crypto.hkdfSync
         }
