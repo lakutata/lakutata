@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、CCM、OCB、XTS 和 CFB 模式的 AES，带填充和不带填充的 AES 密钥包装，SM4，ARIA（含 ARIA-GCM 和 ARIA-CCM），Camellia，以及 SM3、SHA-3、SHAKE 和 BLAKE2 摘要。在 `@lakutata/builder` 用 Bun 编译的可执行文件中，`node:crypto` 本身就带有这些算法，还带有 Bun 缺少的密钥类型（Ed448、X448、secp256k1、SM2 和 brainpool 曲线上的 EC、RSA-PSS）、DSA 密钥的生成及其签名，以及 `crypto.subtle` 中的 AES-OCB，应用和依赖包中用到它们的代码，在可执行文件里的运行结果与在 Node.js 上相同。在其他环境中，`compatCrypto()` 为库提供一个在任何运行时（包括 Electron）都带有这些算法的 `node:crypto`，而不改动 `node:crypto` 本身。这个包还按 GB/T 32918 实现了 SM2（带签名者标识的签名、加密、密钥交换），任何运行时的 `node:crypto` 都没有这些功能。应用不需要安装这个包：打包工具会把它放进可执行文件，`@lakutata/security` 在运行时没有原生实现时使用它。
+用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法，接口、结果和报错都与 `node:crypto` 相同：Argon2（`argon2`、`argon2Sync`）、ChaCha20-Poly1305、ChaCha20、CCM、OCB、XTS 和 CFB 模式的 AES，带填充和不带填充的 AES 密钥包装，SM4，ARIA（含 ARIA-GCM 和 ARIA-CCM），Camellia，以及 SM3、SHA-3、SHAKE、BLAKE2、SHA-512/224 和 SHA-512/256 摘要。在 `@lakutata/builder` 用 Bun 编译的可执行文件中，`node:crypto` 本身就带有这些算法，还带有 Bun 缺少的密钥类型（Ed448、X448、secp256k1、SM2 和 brainpool 曲线上的 EC、RSA-PSS）、DSA 密钥的生成及其签名，以及 `crypto.subtle` 中的 AES-OCB，应用和依赖包中用到它们的代码，在可执行文件里的运行结果与在 Node.js 上相同。在其他环境中，`compatCrypto()` 为库提供一个在任何运行时（包括 Electron）都带有这些算法的 `node:crypto`，而不改动 `node:crypto` 本身。这个包还按 GB/T 32918 实现了 SM2（带签名者标识的签名、加密、密钥交换），任何运行时的 `node:crypto` 都没有这些功能。应用不需要安装这个包：打包工具会把它放进可执行文件，`@lakutata/security` 在运行时没有原生实现时使用它。
 
 ## 安装
 
@@ -90,7 +90,7 @@ const ec = crypto.generateKeyPairSync('ec', {namedCurve: 'P-256'})
 console.log(crypto.exportKey(ec.privateKey, {type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}))
 ```
 
-在 Electron 中，`compatCrypto()` 解密 PKCS #1 v1.5 时也与 Node.js 一样采用 OpenSSL 的隐式拒绝（Electron 本身对填充错误的密文会报错）；`publicEncrypt` 和 `privateDecrypt` 使用 OAEP 以外的填充方式时，它也与 Node.js 一样接受并忽略 `oaepHash` 和 `oaepLabel`。
+在 Electron 中，`compatCrypto()` 还可以用 BoringSSL 拒绝的摘要签名和验签（RSA 和 EC 密钥上的 SHA-3、SHA-512/224、SHA-512/256、RIPEMD-160 和 MD5，EC 密钥上的 BLAKE2，以及以对象标识符或 OpenSSL 的其他名称给出的摘要），可以用 X9.31 填充签名，也可以用 DSA 密钥签名（Electron 本身只能验证 DSA 签名）；OAEP 加密同样可以使用这些摘要。它解密 PKCS #1 v1.5 时与 Node.js 一样采用 OpenSSL 的隐式拒绝（Electron 本身对填充错误的密文会报错）；`publicEncrypt` 和 `privateDecrypt` 使用 OAEP 以外的填充方式时，它也与 Node.js 一样接受并忽略 `oaepHash` 和 `oaepLabel`。
 
 ### GB/T 32918 的 SM2
 
@@ -114,7 +114,7 @@ console.log(sm2Decrypt(sm2Encrypt('a secret', publicKey), privateKey).toString()
 
 `crypto.subtle` 中的 Ed448 和 X448 与 Node.js 上的用法相同：生成，按 Node.js 支持的格式导入导出，签名和验签（可带上下文），`deriveBits`、`deriveKey`、`wrapKey`、`unwrapKey` 和 `getPublicKey`。AES-OCB 在其中同样可用：`generateKey`，`importKey` 和 `exportKey`（`raw-secret` 和 `jwk`），`encrypt` 和 `decrypt`（IV 为 1 至 15 字节，标签为 64、96 或 128 位），`wrapKey`、`unwrapKey` 和 `deriveKey`。`KeyObject.from()` 和 `keyObject.toCryptoKey()` 可以在密钥对象和 CryptoKey 之间转换。
 
-可执行文件还带有国密算法（SM2、SM3、SM4），行为与 Node.js 相同。凡是 `node:crypto` 接受摘要算法的地方，都可以用 SM3 的任一名称（`sm3`、`RSA-SM3`、`sm3WithRSAEncryption`、`1.2.156.10197.1.401`，不区分大小写）：`createHash`、`createHmac`、`crypto.hash`、`pbkdf2`、`hkdf`、签名，以及 `publicEncrypt`、`privateDecrypt` 的 `oaepHash`；`getHashes()` 会列出它，也会列出 Bun 能计算但没有列出的 `blake2s256`、`shake128` 和 `shake256`。`createHash`、`createHmac`、`crypto.hash`、`pbkdf2` 和 `hkdf` 也可以用对象标识符指定摘要算法（`sha256` 为 `2.16.840.1.101.3.4.2.1` 等）；HMAC、PBKDF2 和 HKDF 可以基于 BLAKE2s，而 Bun 本身没有 BLAKE2s 的 HMAC（基于 SHAKE 时与 Node.js 一样报错）。Bun 原生支持的密钥类型同样可以使用 SM3：RSA 密钥和 NIST 曲线上的 EC 密钥可以用 SM3 签名，RSA 密钥可以用基于 SM3 的 OAEP 加密。在 `SM2` 曲线上生成的 SM2 密钥是 EC 密钥，用 ECDSA 签名；从 PEM 或 DER 读入的 SM2 密钥与 Node.js 上一样，是 OpenSSL 的 SM2 类型密钥：`crypto.sign('sm3', …)` 给出用户标识（ID）为空的 SM2 签名，而不是其他 SM2 工具常用的默认值 `1234567812345678`。要用生成的密钥对做 SM2 签名，先导出私钥，再把它读回来；要带标识签名，请用 `sm2Sign()`。
+可执行文件还带有国密算法（SM2、SM3、SM4），行为与 Node.js 相同。凡是 `node:crypto` 接受摘要算法的地方，都可以用 SM3 的任一名称（`sm3`、`RSA-SM3`、`sm3WithRSAEncryption`、`1.2.156.10197.1.401`，不区分大小写）：`createHash`、`createHmac`、`crypto.hash`、`pbkdf2`、`hkdf`、签名，以及 `publicEncrypt`、`privateDecrypt` 的 `oaepHash`；`getHashes()` 会列出它，也会列出 Bun 能计算但没有列出的 `blake2s256`、`shake128` 和 `shake256`。哈希、HMAC、PBKDF2、HKDF、签名（一次性签名以及 Sign 和 Verify 对象）和 OAEP 的 `oaepHash` 还接受摘要算法的对象标识符（`sha256` 为 `2.16.840.1.101.3.4.2.1` 等）以及 OpenSSL 给它们起的其他名称（`SHA-256`、`SHA2-512/224` 等）。HMAC、PBKDF2 和 HKDF 可以基于 BLAKE2s，而 Bun 本身没有 BLAKE2s 的 HMAC（基于 SHAKE 时与 Node.js 一样报错）。Bun 自己的密钥类型签名和加密的结果与 Node.js 相同：RSA 密钥和 NIST 曲线上的 EC 密钥可以用 Node.js 接受的所有摘要签名（SM3、SHA-3、SHA-512/224、SHA-512/256、MD5、RIPEMD-160，EC 密钥还可以用 BLAKE2）；RSA 密钥还可以用 Bun 缺少的 X9.31 填充以及盐长度取最大值或自动的 PSS 签名，并可以用基于 SM3 及 Bun 拒绝的其他摘要的 OAEP 加密。在 `SM2` 曲线上生成的 SM2 密钥是 EC 密钥，用 ECDSA 签名；从 PEM 或 DER 读入的 SM2 密钥与 Node.js 上一样，是 OpenSSL 的 SM2 类型密钥：`crypto.sign('sm3', …)` 给出用户标识（ID）为空的 SM2 签名，而不是其他 SM2 工具常用的默认值 `1234567812345678`。要用生成的密钥对做 SM2 签名，先导出私钥，再把它读回来；要带标识签名，请用 `sm2Sign()`。
 
 私钥可以用上表中的算法加密，也可以用 Bun 虽有、却不用于加密密钥的算法加密（ECB、CFB、OFB、CTR 和 GCM 模式的 AES，双密钥三重 DES）；每种算法的结果和报错都与 Node.js 相同。PKCS #8 的 PBES2 接受 PBES2 有对象标识符的算法（`cipher: 'sm4-cbc'`、`'aria-256-cbc'`、`'camellia-128-ctr'` 等）：ECB、CBC、CFB（CFB1 和 CFB8 按 CFB 写入）和 OFB 模式的 AES；ECB、CBC、CFB、OFB 和 CTR 模式的 ARIA、Camellia 和 SM4；三重 DES（`des-ede`、`des-ede3-cbc`）；以及 AES 密钥包装。PKCS #1 和 SEC 1 的 PEM 接受所有带 IV 的算法。与 Node.js 一样，PEM 中用 CCM、GCM、OCB 或带填充的密钥包装加密的密钥无法读回；不带填充的密钥包装只接受长度为 8 字节倍数的数据。PBKDF2 以 HMAC-SM3 为伪随机函数的加密私钥也能读入。导出密钥、生成密钥对，以及把加密的私钥交给 `node:crypto` 中任何接受密钥的函数时都是如此，与密钥的类型无关。
 
@@ -144,4 +144,4 @@ Bun 缺少的那些类型的密钥，以及 Ed448、X448 和 AES-OCB 的 CryptoK
 
 ## 许可证
 
-MIT。ChaCha20 的分组函数、Poly1305、Argon2、SHA-3、SHAKE、BLAKE2 和椭圆曲线来自 `@noble/ciphers`、`@noble/hashes` 和 `@noble/curves`（MIT），按发布时的原样收录。SM3 和 SM4 依照各自的标准和 sm-crypto-v2（MIT）实现；SM2 依照 GB/T 32918 和 GM/T 0009 实现；ARIA 和 Camellia 依照 RFC 5794 和 RFC 3713 实现。加密对象、密钥、`crypto.subtle` 中的 Ed448、X448 和 AES-OCB 以及报错依照 Node.js（MIT），其中一部分来自 webidl-conversions（BSD-2-Clause）和 Deno（MIT）；CCM、OCB、XTS、CFB 和 GCM 模式，DSA，PKCS #1 v1.5 的隐式拒绝，以及对解密后私钥的检查依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。ChaCha20 的分组函数、Poly1305、Argon2、SHA-3、SHAKE、BLAKE2、SHA-512/224、SHA-512/256 和椭圆曲线来自 `@noble/ciphers`、`@noble/hashes` 和 `@noble/curves`（MIT），按发布时的原样收录。SM3 和 SM4 依照各自的标准和 sm-crypto-v2（MIT）实现；SM2 依照 GB/T 32918 和 GM/T 0009 实现；ARIA 和 Camellia 依照 RFC 5794 和 RFC 3713 实现。加密对象、密钥、`crypto.subtle` 中的 Ed448、X448 和 AES-OCB 以及报错依照 Node.js（MIT），其中一部分来自 webidl-conversions（BSD-2-Clause）和 Deno（MIT）；CCM、OCB、XTS、CFB 和 GCM 模式，DSA，PKCS #1 v1.5 的隐式拒绝，X9.31 签名，以及对解密后私钥的检查依照 OpenSSL（Apache License 2.0）。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

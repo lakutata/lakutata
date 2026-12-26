@@ -5,14 +5,15 @@ English | [中文](README.zh-CN.md)
 The `node:crypto` algorithms that some runtimes lack, in JavaScript, with the interface, the results and the errors of
 `node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES in the CCM, OCB, XTS and CFB modes, AES
 key wrap with and without padding, SM4, ARIA (with ARIA-GCM and ARIA-CCM) and Camellia, and the digests SM3, SHA-3,
-SHAKE and BLAKE2. In the executables that `@lakutata/builder` compiles with Bun, these algorithms are part of
-`node:crypto` itself, along with the key types Bun lacks (Ed448, X448, EC on secp256k1, SM2 and the brainpool curves,
-RSA-PSS), the generation of DSA keys and their signatures, and AES-OCB in `crypto.subtle`, so application and dependency
-code that uses them runs there as it does on Node.js. Elsewhere, `compatCrypto()` gives libraries a `node:crypto` with
-these algorithms in any runtime, Electron included, without changing `node:crypto` itself. The package also implements
-SM2 as GB/T 32918 defines it (signatures with the identifier of the signer, encryption, key exchange), which
-`node:crypto` lacks in every runtime. Applications do not need to install the package: the builder includes it in the
-executables, and `@lakutata/security` uses it where the runtime has no native implementation.
+SHAKE, BLAKE2, SHA-512/224 and SHA-512/256. In the executables that `@lakutata/builder` compiles with Bun, these
+algorithms are part of `node:crypto` itself, along with the key types Bun lacks (Ed448, X448, EC on secp256k1, SM2 and
+the brainpool curves, RSA-PSS), the generation of DSA keys and their signatures, and AES-OCB in `crypto.subtle`, so
+application and dependency code that uses them runs there as it does on Node.js. Elsewhere, `compatCrypto()` gives
+libraries a `node:crypto` with these algorithms in any runtime, Electron included, without changing `node:crypto`
+itself. The package also implements SM2 as GB/T 32918 defines it (signatures with the identifier of the signer,
+encryption, key exchange), which `node:crypto` lacks in every runtime. Applications do not need to install the package:
+the builder includes it in the executables, and `@lakutata/security` uses it where the runtime has no native
+implementation.
 
 ## Installation
 
@@ -118,9 +119,12 @@ const ec = crypto.generateKeyPairSync('ec', {namedCurve: 'P-256'})
 console.log(crypto.exportKey(ec.privateKey, {type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}))
 ```
 
-In Electron, `compatCrypto()` also decrypts PKCS #1 v1.5 with the implicit rejection of OpenSSL, as Node.js does, where
-Electron itself throws on a wrong padding; and when `publicEncrypt` and `privateDecrypt` use a padding other than OAEP,
-it takes `oaepHash` and `oaepLabel` and ignores them, as Node.js does.
+In Electron, `compatCrypto()` also signs and verifies with the digests BoringSSL refuses (SHA-3, SHA-512/224,
+SHA-512/256, RIPEMD-160 and MD5 on RSA and EC keys, BLAKE2 on EC keys, and digests given by their object identifiers or
+by the other names of OpenSSL), with X9.31 padding, and with DSA keys, whose signatures Electron verifies but cannot
+create; it encrypts with OAEP on those digests too. It decrypts PKCS #1 v1.5 with the implicit rejection of OpenSSL, as
+Node.js does, where Electron itself throws on a wrong padding; and when `publicEncrypt` and `privateDecrypt` use a
+padding other than OAEP, it takes `oaepHash` and `oaepLabel` and ignores them, as Node.js does.
 
 ### SM2 of GB/T 32918
 
@@ -176,14 +180,17 @@ The executables also have the ShangMi algorithms (SM2, SM3, SM4), which work as 
 of its names (`sm3`, `RSA-SM3`, `sm3WithRSAEncryption`, `1.2.156.10197.1.401`, in any case) wherever `node:crypto` takes
 a digest: `createHash`, `createHmac`, `crypto.hash`, `pbkdf2`, `hkdf`, signatures, and the `oaepHash` of `publicEncrypt`
 and `privateDecrypt`; `getHashes()` lists it, along with `blake2s256`, `shake128` and `shake256`, which Bun computes
-without listing them. `createHash`, `createHmac`, `crypto.hash`, `pbkdf2` and `hkdf` also take the digests by their
-object identifiers (`2.16.840.1.101.3.4.2.1` for `sha256`…), and HMAC, PBKDF2 and HKDF work on BLAKE2s, for which Bun
-has no HMAC (on SHAKE they fail as on Node.js). The key types Bun has natively use SM3 as well: RSA keys and EC keys on
-the NIST curves sign with SM3, and RSA keys encrypt with OAEP on SM3. SM2 keys generated on the curve `SM2` are EC keys,
-which sign with ECDSA. SM2 keys read from PEM or DER are OpenSSL's SM2 keys, as on Node.js: `crypto.sign('sm3', …)`
-gives an SM2 signature with an empty user identifier (ID), not the default `1234567812345678` that other SM2 tools often
-use. To sign with SM2 by a generated pair, export its private key and read it back; to sign with an identifier, use
-`sm2Sign()`.
+without listing them. The hashes, HMAC, PBKDF2, HKDF, the signatures (one-shot, and through Sign and Verify objects) and
+the `oaepHash` of OAEP also take the digests by their object identifiers (`2.16.840.1.101.3.4.2.1` for `sha256`…) and by
+the other names OpenSSL gives them (`SHA-256`, `SHA2-512/224`…). HMAC, PBKDF2 and HKDF work on BLAKE2s, for which Bun
+has no HMAC (on SHAKE they fail as on Node.js). Bun's own key types sign and encrypt as they do on Node.js: RSA keys and
+EC keys on the NIST curves sign with every digest Node.js takes for them (SM3, SHA-3, SHA-512/224, SHA-512/256, MD5,
+RIPEMD-160 and, for EC keys, BLAKE2), RSA keys also with X9.31 padding and with PSS with the maximum or automatic salt
+length, which Bun lacks, and RSA keys encrypt with OAEP on SM3 and on the other digests Bun refuses for OAEP. SM2 keys
+generated on the curve `SM2` are EC keys, which sign with ECDSA. SM2 keys read from PEM or DER are OpenSSL's SM2 keys,
+as on Node.js: `crypto.sign('sm3', …)` gives an SM2 signature with an empty user identifier (ID), not the default
+`1234567812345678` that other SM2 tools often use. To sign with SM2 by a generated pair, export its private key and read
+it back; to sign with an identifier, use `sm2Sign()`.
 
 Private keys can be encrypted with the ciphers of the table above, and with those Bun has but does not encrypt keys with
 (AES in the ECB, CFB, OFB, CTR and GCM modes, two-key Triple DES); each cipher gives the results and the errors it gives
@@ -226,10 +233,10 @@ authentication throws `Error: Unsupported state or unable to authenticate data` 
 
 ## License
 
-MIT. The ChaCha20 block function, Poly1305, Argon2, SHA-3, SHAKE, BLAKE2 and the elliptic curves come from
-`@noble/ciphers`, `@noble/hashes` and `@noble/curves` (MIT), included as they are published. SM3 and SM4 follow their
-standards and sm-crypto-v2 (MIT); SM2 follows GB/T 32918 and GM/T 0009; ARIA and Camellia follow RFC 5794 and RFC 3713.
-The cipher objects, the keys, Ed448, X448 and AES-OCB in `crypto.subtle` and the errors follow Node.js (MIT), parts of
-which come from webidl-conversions (BSD-2-Clause) and Deno (MIT); the CCM, OCB, XTS, CFB and GCM modes, DSA, the
-implicit rejection of PKCS #1 v1.5 and the checks of decrypted keys follow OpenSSL (Apache License 2.0). See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT. The ChaCha20 block function, Poly1305, Argon2, SHA-3, SHAKE, BLAKE2, SHA-512/224, SHA-512/256 and the elliptic
+curves come from `@noble/ciphers`, `@noble/hashes` and `@noble/curves` (MIT), included as they are published. SM3 and
+SM4 follow their standards and sm-crypto-v2 (MIT); SM2 follows GB/T 32918 and GM/T 0009; ARIA and Camellia follow RFC
+5794 and RFC 3713. The cipher objects, the keys, Ed448, X448 and AES-OCB in `crypto.subtle` and the errors follow
+Node.js (MIT), parts of which come from webidl-conversions (BSD-2-Clause) and Deno (MIT); the CCM, OCB, XTS, CFB and GCM
+modes, DSA, the implicit rejection of PKCS #1 v1.5, the signatures of X9.31 and the checks of decrypted keys follow
+OpenSSL (Apache License 2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
