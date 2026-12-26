@@ -140,6 +140,9 @@ function lackingCrypto(): Record<string, unknown> {
     }
     const encryption = (call: AnyFunction): AnyFunction => keyInput((options: unknown, buffer: unknown): unknown => {
         if (options !== null && typeof options === 'object' && jsDigest((options as { oaepHash?: unknown }).oaepHash)) throw Object.assign(new Error('Invalid digest used'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST'})
+        //Bun refuses the decryption of PKCS #1 v1.5 (for the attack of Marvin)
+        const padding: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
+        if (call === crypto.privateDecrypt && padding !== undefined && Number(padding) >>> 0 === crypto.constants.RSA_PKCS1_PADDING) throw Object.assign(new TypeError('RSA_PKCS1_PADDING is no longer supported for private decryption'), {code: 'ERR_INVALID_ARG_VALUE'})
         return call(options, buffer)
     }, 0)
     const generation = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {

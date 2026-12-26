@@ -1,9 +1,12 @@
 /**
  * RSAES-OAEP (RFC 8017, 7.1) with a digest the runtime lacks (SM3), on its RSA keys: the encoding in JavaScript, MGF1
- * on the same digest, the RSA operation native (`RSA_NO_PADDING`); the errors of OpenSSL
+ * on the same digest, the RSA operation native (`RSA_NO_PADDING`); the errors of OpenSSL. The decryption of
+ * RSAES-PKCS1-v1_5 with the implicit rejection of OpenSSL 3.2 and later (crypto/rsa/rsa_pk1.c and rsa_ossl.c, Apache
+ * License 2.0, see THIRD_PARTY_NOTICES.md), where the runtime refuses it.
  */
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {type SignatureNatives} from './Signatures.js'
+import {readOnly, sequenceOf, TAG} from './Der.js'
 
 /**
  * The error of OpenSSL for data longer than OAEP takes
@@ -109,4 +112,99 @@ export function oaepDecrypt(natives: SignatureNatives, key: { asymmetricKeyDetai
     }
     if (!valid || separator < 0) throw decodingError()
     return db.subarray(separator + 1)
+}
+
+/**
+ * HMAC-SHA256 (RFC 2104) of the runtime's SHA-256
+ * @param natives
+ * @param key 32 bytes
+ * @param parts
+ */
+function hmacSha256(natives: SignatureNatives, key: Uint8Array, ...parts: Uint8Array[]): Buffer {
+    const block: Buffer = Buffer.alloc(64)
+    block.set(key)
+    const pad = (value: number): Buffer => Buffer.from(block.map((byte: number): number => byte ^ value))
+    return hashOf(natives, 'sha256', pad(0x5c), hashOf(natives, 'sha256', pad(0x36), ...parts))
+}
+
+/**
+ * The pseudo-random function of the implicit rejection (ossl_rsa_prf of OpenSSL): HMAC-SHA256 of a counter, a label
+ * and the length in bits, on the key derivation key
+ * @param natives
+ * @param kdk
+ * @param label
+ * @param length In bytes
+ */
+function rejectionPrf(natives: SignatureNatives, kdk: Uint8Array, label: string, length: number): Buffer {
+    const bits: Buffer = Buffer.from([(length * 8 >> 8) & 0xff, length * 8 & 0xff])
+    const blocks: Buffer[] = []
+    for (let position: number = 0, counter: number = 0; position < length; position += 32, counter++) {
+        blocks.push(hmacSha256(natives, kdk, Buffer.from([counter >> 8 & 0xff, counter & 0xff]), Buffer.from(label, 'latin1'), bits))
+    }
+    return Buffer.concat(blocks).subarray(0, length)
+}
+
+/**
+ * The errors of OpenSSL for a ciphertext longer than the modulus, for an empty one, and for one of a value not below
+ * the modulus
+ */
+function dataTooSmall(): NodeError {
+    return nodeError(Error, 'ERR_OSSL_RSA_DATA_TOO_SMALL', 'error:0200006F:rsa routines::data too small')
+}
+
+function dataGreaterThanModulusLength(): NodeError {
+    return nodeError(Error, 'ERR_OSSL_RSA_DATA_GREATER_THAN_MOD_LEN', 'error:0200006C:rsa routines::data greater than mod len')
+}
+
+function dataTooLargeForModulus(): NodeError {
+    return nodeError(Error, 'ERR_OSSL_RSA_DATA_TOO_LARGE_FOR_MODULUS', 'error:02000084:rsa routines::data too large for modulus')
+}
+
+/**
+ * Decrypt with RSAES-PKCS1-v1_5 and the implicit rejection of OpenSSL (rsa_ossl_private_decrypt and
+ * ossl_rsa_padding_check_PKCS1_type_2): `crypto.privateDecrypt()` with `RSA_PKCS1_PADDING`. A ciphertext which is no
+ * encryption gives a message derived from the private exponent and the ciphertext (the same each time), not an error.
+ * @param natives
+ * @param key A native RSA private key
+ * @param ciphertext
+ */
+export function pkcs1Decrypt(natives: SignatureNatives, key: { export(options: object): unknown, asymmetricKeyDetails?: { modulusLength?: number } }, ciphertext: Uint8Array): Buffer {
+    const [, n, , d] = sequenceOf(readOnly(new Uint8Array(key.export({type: 'pkcs1', format: 'der'}) as Uint8Array), TAG.SEQUENCE), [TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, TAG.INTEGER, undefined], 9)
+    const modulus: Buffer = Buffer.from(n.content[0] === 0 ? n.content.subarray(1) : n.content)
+    const num: number = modulus.length
+    if (ciphertext.length > num) throw dataGreaterThanModulusLength()
+    if (ciphertext.length < 1) throw dataTooSmall()
+    const padded: Buffer = Buffer.concat([Buffer.alloc(num - ciphertext.length), ciphertext])
+    if (Buffer.compare(padded, modulus) >= 0) throw dataTooLargeForModulus()
+    const raw: Buffer = Buffer.from(natives.privateDecrypt({key: key, padding: natives.constants.RSA_NO_PADDING}, padded))
+    const from: Buffer = Buffer.concat([Buffer.alloc(Math.max(0, num - raw.length)), raw])
+    //The key derivation key (derive_kdk): HMAC-SHA256 keyed by SHA-256 of d, of the ciphertext
+    const exponent: Buffer = Buffer.from(d.content[0] === 0 ? d.content.subarray(1) : d.content)
+    const kdk: Buffer = hmacSha256(natives, hashOf(natives, 'sha256', Buffer.concat([Buffer.alloc(num - exponent.length), exponent])), padded)
+    //The synthetic message and its length: the last of 128 candidates below the largest
+    const synthetic: Buffer = rejectionPrf(natives, kdk, 'message', num)
+    const candidates: Buffer = rejectionPrf(natives, kdk, 'length', 256)
+    const maxSeparator: number = num - 2 - 8
+    let mask: number = maxSeparator
+    mask |= mask >> 1
+    mask |= mask >> 2
+    mask |= mask >> 4
+    mask |= mask >> 8
+    let syntheticLength: number = 0
+    for (let i: number = 0; i < 256; i += 2) {
+        const candidate: number = ((candidates[i] << 8) | candidates[i + 1]) & mask
+        syntheticLength = candidate < maxSeparator ? candidate : syntheticLength
+    }
+    //The padding: 00 02, at least 8 bytes not zero, then a zero; one verdict at the end
+    let good: number = (from[0] === 0 ? 1 : 0) & (from[1] === 2 ? 1 : 0)
+    let zeroIndex: number = 0
+    let found: number = 0
+    for (let i: number = 2; i < num; i++) {
+        const isZero: number = from[i] === 0 ? 1 : 0
+        zeroIndex = !found && isZero ? i : zeroIndex
+        found |= isZero
+    }
+    good &= zeroIndex >= 10 ? 1 : 0
+    const start: number = good ? zeroIndex + 1 : num - syntheticLength
+    return Buffer.from((good ? from : synthetic).subarray(start))
 }

@@ -6,7 +6,7 @@ export {asymmetricKeyType, type Decryptions, decryptedInput, exportKey, exportRu
 export {generateDsaKeyPairHere, generateDsaKeyPairSyncHere, generateKeyPair, generateKeyPairSync, generateRuntimeKeyPair, generateRuntimeKeyPairSync, type GenerationNatives, type RuntimeGenerationNatives} from './KeyGeneration.js'
 export {checkDsaDigest, dsaKeyOf, type DsaNatives, dsaSignDigest, dsaVerifyDigest, runtimeVerifiesDsa} from './Dsa.js'
 export {checkVerifyObjectSignature, digestLength, nativeSignDigest, type NativeSigningKey, nativeVerifyDigest, signData, signDigest, verifyData, verifyDigest, type SignatureNatives, type SignatureOptions} from './Signatures.js'
-export {oaepDecrypt, oaepEncrypt} from './RsaEncryption.js'
+export {oaepDecrypt, oaepEncrypt, pkcs1Decrypt} from './RsaEncryption.js'
 export {computeEcdhSecret, convertEcdhKey, ecdhPrivateKey, ecdhPublicKey, type EcdhState, generateEcdhKeys, pointFormat, setEcdhPrivateKey, setEcdhPublicKey, sharedSecret} from './KeyAgreement.js'
 export {type KeyMaterial} from './KeyFormats.js'
 export {createWebCrypto, type CryptoKeyState, type WebCryptoHost, type WebCryptoOperations} from './WebCrypto.js'

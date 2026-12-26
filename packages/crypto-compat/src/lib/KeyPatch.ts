@@ -83,7 +83,7 @@ export interface PatchedKeyCrypto {
     pbkdf2Sync: AnyFunction
     createCipheriv: AnyFunction
     createDecipheriv: AnyFunction
-    constants: { RSA_NO_PADDING: number, RSA_PKCS1_PSS_PADDING: number, RSA_PKCS1_OAEP_PADDING: number }
+    constants: { RSA_NO_PADDING: number, RSA_PKCS1_PADDING: number, RSA_PKCS1_PSS_PADDING: number, RSA_PKCS1_OAEP_PADDING: number }
     webcrypto?: { subtle?: object }
 }
 
@@ -961,6 +961,11 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //with the runtime's keys; the other paddings take no digest of OAEP and are given to the runtime with another,
     //which OpenSSL treats alike
     const OAEP: number = crypto.constants.RSA_PKCS1_OAEP_PADDING
+    //The decryption of PKCS #1 v1.5 where the runtime refuses it (Bun, for the attack of Marvin): with the implicit
+    //rejection of OpenSSL, once the runtime refused it
+    const PKCS1: number = crypto.constants.RSA_PKCS1_PADDING
+    let pkcs1Refused: boolean = false
+    const refusesPkcs1 = (error: unknown): boolean => (error as { code?: unknown })?.code === 'ERR_INVALID_ARG_VALUE' && String((error as { message?: unknown }).message).includes('RSA_PKCS1_PADDING')
     for (const name of ['publicEncrypt', 'privateDecrypt', 'privateEncrypt', 'publicDecrypt'] as const) {
         const operation: AnyFunction = native[name]
         const decrypts: boolean = name === 'privateDecrypt'
@@ -972,8 +977,23 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
                 if (material) throw encryptionRefused(name, options, material, buffer)
             }
             const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
-            if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
             const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(runtimeInput(options) as object, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])
+            const pkcs1Padding: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
+            if (decrypts && pkcs1Padding !== undefined && uint32(pkcs1Padding) === PKCS1) {
+                if (!pkcs1Refused) {
+                    try {
+                        return lacksDigest(oaepHash) ? carrier() : Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
+                    } catch (error) {
+                        if (!refusesPkcs1(error)) throw error
+                        pkcs1Refused = true
+                    }
+                }
+                const key: Implementations.NativeSigningKey = runtimeKey(options, 'private')
+                const data: Uint8Array = bytesOf(buffer, 'buffer', (options as { encoding?: string }).encoding)
+                if (key.asymmetricKeyType !== 'rsa') throw nodeError(Error, 'ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:03000096:digital envelope routines::operation not supported for this keytype')
+                return implementation().pkcs1Decrypt(natives, key, data)
+            }
+            if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
             //The default paddings: OAEP for publicEncrypt and privateDecrypt, PKCS #1 v1.5 for the others
             const {padding, oaepLabel, encoding} = options as { padding?: unknown, oaepLabel?: unknown, encoding?: string }
             if ((name !== 'publicEncrypt' && !decrypts) || uint32(padding || OAEP) !== OAEP) return carrier()
