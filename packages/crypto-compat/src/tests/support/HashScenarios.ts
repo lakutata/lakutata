@@ -114,7 +114,10 @@ export function hashScenarios(seed: number, count: number): HashScenario[] {
     const otherNames: unknown[] = [
         'sha3-224', 'sha3-256', 'SHA3-256', 'sha3-384', 'sha3-512', 'RSA-SHA3-256', 'id-rsassa-pkcs1-v1_5-with-sha3-512', '2.16.840.1.101.3.4.2.8',
         'shake128', 'shake256', 'SHAKE128', 'shake-256', '2.16.840.1.101.3.4.2.11', 'shake128', 'shake256',
-        'blake2b512', 'BLAKE2b512', 'blake2b-512', 'blake2s256', 'blake2s-256', '1.3.6.1.4.1.1722.12.2.2.8'
+        'blake2b512', 'BLAKE2b512', 'blake2b-512', 'blake2s256', 'blake2s-256', '1.3.6.1.4.1.1722.12.2.2.8',
+        'sha512-224', 'SHA512-256', 'RSA-SHA512/224', 'sha512-256WithRSAEncryption', '2.16.840.1.101.3.4.2.5', '2.16.840.1.101.3.4.2.6',
+        //The other names OpenSSL takes for the digests of the runtime (BoringSSL takes none of them)
+        'SHA-256', 'sha2-384', 'SHA-512/256', 'sha-1', 'SHA2-512/224'
     ]
     const data = (): ScenarioValue => {
         const choice: number = random()

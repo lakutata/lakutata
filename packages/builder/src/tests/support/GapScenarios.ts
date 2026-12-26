@@ -168,6 +168,8 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 const theirs: string[][] = expected[kind] as string[][], mine: string[][] = ours[kind] as string[][]
                 const scenarios: unknown[] = kind === 'encryption' || kind === 'dsa' || kind === 'signatures' ? input[kind].scenarios : input[kind]
                 compared[kind] = theirs.length
+                //The signatures made and checked, not their errors alone
+                if (kind === 'signatures') compared.validSignatures = theirs.flat().filter((entry: string): boolean => /^(callback:)?signature:\w+:true/.test(entry)).length
                 if (mine.length !== theirs.length) differences.push(`${kind}: ${mine.length} results for ${theirs.length} scenarios`)
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const given: string[] = mine[index] ?? []

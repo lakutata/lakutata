@@ -179,6 +179,7 @@
   ],
   "devDependencies": {
     "@types/debug": "4.1.13",
+    "mingo": "7.2.4",
     "sql.js": "1.14.2"
   }
 }

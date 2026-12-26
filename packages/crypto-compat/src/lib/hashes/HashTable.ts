@@ -57,6 +57,38 @@ const IDENTIFIERS: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
+ * The other names OpenSSL takes for the digests (its names of SHA-2, SHA-1, MD5 and RIPEMD-160, in any case), and the
+ * names of their digests, which every runtime takes (BoringSSL takes none of them)
+ */
+const ALIASES: ReadonlyMap<string, string> = new Map([
+    ['sha-1', 'sha1'], ['ssl3-sha1', 'sha1'], ['rsa-sha1-2', 'sha1'], ['ssl3-md5', 'md5'], ['ripemd-160', 'ripemd160'], ['ripemd', 'ripemd160'], ['rmd160', 'ripemd160'],
+    ['rsa-ripemd160', 'ripemd160'], ['ripemd160withrsa', 'ripemd160'],
+    ...(['224', '256'] as const).flatMap((bits: string): [string, string][] => [[`rsa-sha512/${bits}`, `sha512-${bits}`], [`sha512-${bits}withrsaencryption`, `sha512-${bits}`]]),
+    ...(['224', '256', '384', '512'] as const).flatMap((bits: string): [string, string][] => [[`sha2-${bits}`, `sha${bits}`], [`sha-${bits}`, `sha${bits}`]]),
+    ...(['224', '256'] as const).flatMap((bits: string): [string, string][] => [[`sha2-512/${bits}`, `sha512-${bits}`], [`sha-512/${bits}`, `sha512-${bits}`]])
+])
+
+/**
+ * The names node:crypto lists for the digests of the runtimes (its getHashes()), the package's apart (DIGEST_NAMES)
+ */
+export const RUNTIME_DIGEST_NAMES: readonly string[] = [
+    'RSA-MD5', 'md5', 'md5WithRSAEncryption', 'ssl3-md5', 'md5-sha1', 'RSA-RIPEMD160', 'ripemd', 'ripemd160', 'ripemd160WithRSA', 'rmd160',
+    'RSA-SHA1', 'RSA-SHA1-2', 'sha1', 'sha1WithRSAEncryption', 'ssl3-sha1', 'RSA-SHA224', 'sha224', 'sha224WithRSAEncryption',
+    'RSA-SHA256', 'sha256', 'sha256WithRSAEncryption', 'RSA-SHA384', 'sha384', 'sha384WithRSAEncryption', 'RSA-SHA512', 'sha512', 'sha512WithRSAEncryption',
+    //Those of SHA-512/224 and SHA-512/256 where the runtime has them, which it may not list by these names
+    'RSA-SHA512/224', 'sha512-224', 'sha512-224WithRSAEncryption', 'RSA-SHA512/256', 'sha512-256', 'sha512-256WithRSAEncryption'
+]
+
+/**
+ * The name every runtime takes for a digest OpenSSL takes by another name (SHA-256, SHA2-256) or by its object
+ * identifier; undefined for another value
+ * @param name
+ */
+export function canonicalDigest(name: unknown): string | undefined {
+    return identifiedDigest(name) ?? (typeof name === 'string' ? ALIASES.get(name.toLowerCase()) : undefined)
+}
+
+/**
  * The name of the digest an object identifier stands for (any digest OpenSSL takes by it), undefined for another value
  * @param name
  */
@@ -70,7 +102,10 @@ export function identifiedDigest(name: unknown): string | undefined {
  * @param name
  */
 export function jsDigest(name: unknown): JsDigest | undefined {
-    return typeof name === 'string' ? NAMES.get(name.toLowerCase()) : undefined
+    if (typeof name !== 'string') return undefined
+    const lower: string = name.toLowerCase()
+    //By the other names of OpenSSL too (SHA2-512/224)
+    return NAMES.get(lower) ?? NAMES.get(ALIASES.get(lower) ?? '')
 }
 
 /**

@@ -14,7 +14,7 @@
  */
 import {shaped} from './Patch.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/NodeErrors.js'
-import {identifiedDigest, jsDigest, lackedKeyDigest} from './hashes/HashTable.js'
+import {canonicalDigest, jsDigest, lackedKeyDigest} from './hashes/HashTable.js'
 import {cipherEntry} from './ciphers/CipherTable.js'
 import {RUNTIME_CIPHERS, RUNTIME_HASHES, runtimeList} from './internal/RuntimeLists.js'
 import {generatesInJavaScript, JS_CURVES, mayBeDsaKey, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
@@ -356,9 +356,9 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         refusals.set(`${form} ${name}`, refused)
         return refused
     }
-    //A digest given by its object identifier: its name, which every runtime takes (Bun and BoringSSL take no object
-    //identifier of a digest in their signatures and in OAEP)
-    const named = (name: unknown): unknown => identifiedDigest(name) ?? name
+    //A digest given by its object identifier or by another name of OpenSSL: its name, which every runtime takes (Bun and
+    //BoringSSL take no object identifier of a digest in their signatures and in OAEP, BoringSSL no SHA-256, SHA2-256…)
+    const named = (name: unknown): unknown => canonicalDigest(name) ?? name
     //The digests the runtime refuses for the signatures of a type of key or for OAEP though Node.js takes them (Bun signs
     //with no SHA-3 on EC keys, BoringSSL with no RIPEMD-160 on RSA keys): a signature or an encryption of a key of the
     //runtime tried once for each name and use; the digests of SHA-1 and SHA-2 are taken by every runtime, not tried
@@ -786,8 +786,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     }
     //Whether the runtime refuses a digest for the type of a key of its own (an input it cannot read gives its errors)
     const refusedFor = (algorithm: unknown, given: unknown, part: 'private' | 'public'): boolean => {
-        //No key, or a key of the package: the errors and the paths of their own
-        if (typeof algorithm !== 'string' || given === null || typeof given !== 'object' && typeof given !== 'string' || mayBeOurs(given)) return false
+        //No key, or a key of the package, or a digest no hash takes: the errors and the paths of their own
+        if (typeof algorithm !== 'string' || given === null || typeof given !== 'object' && typeof given !== 'string' || mayBeOurs(given) || !digestKnown(algorithm)) return false
         const options: Implementations.SignatureOptions = signatureOptions(unwrapCryptoKey(given))
         const paddingOption: boolean = options.padding === 5 || (options.padding === crypto.constants.RSA_PKCS1_PSS_PADDING && (options.saltLength === -2 || options.saltLength === -3))
         if (COMMON_DIGEST.test(algorithm) && !paddingOption) return false

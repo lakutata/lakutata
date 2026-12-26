@@ -7,7 +7,7 @@
  * patched (the objects of the package first) when the first one is made.
  */
 import {shaped} from './Patch.js'
-import {DIGEST_NAMES, identifiedDigest, type JsDigest, jsDigest, lackedDigest} from './hashes/HashTable.js'
+import {canonicalDigest, DIGEST_NAMES, identifiedDigest, type JsDigest, jsDigest, lackedDigest, RUNTIME_DIGEST_NAMES} from './hashes/HashTable.js'
 import type * as Hashes from './hashes/Hashes.js'
 import {recordRuntimeList, RUNTIME_HASHES} from './internal/RuntimeLists.js'
 
@@ -126,14 +126,20 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
         const digest: JsDigest | undefined = jsDigest(name)
         return digest !== undefined && !runtimeHmacs(digest) ? digest : undefined
     }
-    //The object identifiers of the digests the runtime has, given to it by the names of their digests when it takes no
-    //identifier (Bun)
+    //The object identifiers and the other names OpenSSL takes (SHA-256, SHA2-256) of the digests the runtime has, given
+    //to it by the names of their digests when it takes them not (Bun takes no identifier, BoringSSL none of them)
+    //(each kind tried once: the identifier of SHA-256, its name SHA-256)
     let takesIdentifiers: boolean | undefined
+    let takesAliases: boolean | undefined
     const named = (name: unknown): unknown => {
-        const digest: string | undefined = identifiedDigest(name)
+        const digest: string | undefined = canonicalDigest(name)
         if (digest === undefined) return name
-        takesIdentifiers ??= creates('2.16.840.1.101.3.4.2.1')
-        return takesIdentifiers ? name : digest
+        if (identifiedDigest(name) !== undefined) {
+            takesIdentifiers ??= creates('2.16.840.1.101.3.4.2.1')
+            return takesIdentifiers ? name : digest
+        }
+        takesAliases ??= creates('SHA-256')
+        return takesAliases ? name : digest
     }
     const withName = (args: any[], position: number): any[] => {
         const name: unknown = named(args[position])
@@ -201,10 +207,12 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
     crypto.createHash = shaped(native.createHash, (self: unknown, args: any[]): unknown => createHash(args) ?? Reflect.apply(native.createHash, self, withName(args, 0)))
     crypto.createHmac = shaped(native.createHmac, (self: unknown, args: any[]): unknown => createHmac(args) ?? Reflect.apply(native.createHmac, self, withName(args, 0)))
     //The names of the runtime, those of the digests it lacks (the package's), and those of the digests it creates without
-    //listing them (their creations tried when the names are first asked for)
+    //listing them (their creations tried when the names are first asked for): the names of Node.js the runtime takes
+    //(BoringSSL lists none of RSA-SHA256, sha256WithRSAEncryption…), or which reach it by the names of their digests
     let names: string[] | undefined
     const listed = (): string[] => names ??= [...new Set([
         ...nativeNames,
+        ...RUNTIME_DIGEST_NAMES.filter((name: string): boolean => !has.has(name.toLowerCase()) && creates(named(name) as string)),
         ...(Object.entries(DIGEST_NAMES) as [JsDigest, readonly string[]][]).flatMap(([digest, digestNames]): readonly string[] => runtimeHas(digest) ? [] : digestNames.filter((name: string): boolean => !has.has(name.toLowerCase()))),
         ...UNLISTED_DIGESTS.filter(([name]): boolean => !has.has(name) && runtimeHas(name as JsDigest)).map(([name]): string => name)
     ])].sort()
