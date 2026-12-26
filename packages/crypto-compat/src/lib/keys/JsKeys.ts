@@ -138,7 +138,27 @@ function jwkMaterial(jwk: Record<string, unknown>, isPublic: boolean): KeyMateri
  * @param natives
  * @param passphrase
  */
-function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined, fromPem: boolean = false): KeyMaterial | undefined {
+/**
+ * The decryptions of a call of node:crypto, whose input is read here, then by the runtime: each one done once
+ */
+export type Decryptions = Map<string, Uint8Array>
+
+/**
+ * A decryption done once in a call (see Decryptions)
+ * @param decryptions
+ * @param parts What is decrypted: its bytes, its cipher, its passphrase
+ * @param decrypt
+ */
+function decryptedOnce(decryptions: Decryptions | undefined, parts: (Uint8Array | string)[], decrypt: () => Uint8Array): Uint8Array {
+    const key: string = parts.map((part: Uint8Array | string): string => typeof part === 'string' ? part : Buffer.from(part).toString('hex')).join(' ')
+    const known: Uint8Array | undefined = decryptions?.get(key)
+    if (known) return known
+    const plain: Uint8Array = decrypt()
+    decryptions?.set(key, plain)
+    return plain
+}
+
+function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined, fromPem: boolean = false, decryptions?: Decryptions): KeyMaterial | undefined {
     //A public key where a private one is needed is read too: the caller gives the error of OpenSSL
     if (type === 'spki') return spkiAlgorithm(der) ? readSpki(der, CURVE_OPERATIONS) : undefined
     if (type === 'sec1') return sec1Curve(der) ? readSec1(der, CURVE_OPERATIONS) : undefined
@@ -148,7 +168,7 @@ function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boole
         //its type
         if (isPbes2(der, natives)) {
             if (!passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
-            const decrypted: Uint8Array = decryptPkcs8(natives, der, passphrase)
+            const decrypted: Uint8Array = decryptedOnce(decryptions, ['pkcs8', der, passphrase], (): Uint8Array => decryptPkcs8(natives, der, passphrase))
             if (pkcs8Algorithm(decrypted)) return readPkcs8(decrypted, CURVE_OPERATIONS)
         }
     }
@@ -162,14 +182,14 @@ function derMaterial(der: Uint8Array, type: string | undefined, isPrivate: boole
  * @param natives
  * @param passphrase
  */
-function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined): KeyMaterial | undefined {
+function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryptionNatives, passphrase: Uint8Array | undefined, decryptions?: Decryptions): KeyMaterial | undefined {
     if (block.label === 'PUBLIC KEY') return derMaterial(block.body, 'spki', isPrivate, natives, passphrase)
     //The public key of a certificate
     if (block.label === 'CERTIFICATE') {
         const spki: Uint8Array | undefined = isPrivate ? undefined : certificateSpki(block.body)
         return spki ? derMaterial(spki, 'spki', isPrivate, natives, passphrase) : undefined
     }
-    if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase, true)
+    if (block.label === 'PRIVATE KEY' || block.label === 'ENCRYPTED PRIVATE KEY') return derMaterial(block.body, 'pkcs8', isPrivate, natives, passphrase, true, decryptions)
     if (block.label === 'EC PRIVATE KEY') {
         let encryption: { cipher: string, keyLength: number, iv: Uint8Array } | undefined
         try {
@@ -179,7 +199,7 @@ function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryption
         }
         if (!encryption) return derMaterial(block.body, 'sec1', isPrivate, natives, passphrase)
         if (!passphrase) throw missingPassphrase()
-        const decrypted: Uint8Array = decryptLegacy(natives, block.body, encryption, passphrase)
+        const decrypted: Uint8Array = decryptedOnce(decryptions, ['legacy', block.body, encryption.cipher, encryption.iv, passphrase], (): Uint8Array => decryptLegacy(natives, block.body, encryption!, passphrase))
         return sec1Curve(decrypted) ? readSec1(decrypted, CURVE_OPERATIONS) : undefined
     }
     return undefined
@@ -196,8 +216,9 @@ function pemMaterial(block: PemBlock, isPrivate: boolean, natives: KeyEncryption
  * @param natives
  * @param lookup
  * @param isNativeKey
+ * @param decryptions The decryptions of the call, shared with decryptedInput
  */
-export function materialOf(input: unknown, context: KeyContext, natives: KeyEncryptionNatives, lookup: KeyLookup, isNativeKey: NativeKeyCheck): KeyMaterial | undefined {
+export function materialOf(input: unknown, context: KeyContext, natives: KeyEncryptionNatives, lookup: KeyLookup, isNativeKey: NativeKeyCheck, decryptions?: Decryptions): KeyMaterial | undefined {
     const isPrivate: boolean = context === 'createPrivate' || context === 'consumePrivate'
     const own: KeyMaterial | undefined = lookup(input)
     if (own) return keyObjectMaterial(input, own, context)
@@ -210,7 +231,7 @@ export function materialOf(input: unknown, context: KeyContext, natives: KeyEncr
     }
     if (isStringOrBuffer(input)) {
         const block: PemBlock | undefined = readPem(Buffer.from(bytesOfInput(input)).toString('latin1'))
-        return block ? derive(pemMaterial(block, isPrivate, natives, undefined)) : undefined
+        return block ? derive(pemMaterial(block, isPrivate, natives, undefined, decryptions)) : undefined
     }
     if (input === null || typeof input !== 'object') return undefined
     const options: Record<string, unknown> = input as Record<string, unknown>
@@ -230,9 +251,9 @@ export function materialOf(input: unknown, context: KeyContext, natives: KeyEncr
         return undefined
     }
     const data: Uint8Array = bytesOfInput(options.key, typeof options.encoding === 'string' ? options.encoding : undefined)
-    if (encoding.format === 'der') return derive(derMaterial(data, encoding.type, isPrivate, natives, encoding.passphrase))
+    if (encoding.format === 'der') return derive(derMaterial(data, encoding.type, isPrivate, natives, encoding.passphrase, false, decryptions))
     const block: PemBlock | undefined = readPem(Buffer.from(data).toString('latin1'))
-    return block ? derive(pemMaterial(block, isPrivate, natives, encoding.passphrase)) : undefined
+    return block ? derive(pemMaterial(block, isPrivate, natives, encoding.passphrase, decryptions)) : undefined
 }
 
 /**
@@ -243,8 +264,9 @@ export function materialOf(input: unknown, context: KeyContext, natives: KeyEncr
  * @param input
  * @param natives
  * @param lacksCipher Whether the runtime lacks a cipher, by its name
+ * @param decryptions The decryptions of the call, shared with materialOf
  */
-export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, lacksCipher: (name: string) => boolean): Record<string, unknown> | undefined {
+export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, lacksCipher: (name: string) => boolean, decryptions?: Decryptions): Record<string, unknown> | undefined {
     let options: Record<string, unknown> = {}
     let data: Uint8Array
     let encoding: KeyEncoding = {format: 'pem'}
@@ -265,7 +287,8 @@ export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, la
     const pkcs8 = (der: Uint8Array, fromPem: boolean): Record<string, unknown> | undefined => {
         if (!isPbes2(der, natives) || !lacksCipher(pbes2CipherName(der, natives))) return undefined
         if (!encoding.passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
-        const plain: Uint8Array = decryptPkcs8(natives, der, encoding.passphrase)
+        const passphrase: Uint8Array = encoding.passphrase
+        const plain: Uint8Array = decryptedOnce(decryptions, ['pkcs8', der, passphrase], (): Uint8Array => decryptPkcs8(natives, der, passphrase))
         //Bytes which are no PrivateKeyInfo: the error of d2i for DER, of OpenSSL's decoders for PEM
         const error: Error | undefined = privateKeyInfoError(plain)
         if (error) throw fromPem ? nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported') : error
@@ -285,7 +308,8 @@ export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, la
         return undefined
     }
     if (!encoding.passphrase) throw missingPassphrase()
-    const plain: Uint8Array = decryptLegacy(natives, block.body, encryption, encoding.passphrase)
+    const passphrase: Uint8Array = encoding.passphrase
+    const plain: Uint8Array = decryptedOnce(decryptions, ['legacy', block.body, encryption.cipher, encryption.iv, passphrase], (): Uint8Array => decryptLegacy(natives, block.body, encryption, passphrase))
     //Bytes which are no DER: the error of OpenSSL's decoders
     try {
         readOnly(plain, TAG.SEQUENCE)

@@ -332,7 +332,18 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const isJsKey = (value: unknown): boolean => isJsKeyObject(value) || isJsCryptoKey(value)
     const CryptoKeyClass: AnyFunction | undefined = (globalThis as { CryptoKey?: AnyFunction }).CryptoKey
     const isNativeKey = (value: unknown): boolean => (value instanceof crypto.KeyObject && !isJsKeyObject(value)) || (!!CryptoKeyClass && value instanceof CryptoKeyClass && !isJsCryptoKey(value))
-    const materialOf = (input: unknown, context: Implementations.KeyContext): KeyMaterial | undefined => mayBeJsKey(input, isJsKeyObject) ? implementation().materialOf(input, context, natives, lookup, isNativeKey) : undefined
+    //The decryptions of the call being served: its input read here, then given decrypted to the runtime, decrypted once
+    let decryptions: Implementations.Decryptions | undefined
+    const served = <T>(call: () => T): T => {
+        const outer: Implementations.Decryptions | undefined = decryptions
+        decryptions = new Map()
+        try {
+            return call()
+        } finally {
+            decryptions = outer
+        }
+    }
+    const materialOf = (input: unknown, context: Implementations.KeyContext): KeyMaterial | undefined => mayBeJsKey(input, isJsKeyObject) ? implementation().materialOf(input, context, natives, lookup, isNativeKey, decryptions) : undefined
     //An input which may be a key of the package, or one encrypted with a cipher the runtime lacks
     const mayBeOurs = (input: unknown): boolean => mayBeJsKey(input, isJsKey, lacksCipher)
     /**
@@ -340,7 +351,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
      * (see decryptedInput), any other input as it is
      * @param input
      */
-    const runtimeInput = (input: unknown): unknown => mayBeJsKey(input, isJsKeyObject, lacksCipher) ? implementation().decryptedInput(input, natives, lacksCipher) ?? input : input
+    const runtimeInput = (input: unknown): unknown => mayBeJsKey(input, isJsKeyObject, lacksCipher) ? implementation().decryptedInput(input, natives, lacksCipher, decryptions) ?? input : input
     /**
      * An input of node:crypto with a CryptoKey made here in place of its key object, as Node.js reads a CryptoKey (the
      * key itself, or the key of the options)
@@ -558,14 +569,14 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         })
     }
 
-    crypto.createPrivateKey = shaped(native.createPrivateKey, (self: unknown, args: any[]): unknown => {
+    crypto.createPrivateKey = shaped(native.createPrivateKey, (self: unknown, args: any[]): unknown => served((): unknown => {
         const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(args[0]), 'createPrivate')
         return material ? keyObject(material) : Reflect.apply(native.createPrivateKey, self, [runtimeInput(args[0]), ...args.slice(1)])
-    })
-    crypto.createPublicKey = shaped(native.createPublicKey, (self: unknown, args: any[]): unknown => {
+    }))
+    crypto.createPublicKey = shaped(native.createPublicKey, (self: unknown, args: any[]): unknown => served((): unknown => {
         const material: KeyMaterial | undefined = materialOf(unwrapCryptoKey(args[0]), 'createPublic')
         return material ? keyObject(material) : Reflect.apply(native.createPublicKey, self, [runtimeInput(args[0]), ...args.slice(1)])
-    })
+    }))
     //The private key of a generation encrypted with a cipher the runtime lacks
     const encryptsHere = (options: unknown): boolean => {
         const encoding: unknown = options !== null && typeof options === 'object' ? (options as { privateKeyEncoding?: unknown }).privateKeyEncoding : undefined
@@ -607,7 +618,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         return undefined
     }
     //A digest the runtime lacks: every key signs and checks here, the runtime's own on the digest of the patch
-    crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => {
+    crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => served((): unknown => {
         const [algorithm, data, given, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
         if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.sign, self, args)
@@ -623,8 +634,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'private')
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true))
-    })
-    crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => {
+    }))
+    crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => served((): unknown => {
         const [algorithm, data, given, signature, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
         if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.verify, self, args)
@@ -641,7 +652,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'public')
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): boolean => implementation().nativeVerifyDigest(natives, runtime, hash, signatureBytes, options, true))
-    })
+    }))
 
     //The Sign and Verify objects: a hash of what they are given, for the keys made here; on a digest the runtime
     //lacks, an object of the runtime made on another digest (which never signs), all of whose keys sign here
@@ -710,7 +721,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const signsInOneShot = (material: KeyMaterial | undefined, runtime: Implementations.NativeSigningKey | undefined): boolean => material ? material.kind === 'ed448' : runtime!.asymmetricKeyType === 'ed25519' || runtime!.asymmetricKeyType === 'ed448'
     //Whether an object signs or checks here whatever its key: on a digest the runtime lacks, or once it did here
     const ours = (entry: SignEntry | undefined): boolean => !!entry && (!!entry.carrier || !!entry.finished)
-    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => {
+    patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
         const [given, encoding] = args
         if (!ours(entry) && (!given || !mayBeOurs(given))) return undefined
         if (!given) throw nodeError(Error, 'ERR_CRYPTO_SIGN_KEY_REQUIRED', 'No key provided to sign')
@@ -723,8 +734,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const hash: Uint8Array = finish(entry)
         const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false)
         return {value: encoded(signature, encoding)}
-    })
-    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => {
+    }))
+    patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
         const [given, signature, encoding] = args
         if (!ours(entry) && !mayBeOurs(given)) return undefined
         const options: unknown = unwrapCryptoKey(given)
@@ -745,7 +756,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             if (code.startsWith('ERR_OSSL') && code !== 'ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE') return {value: false}
             throw error
         }
-    })
+    }))
 
     //The ECDH objects on the curves of the package
     const ecdhPrototype: object = crypto.ECDH.prototype
@@ -841,7 +852,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     for (const name of ['publicEncrypt', 'privateDecrypt', 'privateEncrypt', 'publicDecrypt'] as const) {
         const operation: AnyFunction = native[name]
         const decrypts: boolean = name === 'privateDecrypt'
-        crypto[name] = shaped(operation, (self: unknown, args: any[]): unknown => {
+        crypto[name] = shaped(operation, (self: unknown, args: any[]): unknown => served((): unknown => {
             const [options, buffer] = args
             //A key of a type implemented here, in any form
             if (mayBeOurs(options)) {
@@ -860,7 +871,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             //Another type of key: the runtime's error
             if (key.asymmetricKeyType !== 'rsa') return carrier()
             return decrypts ? implementation().oaepDecrypt(natives, key, data, label, oaepHash) : implementation().oaepEncrypt(natives, key, data, label, oaepHash)
-        })
+        }))
     }
 
     //KeyObject.from() of a CryptoKey made here: its key object, the same each time
