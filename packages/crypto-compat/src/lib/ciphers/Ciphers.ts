@@ -252,18 +252,29 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
 
 /**
  * Create a cipher implemented by the package, with the same arguments, behaviour and errors as `crypto.createCipheriv`
- * in Node.js 24: ChaCha20-Poly1305, ChaCha20, AES-CCM, and AES key wrap with and without padding. AES-CCM and the
- * key wraps run on the runtime's native AES.
+ * in Node.js 24: ChaCha20-Poly1305, ChaCha20, AES-CCM, AES key wrap with and without padding, and SM4 in the ECB, CBC,
+ * CFB, OFB and CTR modes. AES-CCM and the key wraps run on the runtime's native AES; SM4 runs in JavaScript.
  * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key: a `Buffer`, a typed array, a `DataView`, an `ArrayBuffer`, a string (read in `options.encoding`),
  * or a secret `KeyObject` or `CryptoKey`.
- * @param iv The initialization vector; every cipher in this package requires one.
+ * @param iv The initialization vector: `null` (or an empty buffer) for SM4 in ECB, which takes none; the other ciphers
+ * require one.
  * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
  * options of a transform stream.
  * @returns The cipher, a transform stream.
  * @throws {Error} With a Node.js error code: `ERR_CRYPTO_UNKNOWN_CIPHER` for a name the package does not implement,
  * `ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`, `ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_INVALID_ARG_TYPE`,
  * `ERR_INVALID_ARG_VALUE` (an invalid `authTagLength`).
+ * @example
+ * ```typescript
+ * import {createCipheriv} from '@lakutata/crypto-compat'
+ *
+ * //SM4 in CBC: the example of GB/T 32907-2016 as its first block, padded as OpenSSL pads
+ * const key: Buffer = Buffer.from('0123456789abcdeffedcba9876543210', 'hex')
+ * const sm4 = createCipheriv('sm4-cbc', key, Buffer.alloc(16))
+ * console.log(Buffer.concat([sm4.update(key) as Buffer, sm4.final() as Buffer]).subarray(0, 16).toString('hex'))
+ * //681edf34d206965e86b3e94f536e4246
+ * ```
  * @example
  * ```typescript
  * import {randomBytes} from 'node:crypto'
@@ -292,7 +303,8 @@ export function createCipheriv(algorithm: string, key: string | ArrayBuffer | No
  * does not match.
  * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key, as {@link createCipheriv} takes it.
- * @param iv The initialization vector; every cipher in this package requires one.
+ * @param iv The initialization vector: `null` (or an empty buffer) for SM4 in ECB, which takes none; the other ciphers
+ * require one.
  * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
  * options of a transform stream.
  * @returns The decipher, a transform stream.

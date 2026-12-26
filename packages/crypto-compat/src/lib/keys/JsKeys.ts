@@ -7,7 +7,7 @@
 import {invalidArgType, invalidArgValue, nodeError, type NodeError} from '../internal/NodeErrors.js'
 import {CURVE_OPERATIONS, WEIERSTRASS} from './Curves.js'
 import {certificateSpki, CURVES, type JsCurve, type KeyMaterial, pkcs8Algorithm, readPkcs8, readSec1, readSpki, rsaNumbers, sec1Curve, spkiAlgorithm, writePkcs8, writeSec1, writeSpki} from './KeyFormats.js'
-import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, isPrivateKeyInfo, type KeyEncryptionNatives, legacyCipherName, legacyEncryption, missingDerPassphrase, missingPassphrase, pbes2CipherName, privateKeyInfoError} from './KeyEncryption.js'
+import {decryptLegacy, decryptPkcs8, encryptLegacy, encryptPkcs8, isPbes2, type KeyEncryptionNatives, legacyCipherName, legacyEncryption, missingDerPassphrase, missingPassphrase, pbes2CipherName, privateKeyInfoError} from './KeyEncryption.js'
 import {bytesOfInput, incompatibleKeyOptions, isStringOrBuffer, type KeyEncoding, parseKeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {type PemBlock, readPem, writePem} from './Pem.js'
 import {readOnly, TAG} from './Der.js'
@@ -266,10 +266,9 @@ export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, la
         if (!isPbes2(der, natives) || !lacksCipher(pbes2CipherName(der, natives))) return undefined
         if (!encoding.passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
         const plain: Uint8Array = decryptPkcs8(natives, der, encoding.passphrase)
-        //Bytes which are no PrivateKeyInfo: the error of OpenSSL's decoders for PEM, of d2i for DER
-        if (fromPem && !isPrivateKeyInfo(plain)) throw nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported')
+        //Bytes which are no PrivateKeyInfo: the error of d2i for DER, of OpenSSL's decoders for PEM
         const error: Error | undefined = privateKeyInfoError(plain)
-        if (error) throw error
+        if (error) throw fromPem ? nodeError(Error, 'ERR_OSSL_UNSUPPORTED', 'error:1E08010C:DECODER routines::unsupported') : error
         return decrypted(plain, 'pkcs8')
     }
     if (encoding.format === 'der') return encoding.type === 'pkcs8' ? pkcs8(data, false) : undefined

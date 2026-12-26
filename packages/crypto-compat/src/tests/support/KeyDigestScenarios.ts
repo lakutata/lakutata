@@ -61,12 +61,13 @@ export function keyDigestKeys(crypto: Crypto): KeyDigestKeys {
         ed25519: pem(crypto.generateKeyPairSync('ed25519')),
         x25519: pem(crypto.generateKeyPairSync('x25519')),
         sm2: pem(crypto.generateKeyPairSync('ec', {namedCurve: 'SM2'})),
+        secp256k1: pem(crypto.generateKeyPairSync('ec', {namedCurve: 'secp256k1'})),
         ed448: pem(crypto.generateKeyPairSync('ed448')),
         rsaPss: pem(crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024}))
     }
 }
 
-const KEYS: string[] = ['rsa1024', 'rsa1024', 'rsa2048', 'p224', 'p256', 'p256', 'p384', 'p521', 'ed25519', 'x25519', 'sm2', 'sm2', 'ed448', 'rsaPss']
+const KEYS: string[] = ['rsa1024', 'rsa1024', 'rsa2048', 'p224', 'p256', 'p256', 'p384', 'p521', 'ed25519', 'x25519', 'sm2', 'sm2', 'secp256k1', 'ed448', 'rsaPss']
 const ALGORITHMS: string[] = ['sm3', 'sm3', 'sm3', 'SM3', 'RSA-SM3', 'sm3WithRSAEncryption', '1.2.156.10197.1.401']
 const SIGNING_FORMS: KeyDigestScenario['form'][] = ['object', 'object', 'options', 'options', 'pem', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret', 'number', 'none']
 const ENCRYPTION_FORMS: KeyDigestScenario['form'][] = ['options', 'options', 'options', 'pemOptions', 'pemOptions', 'der', 'jwk', 'cryptoKey', 'wrongType', 'secret']

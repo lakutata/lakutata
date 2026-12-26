@@ -6,8 +6,11 @@
  * where the executable fails with an error of Bun's own OpenSSL (BoringSSL: `OPENSSL_internal` in its message), its
  * class and code alone, and the differences of the runtime, each named, are counted apart.
  */
+import {execFileSync} from 'node:child_process'
 import crypto from 'node:crypto'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {createRequire} from 'node:module'
+import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 
@@ -50,7 +53,9 @@ const WORKER: string = `(input) => {
         pbkdf2: crypto.pbkdf2Sync('password', 'salt', 1000, 32, 'sm3').toString('hex'),
         hkdf: Buffer.from(crypto.hkdfSync('sm3', 'key', 'salt', 'info', 42)).toString('hex'),
         sm2: [crypto.verify('sm3', Buffer.from('signed'), crypto.createPublicKey(sm2), signature), crypto.verify('sm3', Buffer.from('signed'), crypto.createPublicKey(sm2), Buffer.from(input.sm2Signature, 'hex'))],
-        rsa: crypto.sign('sm3', Buffer.from('signed'), crypto.createPrivateKey({key: input.rsaEncrypted, passphrase: 'pw'})).toString('hex'),
+        rsa: crypto.sign('sm3', Buffer.from('signed'), {key: input.rsaEncrypted, passphrase: 'pw'}).toString('hex'),
+        gm: crypto.sign('sm3', Buffer.from('signed'), {key: input.gmKey, passphrase: 'pw'}).toString('hex'),
+        gmPublic: crypto.createPublicKey({key: input.gmKey, passphrase: 'pw'}).export({type: 'spki', format: 'der'}).toString('hex'),
         exported: crypto.createPrivateKey({key: crypto.createPrivateKey(input.sm2).export({type: 'pkcs8', format: 'pem', cipher: 'sm4-ctr', passphrase: 'pw'}), passphrase: 'pw'}).export({type: 'pkcs8', format: 'der'}).toString('hex')
     }
 }`
@@ -102,6 +107,24 @@ function runtimeDifference(expected: string, actual: string): string | undefined
 }
 
 /**
+ * An SM2 key as GM tools encrypt it: PKCS #8 with SM4 and PBKDF2 on HMAC-SM3, written by the openssl command when it is
+ * OpenSSL 3 or later; else encrypted by Node.js (PBKDF2 on HMAC-SHA256)
+ * @param sm2 The key, PKCS #8 PEM
+ */
+function gmKey(sm2: string): string {
+    const directory: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-gm-'))
+    try {
+        if (!/^OpenSSL [3-9]\./.test(execFileSync('openssl', ['version']).toString())) throw new Error('OpenSSL 3 or later')
+        execFileSync('openssl', ['pkcs8', '-topk8', '-v2', 'sm4-cbc', '-v2prf', 'hmacWithSM3', '-iter', '3000', '-passout', 'pass:pw', '-out', 'gm.pem'], {cwd: directory, input: sm2, stdio: ['pipe', 'ignore', 'ignore']})
+        return readFileSync(path.join(directory, 'gm.pem'), 'utf8')
+    } catch {
+        return crypto.createPrivateKey(sm2).export({type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}) as string
+    } finally {
+        rmSync(directory, {recursive: true, force: true})
+    }
+}
+
+/**
  * The comparison of the Chinese algorithms: the scenarios made, Node.js run on them
  * @param seed
  */
@@ -121,7 +144,7 @@ export async function smComparison(seed: number): Promise<SmComparison> {
         digests: {scenarios: digests.prepareKeyDigestScenarios(crypto, digests.keyDigestScenarios(seed, 2000), digestKeys), keys: digestKeys},
         //SM4, and the ciphers of AES Bun's own encoder of the keys takes (the others in the third batch of the ciphers)
         encryption: {scenarios: encryption.prepareKeyEncryptionScenarios(crypto, encryption.keyEncryptionScenarios(seed, 1500, ['sm4-cbc', 'sm4-cbc', 'SM4', 'SM4-CBC', 'sm4-ecb', 'sm4-ofb', 'sm4-cfb', 'sm4-cfb128', 'sm4-ctr', 'sm4-ctr', 'sm4-gcm', 'aes-128-cbc', 'aes-256-cbc', 'nope', 5]), encryptionKeys), keys: encryptionKeys},
-        worker: {sm2: sm2, sm2Signature: crypto.sign('sm3', Buffer.from('signed'), crypto.createPrivateKey(sm2)).toString('hex'), rsaEncrypted: rsa.export({type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'})}
+        worker: {sm2: sm2, sm2Signature: crypto.sign('sm3', Buffer.from('signed'), crypto.createPrivateKey(sm2)).toString('hex'), rsaEncrypted: rsa.export({type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}), gmKey: gmKey(sm2)}
     }
     const expected: Record<string, unknown> = {
         hashes: await evaluate(hashes.HASH_EVALUATOR)(crypto, input.hashes),
@@ -130,6 +153,9 @@ export async function smComparison(seed: number): Promise<SmComparison> {
         encryption: encryption.normalizeKeyEncryptionResults(crypto, input.encryption.scenarios, encryptionKeys, await evaluate(encryption.KEY_ENCRYPTION_EVALUATOR)(crypto, input.encryption.scenarios, encryptionKeys)),
         worker: new Function('require', `return ${WORKER}`)(createRequire(import.meta.url))(input.worker)
     }
+    //The SM2 signature of the GM key (random) checked by Node.js
+    const checked = (worker: Record<string, unknown>): Record<string, unknown> => ({...worker, gm: crypto.verify('sm3', Buffer.from('signed'), crypto.createPublicKey(crypto.createPrivateKey({key: input.worker.gmKey, passphrase: 'pw'})), Buffer.from(String(worker.gm), 'hex'))})
+    expected.worker = checked(expected.worker as Record<string, unknown>)
     const program: string = `const crypto = require('node:crypto')
 const {Worker} = require('node:worker_threads')
 const input = require('./input.js')
@@ -200,6 +226,7 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                     differences.push(`${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}\n  expected ${JSON.stringify(outcomes).slice(0, 400)}\n  actual   ${JSON.stringify(mine).slice(0, 400)}`)
                 })
             }
+            normalized.worker = checked(normalized.worker as Record<string, unknown>)
             if (JSON.stringify(normalized.worker) !== JSON.stringify(expected.worker)) differences.push(`worker: expected ${JSON.stringify(expected.worker)}\n  actual ${JSON.stringify(normalized.worker)}`)
             return {differences: differences, runtime: runtime, samples: samples, compared: compared}
         }

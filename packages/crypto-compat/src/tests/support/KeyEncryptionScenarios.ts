@@ -68,7 +68,7 @@ export function keyEncryptionKeys(crypto: Crypto): KeyEncryptionKeys {
 }
 
 const KEYS: string[] = ['rsa1024', 'rsa1024', 'p256', 'p256', 'p384', 'ed25519', 'x25519', 'ed448', 'secp256k1', 'sm2', 'rsaPss']
-const CIPHERS: unknown[] = ['sm4-cbc', 'sm4-cbc', 'sm4-cbc', 'SM4', 'SM4-CBC', 'sm4-ecb', 'sm4-ofb', 'sm4-cfb', 'sm4-cfb128', 'sm4-ctr', 'sm4-ctr', 'sm4-gcm', 'aes-128-cbc', 'aes-256-cbc', 'aes128', 'aes-128-ecb', 'aes-128-ctr', 'aes-128-cfb8', 'des-ede3-cbc', 'nope', 5]
+const CIPHERS: unknown[] = ['sm4-cbc', 'sm4-cbc', 'sm4-cbc', 'SM4', 'SM4-CBC', 'sm4-ecb', 'sm4-ofb', 'sm4-cfb', 'sm4-cfb128', 'sm4-ctr', 'sm4-ctr', 'sm4-gcm', 'aes-128-cbc', 'aes-256-cbc', 'aes128', 'aes-128-ecb', 'aes-128-ctr', 'aes-128-cfb8', 'des-ede3-cbc', 'chacha20', 'chacha20-poly1305', 'nope', 5]
 const GENERATIONS: Record<string, [string, object]> = {
     rsa1024: ['rsa', {modulusLength: 1024}], p256: ['ec', {namedCurve: 'P-256'}], ed25519: ['ed25519', {}], x25519: ['x25519', {}],
     ed448: ['ed448', {}], secp256k1: ['ec', {namedCurve: 'secp256k1'}], rsaPss: ['rsa-pss', {modulusLength: 1024}]

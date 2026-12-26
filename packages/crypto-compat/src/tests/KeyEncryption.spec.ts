@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import crypto from 'node:crypto'
 import {once} from 'node:events'
 import {Worker} from 'node:worker_threads'
+import {encryptPkcs8, type KeyEncryptionNatives, privateKeyInfoError} from '../lib/keys/KeyEncryption.js'
 import {KEY_ENCRYPTION_EVALUATOR, type KeyEncryptionKeys, keyEncryptionKeys, type KeyEncryptionScenario, keyEncryptionScenarios, normalizeKeyEncryptionResults, prepareKeyEncryptionScenarios} from './support/KeyEncryptionScenarios.js'
 
 /**
@@ -38,5 +39,51 @@ describe('the encryption of the keys', (): void => {
         assert.ok(count(/^der:|^text:|^signature true/) > 150, 'keys read compared')
         assert.ok(count(/error:.*BAD_DECRYPT|error:.*ASN1|error:.*DECODER/) > 200, 'wrong passphrases compared')
         assert.ok(count(/error:/) > 300, 'errors compared')
+    })
+
+    //The bytes a wrong passphrase decrypts into, which the runtime would read with its own errors: random ones, keys
+    //changed, and structures of DER cut short, each encrypted with PBES2 and read by Node.js
+    it('give the errors of OpenSSL for the bytes a wrong passphrase decrypts into', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, (): void => {
+        let seed: number = 20261226
+        const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
+        const int = (limit: number): number => Math.floor(random() * limit)
+        const bytes = (length: number): Buffer => Buffer.from(Array.from({length: length}, (): number => int(256)))
+        const valid: Buffer[] = [crypto.generateKeyPairSync('ed25519'), crypto.generateKeyPairSync('ec', {namedCurve: 'P-256'}), crypto.generateKeyPairSync('rsa', {modulusLength: 512})].map((pair: crypto.KeyPairKeyObjectResult): Buffer => pair.privateKey.export({type: 'pkcs8', format: 'der'}))
+        const pieces: number[] = [0x30, 0x02, 0x04, 0x05, 0x06, 0x00, 0x80, 0x81, 0x82, 0x01, 0x2a, 0x24, 0x22, 0x23, 0x03, 0x17, 0x18, 0x1e, 0x1c, 0xa0, 0x10, 0x31, 0x1f, 0xff]
+        const candidate = (): Buffer => {
+            const kind: number = random()
+            if (kind < 0.3) return bytes(int(40))
+            if (kind < 0.7) {
+                const changed: Buffer = Buffer.from(valid[int(valid.length)])
+                for (let count: number = 1 + int(3); count > 0; count--) {
+                    const at: number = int(Math.min(changed.length, 24))
+                    const how: number = random()
+                    changed[at] = how < 0.5 ? int(256) : how < 0.75 ? pieces[int(pieces.length)] : changed[at] ^ (1 << int(8))
+                }
+                return random() < 0.2 ? changed.subarray(0, int(changed.length)) : changed
+            }
+            return Buffer.concat([Buffer.from(Array.from({length: 2 + int(10)}, (): number => random() < 0.7 ? pieces[int(pieces.length)] : int(256))), bytes(int(8))])
+        }
+        const failure = (call: () => unknown): string | undefined => {
+            try {
+                call()
+                return undefined
+            } catch (error) {
+                return `${(error as { code?: string }).code} ${(error as Error).message}`
+            }
+        }
+        const counts: Record<string, number> = {}
+        for (let index: number = 0; index < 3000; index++) {
+            const plain: Buffer = candidate()
+            const der: Uint8Array = encryptPkcs8(crypto as unknown as KeyEncryptionNatives, plain, 'aes-128-cbc', Buffer.from('pw'))
+            const theirs: string | undefined = failure((): unknown => crypto.createPrivateKey({key: Buffer.from(der), format: 'der', type: 'pkcs8', passphrase: 'pw'}))
+            const ours: Error | undefined = privateKeyInfoError(plain)
+            //An error of the ASN.1 decoder, the same; else none (the bytes are of the structure, the runtime reads the key)
+            const expected: string | undefined = theirs?.startsWith('ERR_OSSL_ASN1_') ? theirs : undefined
+            assert.strictEqual(ours ? `${(ours as { code?: string }).code} ${ours.message}` : undefined, expected, plain.toString('hex'))
+            const name: string = expected?.split(' ')[0] ?? 'structure'
+            counts[name] = (counts[name] ?? 0) + 1
+        }
+        assert.ok(Object.keys(counts).length >= 12, JSON.stringify(counts))
     })
 })

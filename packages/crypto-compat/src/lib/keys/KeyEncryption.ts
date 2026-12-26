@@ -238,63 +238,337 @@ export function decryptPkcs8(natives: KeyEncryptionNatives, der: Uint8Array, pas
 }
 
 /**
- * The error OpenSSL gives for the PrivateKeyInfo a wrong passphrase decrypted into (any bytes where the padding let them
- * through, or a mode without padding), as d2i reads its first header (ASN1_get_object, then the tag, then its
- * form): undefined for bytes which begin with the header of a SEQUENCE within them
- * @param bytes
+ * An error of the ASN.1 decoder of OpenSSL (its library 13), as Node.js gives it
+ * @param name
+ * @param reason
+ * @param text
  */
-export function privateKeyInfoError(bytes: Uint8Array): Error | undefined {
-    const headerTooLong = (): Error => nodeError(Error, 'ERR_OSSL_ASN1_HEADER_TOO_LONG', 'error:0680007B:asn1 encoding routines::header too long')
-    if (!bytes.length) return nodeError(Error, 'ERR_OSSL_ASN1_TOO_SMALL', 'error:068000B0:asn1 encoding routines::too small')
-    let at: number = 0
-    const first: number = bytes[at++]
-    const constructed: boolean = (first & 0x20) !== 0
-    //The tag, and its number on the bytes which follow for the high ones (not above INT_MAX >> 7)
-    if ((first & 0x1f) === 0x1f) {
-        if (at >= bytes.length) return headerTooLong()
-        let number: number = 0
-        while (bytes[at] & 0x80) {
-            number = number * 128 + (bytes[at++] & 0x7f)
-            if (at >= bytes.length || number > 0xffffff) return headerTooLong()
-        }
-        at++
-    }
-    if (at >= bytes.length) return headerTooLong()
-    //The length (asn1_get_length): a long one needs a byte more than its own, fits in a long
-    let length: number = 0
-    const lengthByte: number = bytes[at++]
-    if (lengthByte === 0x80) {
-        if (!constructed) return headerTooLong()
-    } else if (lengthByte & 0x80) {
-        let count: number = lengthByte & 0x7f
-        if (bytes.length - at < count + 1) return headerTooLong()
-        while (count > 0 && bytes[at] === 0) {
-            at++
-            count--
-        }
-        if (count > 8 || (count === 8 && bytes[at] & 0x80)) return headerTooLong()
-        for (; count > 0; count--) length = length * 256 + bytes[at++]
-    } else {
-        length = lengthByte
-    }
-    if (length > bytes.length - at) return nodeError(Error, 'ERR_OSSL_ASN1_TOO_LONG', 'error:0680009B:asn1 encoding routines::too long')
-    //The tag and its class first, then the form of a SEQUENCE
-    if ((first | 0x20) !== 0x30) return nodeError(Error, 'ERR_OSSL_ASN1_WRONG_TAG', 'error:068000A8:asn1 encoding routines::wrong tag')
-    if (!constructed) return nodeError(Error, 'ERR_OSSL_ASN1_SEQUENCE_NOT_CONSTRUCTED', 'error:06800095:asn1 encoding routines::sequence not constructed')
-    return undefined
+function asn1Error(name: string, reason: number, text: string): Error {
+    return nodeError(Error, `ERR_OSSL_ASN1_${name}`, `error:0680${reason.toString(16).toUpperCase().padStart(4, '0')}:asn1 encoding routines::${text}`)
 }
 
 /**
- * Whether bytes are a PrivateKeyInfo by its structure (a version, an algorithm, the key, then its optional members)
+ * The header of a DER (or BER) element, as ASN1_get_object of OpenSSL reads it
+ */
+interface Asn1Header {
+    tag: number
+    tagClass: number
+    constructed: boolean
+    indefinite: boolean
+    contentStart: number
+    length: number
+    tooLong: boolean
+}
+
+/**
+ * The class of the universal tags, and of the context-specific ones
+ */
+const UNIVERSAL: number = 0x00
+const CONTEXT: number = 0x80
+
+/**
+ * Read the header of an element as ASN1_get_object and asn1_get_length of OpenSSL do: the tag (high numbers on the
+ * bytes which follow, up to INT_MAX >> 7), the length (a long one needs a byte more than its own and fits in a long),
+ * indefinite for constructed elements only; a length beyond the bytes is told, not refused (asn1_check_tlen refuses it)
+ * @param bytes
+ * @param at
+ * @param end
+ */
+function asn1Header(bytes: Uint8Array, at: number, end: number): Asn1Header | Error {
+    const headerTooLong = (): Error => asn1Error('HEADER_TOO_LONG', 0x7B, 'header too long')
+    let max: number = end - at
+    if (max <= 0) return asn1Error('TOO_SMALL', 0xE0, 'too small')
+    const first: number = bytes[at]
+    const constructed: boolean = (first & 0x20) !== 0
+    let p: number = at + 1
+    let tag: number = first & 0x1f
+    if (--max === 0) return headerTooLong()
+    if (tag === 0x1f) {
+        let number: number = 0
+        while (bytes[p] & 0x80) {
+            number = number * 128 + (bytes[p++] & 0x7f)
+            if (--max === 0 || number > 0xffffff) return headerTooLong()
+        }
+        tag = number * 128 + (bytes[p++] & 0x7f)
+        if (--max === 0) return headerTooLong()
+    }
+    max--
+    let indefinite: boolean = false
+    let length: number = 0
+    if (bytes[p] === 0x80) {
+        indefinite = true
+        p++
+    } else {
+        let count: number = bytes[p] & 0x7f
+        if (bytes[p++] & 0x80) {
+            if (max < count + 1) return headerTooLong()
+            while (count > 0 && bytes[p] === 0) {
+                p++
+                count--
+            }
+            if (count > 8 || (count === 8 && bytes[p] & 0x80)) return headerTooLong()
+            for (; count > 0; count--) length = length * 256 + bytes[p++]
+        } else {
+            length = count
+        }
+    }
+    if (indefinite && !constructed) return headerTooLong()
+    return {tag: tag, tagClass: first & 0xc0, constructed: constructed, indefinite: indefinite, contentStart: p, length: length, tooLong: length > end - p}
+}
+
+/**
+ * The header of an element of an expected tag, as asn1_check_tlen of OpenSSL checks it: absent when the element is
+ * optional and of another tag
+ * @param bytes
+ * @param at
+ * @param end
+ * @param tag The tag expected, or -1 for any
+ * @param tagClass
+ * @param optional
+ */
+function checkedHeader(bytes: Uint8Array, at: number, end: number, tag: number, tagClass: number, optional: boolean): Asn1Header | Error | 'absent' {
+    const header: Asn1Header | Error = asn1Header(bytes, at, end)
+    if (header instanceof Error) return header
+    if (header.tooLong) return asn1Error('TOO_LONG', 0x9B, 'too long')
+    if (tag >= 0 && (header.tag !== tag || header.tagClass !== tagClass)) return optional ? 'absent' : asn1Error('WRONG_TAG', 0xA8, 'wrong tag')
+    return header
+}
+
+/**
+ * Whether the bytes at a place are an end-of-contents (asn1_check_eoc)
+ * @param bytes
+ * @param at
+ * @param length
+ */
+function isEoc(bytes: Uint8Array, at: number, length: number): boolean {
+    return length >= 2 && bytes[at] === 0 && bytes[at + 1] === 0
+}
+
+/**
+ * The end of the contents of an element of indefinite length (asn1_find_end): its nested elements of indefinite
+ * length counted until their end-of-contents
+ * @param bytes
+ * @param at
+ * @param length
+ */
+function indefiniteEnd(bytes: Uint8Array, at: number, length: number): number | Error {
+    let expected: number = 1
+    let p: number = at
+    while (length > 0) {
+        if (isEoc(bytes, p, length)) {
+            p += 2
+            if (--expected === 0) return p
+            length -= 2
+            continue
+        }
+        const header = checkedHeader(bytes, p, p + length, -1, UNIVERSAL, false) as Asn1Header | Error
+        if (header instanceof Error) return header
+        const start: number = p
+        if (header.indefinite) {
+            expected++
+            p = header.contentStart
+        } else {
+            p = header.contentStart + header.length
+        }
+        length -= p - start
+    }
+    return asn1Error('MISSING_EOC', 0x89, 'missing eoc')
+}
+
+/**
+ * The parts of a constructed string (asn1_collect): each one read (their tags not checked), nested ones within, an
+ * end-of-contents only in the indefinite form; their contents put together
+ * @param bytes
+ * @param at
+ * @param length
+ * @param indefinite
+ * @param depth
+ * @param parts The contents collected
+ */
+function collectedEnd(bytes: Uint8Array, at: number, length: number, indefinite: boolean, depth: number, parts: Uint8Array[]): number | Error {
+    let p: number = at
+    while (length > 0) {
+        if (isEoc(bytes, p, length)) {
+            if (!indefinite) return asn1Error('UNEXPECTED_EOC', 0x9F, 'unexpected eoc')
+            return p + 2
+        }
+        const header = checkedHeader(bytes, p, p + length, -1, UNIVERSAL, false) as Asn1Header | Error
+        if (header instanceof Error) return header
+        const start: number = p
+        if (header.constructed) {
+            if (depth >= 5) return asn1Error('NESTED_ASN1_STRING', 0xC5, 'nested asn1 string')
+            const inner: number | Error = collectedEnd(bytes, header.contentStart, header.indefinite ? p + length - header.contentStart : header.length, header.indefinite, depth + 1, parts)
+            if (inner instanceof Error) return inner
+            p = inner
+        } else {
+            parts.push(bytes.subarray(header.contentStart, header.contentStart + header.length))
+            p = header.contentStart + header.length
+        }
+        length -= p - start
+    }
+    if (indefinite) return asn1Error('MISSING_EOC', 0x89, 'missing eoc')
+    return p
+}
+
+/**
+ * The checks of the contents of a primitive of a universal type (asn1_ex_c2i: c2i_ASN1_OBJECT, c2i_ibuf…)
+ * @param type
+ * @param content
+ */
+function contentError(type: number, content: Uint8Array): Error | undefined {
+    const length: number = content.length
+    switch (type) {
+        case 1:
+            return length !== 1 ? asn1Error('BOOLEAN_IS_WRONG_LENGTH', 0x6A, 'boolean is wrong length') : undefined
+        case 2:
+        case 10: {
+            if (!length) return asn1Error('ILLEGAL_ZERO_CONTENT', 0xDE, 'illegal zero content')
+            if (length === 1) return undefined
+            const negative: number = content[0] & 0x80
+            let padded: boolean = content[0] === 0
+            if (content[0] === 0xff) padded = content.subarray(1).some((byte: number): boolean => byte !== 0)
+            return padded && negative === (content[1] & 0x80) ? asn1Error('ILLEGAL_PADDING', 0xDD, 'illegal padding') : undefined
+        }
+        case 3:
+            if (length < 1) return asn1Error('STRING_TOO_SHORT', 0x98, 'string too short')
+            return content[0] > 7 ? asn1Error('INVALID_BIT_STRING_BITS_LEFT', 0xDC, 'invalid bit string bits left') : undefined
+        case 5:
+            return length ? asn1Error('NULL_IS_WRONG_LENGTH', 0x90, 'null is wrong length') : undefined
+        case 6: {
+            if (!length || content[length - 1] & 0x80) return asn1Error('INVALID_OBJECT_ENCODING', 0xD8, 'invalid object encoding')
+            for (let i: number = 0; i < length; i++) if (content[i] === 0x80 && (!i || !(content[i - 1] & 0x80))) return asn1Error('INVALID_OBJECT_ENCODING', 0xD8, 'invalid object encoding')
+            return undefined
+        }
+        case 23:
+            return length < 13 ? asn1Error('UTCTIME_IS_TOO_SHORT', 0xE9, 'utctime is too short') : undefined
+        case 24:
+            return length < 15 ? asn1Error('GENERALIZEDTIME_IS_TOO_SHORT', 0xE8, 'generalizedtime is too short') : undefined
+        case 28:
+            return length & 3 ? asn1Error('UNIVERSALSTRING_IS_WRONG_LENGTH', 0xD7, 'universalstring is wrong length') : undefined
+        case 30:
+            return length & 1 ? asn1Error('BMPSTRING_IS_WRONG_LENGTH', 0xD6, 'bmpstring is wrong length') : undefined
+        default:
+            return undefined
+    }
+}
+
+/**
+ * A field of a template: its decoder, whether it may be absent
+ */
+interface Asn1Field {
+    decode(bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent'
+    optional?: boolean
+}
+
+/**
+ * A primitive of a universal type, or ANY (-1: its type from its tag), as asn1_d2i_ex_primitive decodes it
+ * @param type
+ */
+function primitiveField(type: number): Asn1Field {
+    return {
+        decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
+            let utype: number = type
+            if (type === -1) {
+                const any = checkedHeader(bytes, at, end, -1, UNIVERSAL, false) as Asn1Header | Error
+                if (any instanceof Error) return any
+                utype = any.tagClass !== UNIVERSAL ? -2 : any.tag
+            }
+            const header = checkedHeader(bytes, at, end, type === -1 ? (utype === -2 ? -1 : utype) : type, UNIVERSAL, optional)
+            if (header === 'absent' || header instanceof Error) return header
+            //SEQUENCE, SET and the other classes left encoded
+            if (utype === 16 || utype === 17 || utype === -2) {
+                if (utype !== -2 && !header.constructed) return asn1Error('TYPE_NOT_CONSTRUCTED', 0x9C, 'type not constructed')
+                return header.indefinite ? indefiniteEnd(bytes, header.contentStart, end - header.contentStart) : header.contentStart + header.length
+            }
+            if (header.constructed) {
+                if ([1, 2, 5, 6, 10].includes(utype)) return asn1Error('TYPE_NOT_PRIMITIVE', 0xC3, 'type not primitive')
+                const parts: Uint8Array[] = []
+                const next: number | Error = collectedEnd(bytes, header.contentStart, header.indefinite ? end - header.contentStart : header.length, header.indefinite, 0, parts)
+                if (next instanceof Error) return next
+                return contentError(utype, Buffer.concat(parts)) ?? next
+            }
+            const error: Error | undefined = contentError(utype, bytes.subarray(header.contentStart, header.contentStart + header.length))
+            return error ?? header.contentStart + header.length
+        }
+    }
+}
+
+/**
+ * A SEQUENCE of fields, as asn1_item_embed_d2i decodes it: its header, each field (the last one read as required when
+ * there are bytes left), an end-of-contents in the indefinite form, no bytes after its fields, the required fields
+ * present
+ * @param fields
+ * @param tag
+ * @param tagClass
+ */
+function sequenceField(fields: Asn1Field[], tag: number = 16, tagClass: number = UNIVERSAL): Asn1Field {
+    return {
+        decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
+            const header = checkedHeader(bytes, at, end, tag, tagClass, optional)
+            if (header === 'absent' || header instanceof Error) return header
+            if (!header.constructed) return asn1Error('SEQUENCE_NOT_CONSTRUCTED', 0x95, 'sequence not constructed')
+            let p: number = header.contentStart
+            let length: number = header.indefinite ? end - p : header.length
+            let eoc: boolean = header.indefinite
+            let index: number = 0
+            for (; index < fields.length; index++) {
+                if (!length) break
+                if (isEoc(bytes, p, length)) {
+                    if (!eoc) return asn1Error('UNEXPECTED_EOC', 0x9F, 'unexpected eoc')
+                    p += 2
+                    length -= 2
+                    eoc = false
+                    break
+                }
+                const result: number | Error | 'absent' = fields[index].decode(bytes, p, p + length, index === fields.length - 1 ? false : !!fields[index].optional)
+                if (result instanceof Error) return result
+                if (result === 'absent') continue
+                length -= result - p
+                p = result
+            }
+            if (eoc) {
+                if (!isEoc(bytes, p, length)) return asn1Error('MISSING_EOC', 0x89, 'missing eoc')
+                p += 2
+                length -= 2
+            }
+            if (!header.indefinite && length) return asn1Error('SEQUENCE_LENGTH_MISMATCH', 0x94, 'sequence length mismatch')
+            for (; index < fields.length; index++) if (!fields[index].optional) return asn1Error('FIELD_MISSING', 0x79, 'field missing')
+            return header.indefinite ? p : header.contentStart + header.length
+        }
+    }
+}
+
+/**
+ * The template of a PrivateKeyInfo in OpenSSL (PKCS8_PRIV_KEY_INFO): its version, its algorithm (an identifier, any
+ * parameters), its key, its attributes ([0], their contents not read)
+ */
+const PRIVATE_KEY_INFO: Asn1Field = sequenceField([
+    primitiveField(2),
+    sequenceField([primitiveField(6), {...primitiveField(-1), optional: true}]),
+    primitiveField(4),
+    {
+        optional: true,
+        decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
+            const header = checkedHeader(bytes, at, end, 0, CONTEXT, optional)
+            if (header === 'absent' || header instanceof Error) return header
+            return header.indefinite ? indefiniteEnd(bytes, header.contentStart, end - header.contentStart) : header.contentStart + header.length
+        }
+    }
+])
+
+/**
+ * The error OpenSSL gives for the PrivateKeyInfo a wrong passphrase decrypted into (any bytes where the padding let them
+ * through, or a mode without padding), as d2i_PKCS8_PRIV_KEY_INFO decodes it with its template: undefined for bytes of
+ * its structure (the runtime reads their key)
  * @param bytes
  */
-export function isPrivateKeyInfo(bytes: Uint8Array): boolean {
-    try {
-        sequenceOf(readOnly(bytes, TAG.SEQUENCE), [TAG.INTEGER, TAG.SEQUENCE, TAG.OCTET_STRING, undefined, undefined], 3)
-        return true
-    } catch {
-        return false
-    }
+export function privateKeyInfoError(bytes: Uint8Array): Error | undefined {
+    const result: number | Error | 'absent' = PRIVATE_KEY_INFO.decode(bytes, 0, bytes.length, false)
+    if (result instanceof Error) return result
+    //Then the callback of the structure: the versions 1 and 2 (0 and 1) only
+    const outer = asn1Header(bytes, 0, bytes.length) as Asn1Header
+    const version = asn1Header(bytes, outer.contentStart, bytes.length) as Asn1Header
+    return version.length === 1 && bytes[version.contentStart] <= 1 ? undefined : asn1Error('AUX_ERROR', 0x64, 'aux error')
 }
 
 /**
@@ -352,7 +626,10 @@ export function legacyCipherName(headers: Map<string, string>): string | undefin
 export function decryptLegacy(natives: KeyEncryptionNatives, body: Uint8Array, encryption: { cipher: string, keyLength: number, iv: Uint8Array }, passphrase: Uint8Array): Uint8Array {
     const key: Uint8Array = legacyKey(natives, passphrase, encryption.iv, encryption.keyLength)
     try {
-        const decryptor = natives.createDecipheriv(encryption.cipher, key, encryption.iv)
+        //ChaCha20-Poly1305 without its tag, which the PEM block has not: its stream, ChaCha20 from the block 1
+        const decryptor = encryption.cipher === 'chacha20-poly1305'
+            ? natives.createDecipheriv('chacha20', key, Buffer.concat([Uint8Array.of(1, 0, 0, 0), encryption.iv]))
+            : natives.createDecipheriv(encryption.cipher, key, encryption.iv)
         return new Uint8Array(Buffer.concat([decryptor.update(body), decryptor.final()]))
     } catch {
         throw badDecrypt()
