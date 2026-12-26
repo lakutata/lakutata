@@ -1,6 +1,7 @@
 /**
  * The patches in a thread of their own, given a node:crypto lacking what Bun lacks (SM3, the ciphers of the package
- * but AES-128-CFB and AES-256-CFB, the keys encrypted with the ciphers its encoder of keys refuses): the prototypes of node:crypto patched in that thread only, which leaves
+ * but AES-128-CFB and AES-256-CFB, the keys encrypted with the ciphers its encoder of keys refuses, the generation and
+ * the signatures of DSA keys): the prototypes of node:crypto patched in that thread only, which leaves
  * those of the test's thread to check the results. It runs the evaluator and the scenarios of workerData. The runtime
  * refuses SM3 and these ciphers wherever Bun cannot use them (their names, keys encrypted with them, exports and
  * generations with them): what reaches it is seen.
@@ -95,6 +96,21 @@ function encryptedWithLacked(input: unknown): boolean {
 }
 
 /**
+ * Whether an input of a key is a DSA key, which Bun reads and signs and checks nothing with
+ * @param input
+ * @param kind
+ */
+function isDsa(input: unknown, kind: 'private' | 'public'): boolean {
+    try {
+        const object: unknown = input instanceof crypto.KeyObject ? input : input !== null && typeof input === 'object' && (input as { key?: unknown }).key instanceof crypto.KeyObject ? (input as { key: unknown }).key : undefined
+        const key: crypto.KeyObject = (object ?? (kind === 'private' ? crypto.createPrivateKey(input as string) : crypto.createPublicKey(input as string))) as crypto.KeyObject
+        return key.asymmetricKeyType === 'dsa'
+    } catch {
+        return false
+    }
+}
+
+/**
  * The error of the runtime for what it lacks
  * @param what
  */
@@ -127,8 +143,14 @@ function lackingCrypto(): Record<string, unknown> {
         return call(options, buffer)
     }, 0)
     const generation = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
+        if (args[0] === 'dsa') throw lacking('DSA')
         const options: unknown = typeof args[1] === 'object' ? args[1] : undefined
         if (lackedForKeys((options as { privateKeyEncoding?: { cipher?: unknown } } | undefined)?.privateKeyEncoding?.cipher)) throw lacking('the cipher')
+        return Reflect.apply(call, this, args)
+    }
+    //The signatures of DSA keys refused
+    const signature = (call: AnyFunction, kind: 'private' | 'public'): AnyFunction => function (this: unknown, ...args: any[]): unknown {
+        if (isDsa(args[2], kind)) throw lacking('DSA')
         return Reflect.apply(call, this, args)
     }
     const cipher = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
@@ -140,7 +162,8 @@ function lackingCrypto(): Record<string, unknown> {
         createHash: refusing(all.createHash, 0), createHmac: refusing(all.createHmac, 0), hash: refusing(all.hash, 0), Hash: constructor(all.Hash), Hmac: constructor(all.Hmac),
         getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name) && !['blake2s256', 'shake128', 'shake256'].includes(name)),
         pbkdf2: refusing(all.pbkdf2, 4), pbkdf2Sync: refusing(all.pbkdf2Sync, 4), hkdf: refusing(all.hkdf, 0), hkdfSync: refusing(all.hkdfSync, 0),
-        sign: keyInput(refusing(all.sign, 0)!, 2), verify: keyInput(refusing(all.verify, 0)!, 2), createSign: refusing(all.createSign, 0), createVerify: refusing(all.createVerify, 0), Sign: constructor(all.Sign), Verify: constructor(all.Verify),
+        sign: signature(keyInput(refusing(all.sign, 0)!, 2), 'private'), verify: signature(keyInput(refusing(all.verify, 0)!, 2), 'public'),
+        generatePrime: crypto.generatePrime, generatePrimeSync: crypto.generatePrimeSync, checkPrime: crypto.checkPrime, checkPrimeSync: crypto.checkPrimeSync, createSign: refusing(all.createSign, 0), createVerify: refusing(all.createVerify, 0), Sign: constructor(all.Sign), Verify: constructor(all.Verify),
         publicEncrypt: encryption(crypto.publicEncrypt), privateDecrypt: encryption(crypto.privateDecrypt), privateEncrypt: encryption(crypto.privateEncrypt), publicDecrypt: encryption(crypto.publicDecrypt),
         createPrivateKey: keyInput(crypto.createPrivateKey, 0), createPublicKey: keyInput(crypto.createPublicKey, 0), createSecretKey: crypto.createSecretKey,
         generateKeyPair: generation(crypto.generateKeyPair), generateKeyPairSync: generation(crypto.generateKeyPairSync),
@@ -176,8 +199,8 @@ function refuseOnPrototypes(): void {
         throw new Error(`No ${name}`)
     }
     for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => lackedForKeys((args[0] as { cipher?: unknown } | undefined)?.cipher))
-    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithLacked(args[0]))
-    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithLacked(args[0]))
+    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithLacked(args[0]) || isDsa(args[0], 'private'))
+    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithLacked(args[0]) || isDsa(args[0], 'public'))
 }
 
 const environment: Record<string, unknown> = lackingCrypto()

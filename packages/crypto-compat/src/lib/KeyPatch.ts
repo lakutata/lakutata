@@ -1,5 +1,6 @@
 /**
- * The patch of node:crypto with the keys the runtime lacks (Ed448, X448, EC on secp256k1 and the brainpool curves, RSA-PSS):
+ * The patch of node:crypto with the keys the runtime lacks (Ed448, X448, EC on secp256k1 and the brainpool curves, RSA-PSS;
+ * the generation and the signatures of DSA keys, which some runtimes read and use for nothing else):
  * their key objects, their generation, their signatures, their key agreements, and the WebCrypto of Ed448 and X448.
  * The inputs which cannot be such keys go to the runtime at once; the implementations are loaded when an input may be
  * one. Their key objects and CryptoKeys are made from the prototypes of the runtime's, whose accessors and methods are
@@ -16,7 +17,7 @@ import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/No
 import {lackedDigest} from './hashes/HashTable.js'
 import {cipherEntry} from './ciphers/CipherTable.js'
 import {RUNTIME_CIPHERS, RUNTIME_HASHES, runtimeList} from './internal/RuntimeLists.js'
-import {generatesInJavaScript, JS_CURVES, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
+import {generatesInJavaScript, JS_CURVES, mayBeDsaKey, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
 import type * as Implementations from './keys/KeyImplementations.js'
 
 /**
@@ -32,7 +33,7 @@ type CryptoKeyState = Implementations.CryptoKeyState
  * A CryptoKey made here: its state, and what its accessors gave (the same objects each time, as the runtimes give)
  */
 type CryptoKeyEntry = CryptoKeyState & { shownAlgorithm?: object, shownUsages?: string[] }
-type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives & Implementations.RuntimeGenerationNatives
+type Natives = Implementations.SignatureNatives & Implementations.GenerationNatives & Implementations.RuntimeGenerationNatives & Implementations.DsaNatives
 type AnyFunction = (...args: any[]) => any
 type HashLike = { update(data: unknown, encoding?: unknown): unknown, digest(): Buffer }
 type MethodResult = { value: unknown } | { args: any[] } | undefined
@@ -58,6 +59,8 @@ export interface PatchedKeyCrypto {
     generateKeyPairSync: AnyFunction
     sign: AnyFunction
     verify: AnyFunction
+    generatePrimeSync: AnyFunction
+    generatePrime: AnyFunction
     createSign: AnyFunction
     createVerify: AnyFunction
     Sign?: AnyFunction
@@ -99,6 +102,18 @@ export interface PatchedKeyUtil {
  */
 declare const SubtleCrypto: AnyFunction & { prototype: Record<string, AnyFunction | undefined>, supports?: AnyFunction }
 declare const CryptoKey: AnyFunction & { prototype: object }
+
+/**
+ * The default length of a digest of an XOF by its names in OpenSSL (SHAKE), as an option of createHash; undefined for
+ * another digest
+ * @param algorithm
+ */
+function xofLength(algorithm: unknown): { outputLength: number } | undefined {
+    if (typeof algorithm !== 'string') return undefined
+    const match: RegExpExecArray | null = /^(?:shake-?(128|256)|2\.16\.840\.1\.101\.3\.4\.2\.1([12]))$/i.exec(algorithm)
+    if (!match) return undefined
+    return {outputLength: match[1] === '128' || match[2] === '1' ? 16 : 32}
+}
 
 /**
  * The mark of node:crypto patched with the keys
@@ -346,6 +361,9 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         publicEncrypt: (key: unknown, data: Uint8Array) => Reflect.apply(native.publicEncrypt, crypto, [key, data]),
         generateKeyPairSync: (type: string, options: object) => Reflect.apply(native.generateKeyPairSync, crypto, [type, options]),
         generateKeyPair: (type: string, options: object, callback: AnyFunction) => Reflect.apply(native.generateKeyPair, crypto, [type, options, callback]),
+        generatePrimeSync: (...args: any[]) => Reflect.apply(native.generatePrimeSync, crypto, args),
+        generatePrime: (...args: any[]) => Reflect.apply(native.generatePrime, crypto, args),
+        verify: (...args: any[]) => Reflect.apply(native.verify, crypto, args),
         constants: crypto.constants
     } as unknown as Natives
     //The key objects made here; the CryptoKeys made here, which node:crypto reads as their key objects
@@ -411,6 +429,35 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const type: string = (key as { type: string }).type
         if (type !== 'private' && (kind === 'private' || type !== 'public')) throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${type}, expected ${kind === 'private' ? 'private' : 'private or public'}.`)
         return key as Implementations.NativeSigningKey
+    }
+    //DSA with the runtime's keys where the runtime reads them and signs and generates none (Bun): known by a check of
+    //a signature of the runtime, the first time a key may be one
+    let dsaVerified: boolean | undefined
+    const runtimeLacksDsa = (): boolean => !(dsaVerified ??= implementation().runtimeVerifiesDsa(natives))
+    const dsaKey = (given: unknown, kind: 'private' | 'public'): Implementations.NativeSigningKey | undefined => {
+        const input: unknown = unwrapCryptoKey(given)
+        const keyObject: unknown = input instanceof crypto.KeyObject ? input : input !== null && typeof input === 'object' && (input as { key?: unknown }).key instanceof crypto.KeyObject ? (input as { key: unknown }).key : undefined
+        if (keyObject ? (keyObject as { asymmetricKeyType?: string }).asymmetricKeyType !== 'dsa' : !mayBeDsaKey(input)) return undefined
+        if (!runtimeLacksDsa()) return undefined
+        let key: Implementations.NativeSigningKey
+        try {
+            key = runtimeKey(input, kind)
+        } catch {
+            //The runtime gives the errors of the input
+            return undefined
+        }
+        return key.asymmetricKeyType === 'dsa' ? key : undefined
+    }
+    //The digest of a DSA signature: a name of no digest refused at once, as Node.js refuses it (its job is not made)
+    const dsaDigestOf = (algorithm: string, data: Uint8Array): Buffer => {
+        let hash: HashLike
+        try {
+            hash = crypto.createHash(algorithm)
+        } catch {
+            throw nodeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${algorithm}`)
+        }
+        hash.update(data)
+        return hash.digest()
     }
     const digestOf = (algorithm: string, data: Uint8Array): Buffer => {
         const hash: HashLike = crypto.createHash(algorithm)
@@ -608,12 +655,14 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     }
     crypto.generateKeyPairSync = shaped(native.generateKeyPairSync, (self: unknown, args: any[]): unknown => {
         if (generatesInJavaScript(args[0], args[1])) return implementation().generateKeyPairSync(args[0], args[1], natives, keyObject)
+        if (args[0] === 'dsa' && runtimeLacksDsa()) return implementation().generateDsaKeyPairSyncHere(args[1], natives)
         if (encryptsHere(args[1])) return implementation().generateRuntimeKeyPairSync(args[0], args[1], natives)
         return Reflect.apply(native.generateKeyPairSync, self, args)
     })
     crypto.generateKeyPair = shaped(native.generateKeyPair, (self: unknown, args: any[]): unknown => {
         const options: unknown = typeof args[1] === 'function' ? undefined : args[1]
         if (generatesInJavaScript(args[0], options)) return implementation().generateKeyPair(args[0], args[1], args[2], natives, keyObject)
+        if (args[0] === 'dsa' && runtimeLacksDsa()) return implementation().generateDsaKeyPairHere(args[1], args[2], natives)
         if (encryptsHere(options)) return implementation().generateRuntimeKeyPair(args[0], args[1], args[2], natives)
         return Reflect.apply(native.generateKeyPair, self, args)
     })
@@ -645,7 +694,8 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     crypto.sign = shaped(native.sign, (self: unknown, args: any[]): unknown => served((): unknown => {
         const [algorithm, data, given, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
-        if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.sign, self, args)
+        const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'private') : undefined
+        if (!lacking && !dsa && !mayBeOurs(given)) return Reflect.apply(native.sign, self, args)
         const key: unknown = unwrapCryptoKey(given)
         if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
         if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
@@ -654,15 +704,26 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const options: Implementations.SignatureOptions = signatureOptions(key)
         const material: KeyMaterial | undefined = materialOf(key, 'consumePrivate')
         if (material) return deliver(callback, (): Buffer => implementation().signData(natives, algorithm, bytes, material, options))
-        if (!lacking) return Reflect.apply(native.sign, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
-        const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'private')
+        //A DSA key of an input read here (encrypted with a cipher the runtime lacks)
+        const dsaHere: Implementations.NativeSigningKey | undefined = dsa ?? (lacking ? undefined : dsaKey(given, 'private'))
+        if (!lacking && !dsaHere) return Reflect.apply(native.sign, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
+        const runtime: Implementations.NativeSigningKey = dsaHere ?? runtimeKey(key, 'private')
+        if (runtime.asymmetricKeyType === 'dsa' && runtimeLacksDsa()) {
+            const name: string = algorithm ?? 'sha256'
+            const digest: Buffer = dsaDigestOf(name, bytes)
+            return deliver(callback, (): Buffer => {
+                implementation().checkDsaDigest(natives, name)
+                return implementation().dsaSignDigest(natives, implementation().dsaKeyOf(runtime), digest, options.dsaEncoding)
+            })
+        }
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): Buffer => implementation().nativeSignDigest(natives, runtime, hash, options, true))
     }))
     crypto.verify = shaped(native.verify, (self: unknown, args: any[]): unknown => served((): unknown => {
         const [algorithm, data, given, signature, callback] = args
         const lacking: boolean = lacksDigest(algorithm)
-        if (!lacking && !mayBeOurs(given)) return Reflect.apply(native.verify, self, args)
+        const dsa: Implementations.NativeSigningKey | undefined = !lacking && !mayBeOurs(given) ? dsaKey(given, 'public') : undefined
+        if (!lacking && !dsa && !mayBeOurs(given)) return Reflect.apply(native.verify, self, args)
         const key: unknown = unwrapCryptoKey(given)
         if (algorithm != null && typeof algorithm !== 'string') throw invalidArgType('algorithm', 'of type string', algorithm)
         if (callback !== undefined && typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
@@ -672,8 +733,17 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         const signatureBytes: Uint8Array = new Uint8Array(signature.buffer, signature.byteOffset, signature.byteLength)
         const material: KeyMaterial | undefined = materialOf(key, 'consumePublic')
         if (material) return deliver(callback, (): boolean => implementation().verifyData(natives, algorithm, bytes, material, signatureBytes, options))
-        if (!lacking) return Reflect.apply(native.verify, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
-        const runtime: Implementations.NativeSigningKey = runtimeKey(key, 'public')
+        const dsaHere: Implementations.NativeSigningKey | undefined = dsa ?? (lacking ? undefined : dsaKey(given, 'public'))
+        if (!lacking && !dsaHere) return Reflect.apply(native.verify, self, [algorithm, data, runtimeInput(given), ...args.slice(3)])
+        const runtime: Implementations.NativeSigningKey = dsaHere ?? runtimeKey(key, 'public')
+        if (runtime.asymmetricKeyType === 'dsa' && runtimeLacksDsa()) {
+            const name: string = algorithm ?? 'sha256'
+            const digest: Buffer = dsaDigestOf(name, bytes)
+            return deliver(callback, (): boolean => {
+                implementation().checkDsaDigest(natives, name)
+                return implementation().dsaVerifyDigest(implementation().dsaKeyOf(runtime), digest, signatureBytes, options.dsaEncoding)
+            })
+        }
         const hash: Buffer = digestOf(algorithm, bytes)
         return deliver(callback, (): boolean => implementation().nativeVerifyDigest(natives, runtime, hash, signatureBytes, options, true))
     }))
@@ -687,10 +757,11 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
         return {lacking: lacking, args: lacking ? ['sha256', ...args.slice(1)] : args}
     }
     const register = (object: object, algorithm: string, lacking: boolean): object => {
-        //A key made here may sign or check what it is given: a PEM given to sign() is read there
+        //A key made here may sign or check what it is given: a PEM given to sign() is read there (SHAKE of its
+        //default length, without the deprecation of its creation without one: OpenSSL refuses its digest, see finish)
         let hash: HashLike | undefined
         try {
-            hash = crypto.createHash(algorithm)
+            hash = crypto.createHash(algorithm, xofLength(algorithm))
         } catch {
             //A name the hashes do not take: no key made here signs with it
         }
@@ -735,43 +806,58 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             return undefined
         })
     }
-    //The digest, once: the state of the object is spent then, as OpenSSL spends it
+    //The digest, once: the state of the object is spent then, as OpenSSL spends it; OpenSSL's final of the digest of an
+    //XOF (SHAKE) fails, whatever the key
     const finish = (entry: SignEntry | undefined): Uint8Array => {
         if (!entry?.hash) throw jsKeyRefused('a Sign or Verify object not created by crypto.createSign() or crypto.createVerify()')
         if (entry.finished) throw notInitialised()
         entry.finished = true
-        return entry.hash.digest()
+        const digest: Uint8Array = entry.hash.digest()
+        if (xofLength(entry.algorithm)) throw nodeError(Error, 'ERR_OSSL_CRYPTO_MALLOC_FAILURE', 'error:078C0100:common libcrypto routines::malloc failure')
+        return digest
     }
     const signsInOneShot = (material: KeyMaterial | undefined, runtime: Implementations.NativeSigningKey | undefined): boolean => material ? material.kind === 'ed448' : runtime!.asymmetricKeyType === 'ed25519' || runtime!.asymmetricKeyType === 'ed448'
     //Whether an object signs or checks here whatever its key: on a digest the runtime lacks, or once it did here
     const ours = (entry: SignEntry | undefined): boolean => !!entry && (!!entry.carrier || !!entry.finished)
     patchMethod(signPrototype, 'sign', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
         const [given, encoding] = args
-        if (!ours(entry) && (!given || !mayBeOurs(given))) return undefined
+        const dsa: Implementations.NativeSigningKey | undefined = !ours(entry) && given && !mayBeOurs(given) ? dsaKey(given, 'private') : undefined
+        if (!ours(entry) && !dsa && (!given || !mayBeOurs(given))) return undefined
         if (!given) throw nodeError(Error, 'ERR_CRYPTO_SIGN_KEY_REQUIRED', 'No key provided to sign')
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePrivate')
-        if (!material && !ours(entry)) return {args: [runtimeInput(given), ...args.slice(1)]}
-        const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : runtimeKey(options, 'private')
+        const dsaHere: Implementations.NativeSigningKey | undefined = dsa || (!material && !ours(entry) ? dsaKey(given, 'private') : undefined)
+        if (!material && !ours(entry) && !dsaHere) return {args: [runtimeInput(given), ...args.slice(1)]}
+        const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : dsaHere || runtimeKey(options, 'private')
         const optionsOf: Implementations.SignatureOptions = signatureOptions(options)
         if (signsInOneShot(material, runtime)) throw oneShotOnly()
         const hash: Uint8Array = finish(entry)
+        if (runtime?.asymmetricKeyType === 'dsa' && runtimeLacksDsa()) {
+            implementation().checkDsaDigest(natives, entry!.algorithm)
+            return {value: encoded(implementation().dsaSignDigest(natives, implementation().dsaKeyOf(runtime), hash, optionsOf.dsaEncoding), encoding)}
+        }
         const signature: Buffer = material ? implementation().signDigest(natives, material, hash, optionsOf, entry?.algorithm) : implementation().nativeSignDigest(natives, runtime!, hash, optionsOf, false)
         return {value: encoded(signature, encoding)}
     }))
     patchMethod(verifyPrototype, 'verify', signs, (self: object, entry: SignEntry | undefined, args: any[]): MethodResult => served((): MethodResult => {
         const [given, signature, encoding] = args
-        if (!ours(entry) && !mayBeOurs(given)) return undefined
+        const dsa: Implementations.NativeSigningKey | undefined = !ours(entry) && !mayBeOurs(given) ? dsaKey(given, 'public') : undefined
+        if (!ours(entry) && !dsa && !mayBeOurs(given)) return undefined
         const options: unknown = unwrapCryptoKey(given)
         const material: KeyMaterial | undefined = materialOf(options, 'consumePublic')
-        if (!material && !ours(entry)) return {args: [runtimeInput(given), ...args.slice(1)]}
-        const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : runtimeKey(options, 'public')
+        const dsaHere: Implementations.NativeSigningKey | undefined = dsa || (!material && !ours(entry) ? dsaKey(given, 'public') : undefined)
+        if (!material && !ours(entry) && !dsaHere) return {args: [runtimeInput(given), ...args.slice(1)]}
+        const runtime: Implementations.NativeSigningKey | undefined = material ? undefined : dsaHere || runtimeKey(options, 'public')
         const optionsOf: Implementations.SignatureOptions = signatureOptions(options)
         const signatureBytes: Uint8Array = bytesOf(signature, 'signature', encoding)
         if (signsInOneShot(material, runtime)) throw oneShotOnly()
         implementation().checkVerifyObjectSignature(material, runtime, signatureBytes, optionsOf)
         const hash: Uint8Array = finish(entry)
         try {
+            if (runtime?.asymmetricKeyType === 'dsa' && runtimeLacksDsa()) {
+                implementation().checkDsaDigest(natives, entry!.algorithm)
+                return {value: implementation().dsaVerifyDigest(implementation().dsaKeyOf(runtime), hash, signatureBytes, optionsOf.dsaEncoding)}
+            }
             return {value: material ? implementation().verifyDigest(natives, material, hash, signatureBytes, optionsOf, entry?.algorithm) : implementation().nativeVerifyDigest(natives, runtime!, hash, signatureBytes, optionsOf, false)}
         } catch (error) {
             //Where OpenSSL refuses the options (padding, salt length, digest), a Verify object gives false (VerifyFinal

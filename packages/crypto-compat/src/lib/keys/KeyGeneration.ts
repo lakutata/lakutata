@@ -10,6 +10,7 @@ import {digestName, type JsCurve, type KeyMaterial, type PssParameters, readRsaP
 import {checkCipherKnown, type KeyEncryptionNatives} from './KeyEncryption.js'
 import {type KeyEncoding, parsePrivateKeyEncoding, parsePublicKeyEncoding} from './KeyEncodings.js'
 import {encodedPrivateKey, exportKey} from './JsKeys.js'
+import {type DsaNatives, generateDsaKeyPair, generateDsaKeyPairSync} from './Dsa.js'
 
 /**
  * The natives of the runtime the generation uses: its RSA keys and its digests
@@ -305,5 +306,69 @@ export function generateRuntimeKeyPair(type: unknown, options: unknown, callback
             return done(failure as Error)
         }
         done(null, publicKey, encoded)
+    })
+}
+
+/**
+ * The checks of a generation of DSA (createJob of keygen.js): the encodings, the options, the lengths
+ * @param options
+ */
+function dsaJob(options: unknown): { encodings: { publicKey?: KeyEncoding, privateKey?: KeyEncoding }, modulusLength: number, divisorLength: number } {
+    const encodings = encodingsOf('dsa', options as Record<string, unknown> | undefined)
+    const given: Record<string, unknown> = validateObject(options, 'options')
+    const modulusLength: number = validateInteger(given.modulusLength, 'options.modulusLength', 0, 4294967295)
+    const divisorLength: number = given.divisorLength == null ? -1 : validateInteger(given.divisorLength, 'options.divisorLength', 0, 2147483647)
+    return {encodings: encodings, modulusLength: modulusLength, divisorLength: divisorLength}
+}
+
+/**
+ * The keys of a pair of the runtime, encoded by the runtime when asked
+ * @param pair
+ * @param encodings
+ */
+function encodedPair(pair: { publicKey: unknown, privateKey: unknown }, encodings: { publicKey?: KeyEncoding, privateKey?: KeyEncoding }): { publicKey: unknown, privateKey: unknown } {
+    const encode = (key: unknown, encoding: KeyEncoding | undefined): unknown => encoding
+        ? (key as { export(options: object): unknown }).export(encoding.format === 'jwk' ? {format: 'jwk'} : {format: encoding.format, type: encoding.type, cipher: encoding.cipher, passphrase: encoding.passphrase})
+        : key
+    return {publicKey: encode(pair.publicKey, encodings.publicKey), privateKey: encode(pair.privateKey, encodings.privateKey)}
+}
+
+/**
+ * Generate a DSA key pair of the runtime, which does not generate it itself (see Dsa.ts), as
+ * `crypto.generateKeyPairSync('dsa', options)` does
+ * @param options
+ * @param natives
+ */
+export function generateDsaKeyPairSyncHere(options: unknown, natives: DsaNatives): { publicKey: unknown, privateKey: unknown } {
+    const job = dsaJob(options)
+    return encodedPair(generateDsaKeyPairSync(natives, job.modulusLength, job.divisorLength), job.encodings)
+}
+
+/**
+ * Generate a DSA key pair of the runtime, which does not generate it itself, as `crypto.generateKeyPair('dsa', options,
+ * callback)` does: the arguments checked at once, the callback called with the pair, or with the error of OpenSSL for
+ * the lengths
+ * @param options
+ * @param callback
+ * @param natives
+ */
+export function generateDsaKeyPairHere(options: unknown, callback: unknown, natives: DsaNatives & KeyEncryptionNatives): void {
+    if (typeof options === 'function') {
+        callback = options
+        options = undefined
+    }
+    if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
+    const job = dsaJob(options)
+    if (job.encodings.privateKey?.cipher !== undefined) checkCipherKnown(natives, job.encodings.privateKey.cipher)
+    const done = callback as (error: Error | null, publicKey?: unknown, privateKey?: unknown) => void
+    generateDsaKeyPair(natives, job.modulusLength, job.divisorLength, (error: Error | null, pair?: { publicKey: unknown, privateKey: unknown }): void => {
+        if (error) return done(error)
+        let encoded: { publicKey: unknown, privateKey: unknown }
+        try {
+            encoded = encodedPair(pair!, job.encodings)
+        } catch (failure) {
+            return done(failure as Error)
+        }
+        done(null, encoded.publicKey, encoded.privateKey)
     })
 }

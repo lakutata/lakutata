@@ -77,6 +77,33 @@ function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: LacksKeyC
 }
 
 /**
+ * The DER of the object identifier of DSA keys (1.2.840.10040.4.1)
+ */
+const DSA: Buffer = Buffer.from('06072a8648ce380401', 'hex')
+
+/**
+ * Whether key data, or the key data of options, may be a DSA key: DER or a PEM block holding its identifier, a PEM
+ * block of OpenSSL's traditional DSA keys, or an encrypted key (its type known once decrypted)
+ * @param input
+ */
+export function mayBeDsaKey(input: unknown): boolean {
+    const isOptions: boolean = input !== null && typeof input === 'object' && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer)
+    const options: Record<string, unknown> = isOptions ? input as Record<string, unknown> : {}
+    if (isOptions && options.format === 'jwk') return false
+    const data: unknown = isOptions ? options.key : input
+    const encoding: unknown = isOptions && options.format === 'der' ? options.encoding : undefined
+    const bytes: Buffer | undefined = typeof data === 'string' && typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8' && encoding !== 'latin1' ? Buffer.from(data, encoding as BufferEncoding) : bufferOf(data)
+    if (!bytes) return false
+    if (bytes.includes(DSA) || bytes.subarray(0, 32).includes(PBES2)) return true
+    const text: string = bytes.subarray(0, 64 * 1024).toString('latin1')
+    if (/-----BEGIN (DSA PRIVATE KEY|ENCRYPTED PRIVATE KEY)-----/.test(text)) return true
+    for (const block of text.matchAll(/-----BEGIN [A-Z0-9 ]+-----([\s\S]*?)-----END/g)) {
+        if (Buffer.from(block[1].replace(/^[\w-]+:.*$/gm, ''), 'base64').includes(DSA)) return true
+    }
+    return false
+}
+
+/**
  * Whether an input of a key (to createPrivateKey, createPublicKey, sign, verify…) may be of a type implemented in
  * JavaScript, or encrypted with a cipher the runtime lacks: a key object of the package, or data which may be such a
  * key, or a JWK of Ed448, X448 or EC on a curve the runtime lacks (secp256k1, or one Node.js refuses with its error)

@@ -4,6 +4,7 @@
  * JavaScript on the native RSA operation, with the restrictions of the key)
  */
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
+import {dsaKeyOf, dsaSignatureLength} from './Dsa.js'
 import {invert, mod} from '../../vendor/noble-curves/abstract/modular.js'
 import {jsDigest} from '../hashes/HashTable.js'
 import {ed448, nistCurve, WEIERSTRASS} from './Curves.js'
@@ -520,6 +521,7 @@ export function checkVerifyObjectSignature(material: KeyMaterial | undefined, ke
     let size: number | undefined
     if (material) size = material.kind === 'ec' && !material.sm2 ? CURVES[material.curve as JsCurve].size : undefined
     else if (key?.asymmetricKeyType === 'ec') size = NIST_SIZES[key.asymmetricKeyDetails?.namedCurve ?? '']
+    else if (key?.asymmetricKeyType === 'dsa') size = dsaSignatureLength(dsaKeyOf(key)) / 2
     if (size !== undefined && signature.length !== size * 2) malformedSignature(true)
 }
 
@@ -626,9 +628,19 @@ export function nativeSignDigest(natives: SignatureNatives, key: NativeSigningKe
         }
         case 'ed25519':
             throw nativeKeyRefusesDigest(oneShot)
+        case 'dsa':
+            //DSA takes SHA-1, SHA-2 and SHA-3 alone
+            throw digestNotAllowed()
         default:
             throw notSupportedForKeyType()
     }
+}
+
+/**
+ * The error of OpenSSL for a digest a type of key does not take
+ */
+function digestNotAllowed(): Error {
+    return nodeError(Error, 'ERR_OSSL_DIGEST_NOT_ALLOWED', 'error:1C8000AE:Provider routines::digest not allowed')
 }
 
 /**
@@ -677,6 +689,9 @@ export function nativeVerifyDigest(natives: SignatureNatives, key: NativeSigning
         }
         case 'ed25519':
             throw nativeKeyRefusesDigest(oneShot)
+        case 'dsa':
+            if (!oneShot) return false
+            throw digestNotAllowed()
         default:
             throw notSupportedForKeyType()
     }
