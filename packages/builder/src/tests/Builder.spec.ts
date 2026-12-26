@@ -363,6 +363,42 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
         }
     })
 
+    it('bundles compatCrypto(): its copy where the runtime of the bundle lacks the algorithms (Bun), without node_modules; node:crypto itself in the executables', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-compat-'))
+        const run: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-compat-run-'))
+        try {
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            mkdirSync(path.join(application, 'node_modules', '@lakutata'), {recursive: true})
+            symlinkSync(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), path.join(application, 'node_modules', '@lakutata', 'crypto-compat'), 'dir')
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'compat', version: '1.0.0', main: 'build/index.js', type: 'module'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), `import crypto from 'node:crypto'
+import {compatCrypto} from '@lakutata/crypto-compat/compat'
+const compat = compatCrypto()
+const pair = compat.generateKeyPairSync('ed448')
+const sm2 = compat.generateKeyPairSync('ec', {namedCurve: 'SM2'})
+console.log(JSON.stringify({
+    verified: compat.verify(null, Buffer.from('m'), pair.publicKey, compat.sign(null, Buffer.from('m'), pair.privateKey)),
+    sm3: compat.createHash('sm3').update('abc').digest('hex'),
+    exported: compat.exportKey(sm2.privateKey, {type: 'pkcs8', format: 'pem', cipher: 'sm4-cbc', passphrase: 'pw'}).startsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----'),
+    contained: Object.getPrototypeOf(pair.privateKey) !== Object.getPrototypeOf(crypto.generateKeyPairSync('ed25519').privateKey)
+}))
+`)
+            const expected = (contained: boolean): Record<string, unknown> => ({verified: true, sm3: '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', exported: true, contained: contained})
+            //The bundle, alone in a directory, run by Node.js (node:crypto itself) and by Bun (the copy)
+            const bundle = await bundleProject({project: application})
+            const copied: string = path.join(run, path.basename(bundle.outfile))
+            writeFileSync(copied, readFileSync(bundle.outfile))
+            assert.deepStrictEqual(JSON.parse(execFileSync(process.execPath, [copied], {cwd: run}).toString()), expected(false))
+            assert.deepStrictEqual(JSON.parse(execFileSync((await builderBun()).command, [copied], {cwd: run}).toString()), expected(true))
+            //The executable: node:crypto patched, compatCrypto() is it
+            const result = await buildExecutable({project: application})
+            assert.deepStrictEqual(JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString()), expected(false))
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+            rmSync(run, {recursive: true, force: true})
+        }
+    })
+
     it('gives the executables the WebCrypto of Ed448, X448 and AES-OCB with the results of Node.js, on the natives of Bun', {skip: NO_BUN || (typeof (globalThis as { SubtleCrypto?: { supports?: unknown } }).SubtleCrypto?.supports !== 'function' && 'the WebCrypto of Node.js 24')}, async (): Promise<void> => {
         //The scenarios of the tests of @lakutata/crypto-compat, which run them through its patch in Node.js
         const support: WebCryptoSupport = await import(pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), 'dist', 'esm', 'tests', 'support', 'WebCryptoScenarios.js')).href)

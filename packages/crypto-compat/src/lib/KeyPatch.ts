@@ -296,6 +296,19 @@ function methodDescriptor<T>(prototype: object, name: PropertyKey, map: WeakMap<
 }
 
 /**
+ * An RSA key (1024 bits, PKCS #8) and a ciphertext whose PKCS #1 v1.5 padding is wrong: a runtime with the implicit
+ * rejection of OpenSSL 3.2 decrypts it into a message; one without it (Electron) throws, as Bun, which refuses the padding
+ */
+const PKCS1_PROBE_KEY: string = 'MIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBAN0s/fKV9CD3JamVzCAt93BC7OP7wbXwlbMmVVLNLYDtL5wJRGJV+DHK3Zb6Rqm9TcIX' +
+    'zR6Q7r79cObM7W/j+1xQ1E0N4srt+8/GQI90S1Sts3/CnTfn78uhyAFhHkLMFW7ZcAmZdgrZvH8D8V8PsWJzK/OdmArz08UJf/UdVTHLAgMBAAECgYAg' +
+    'pQhiasGar//OFP8I7N/toOMoDzubKARgadMEIqaJtfhl9nQyc2/roX6tTwlo+jjk4fBzh37Fj9C/MBYHgsXRpwN5aorljed2FWbpj3bd8Vfzy6bdLz+Y' +
+    'yuoQqVsM1gprUDaVY482U4rVzUNoPMZp1ICtiA3J3QRG3fj50FWa2QJBAPpHQau57a4YsoL7hFiK7E6hcqXsdKmtTn/6YzrSeCkugXOBgBkGUPZj6LBG' +
+    'ydVaIJ+n9ClrolGsH+Fo/0N04T8CQQDiO2nq3yfO05RVlXkJKVvY/92kwhoSwaCpXOLlRzU8lHpqaDxTI2Bcr4shHKK4bmzBX5SeuK15ofHmU8iWRcB1' +
+    'AkBRAJz9knidnzqvb+4eph/jNxefIg+EFyZP/178W8AuO/IDy0cFUmkDxcQ6wT5zwe7LHZXFjiOD4XyT/OKZF4wLAkAKJvpo1NzXdj043f1RgO6jPVA3' +
+    '/ZHn95J7JzTzbw+fiVY5AjZ60KKZZjNLKBrRRftRbjWgLc9zHuZZHLdqrvSlAkEAzoO1fAGe9KY9SNoPUKpUvYOe6BJ++JlQ5SUW5MCdhgMAB098UYiS' +
+    'aTHRwlbKq4gPKXyFzG9Dzm8DA0g1uPc6sw=='
+
+/**
  * The options of the patch of the keys
  */
 export interface KeyPatchOptions {
@@ -1007,11 +1020,35 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //with the runtime's keys; the other paddings take no digest of OAEP and are given to the runtime with another,
     //which OpenSSL treats alike
     const OAEP: number = crypto.constants.RSA_PKCS1_OAEP_PADDING
-    //The decryption of PKCS #1 v1.5 where the runtime refuses it (Bun, for the attack of Marvin): with the implicit
-    //rejection of OpenSSL, once the runtime refused it
+    //The decryption of PKCS #1 v1.5 where the runtime refuses it (Bun, for the attack of Marvin) or decrypts it without
+    //the implicit rejection of OpenSSL (Electron: an error of a wrong padding), with that implicit rejection: whether
+    //the runtime has it, tried once
     const PKCS1: number = crypto.constants.RSA_PKCS1_PADDING
-    let pkcs1Refused: boolean = false
-    const refusesPkcs1 = (error: unknown): boolean => (error as { code?: unknown })?.code === 'ERR_INVALID_ARG_VALUE' && String((error as { message?: unknown }).message).includes('RSA_PKCS1_PADDING')
+    let pkcs1Here: boolean | undefined
+    const decryptsPkcs1Here = (): boolean => {
+        if (pkcs1Here === undefined) {
+            try {
+                const ciphertext: Buffer = Buffer.alloc(128)
+                ciphertext[127] = 2
+                pkcs1Here = !Buffer.isBuffer(Reflect.apply(native.privateDecrypt, crypto, [{key: Buffer.from(PKCS1_PROBE_KEY, 'base64'), format: 'der', type: 'pkcs8', padding: PKCS1}, ciphertext]))
+            } catch {
+                pkcs1Here = true
+            }
+        }
+        return pkcs1Here
+    }
+    //The options the paddings other than OAEP give the runtime: without the digest and the label of OAEP, which
+    //OpenSSL ignores there and BoringSSL refuses (Electron)
+    //Whether the runtime takes a name of a digest (as OpenSSL looks up the digest of OAEP)
+    const digestKnown = (name: string): boolean => {
+        try {
+            crypto.createHash(name, name.toLowerCase().includes('shake') ? {outputLength: 16} : undefined)
+            return true
+        } catch {
+            return false
+        }
+    }
+    const withoutOaep = (options: unknown): object => Object.create(runtimeInput(options) as object, {oaepHash: {value: undefined, enumerable: true, writable: true, configurable: true}, oaepLabel: {value: undefined, enumerable: true, writable: true, configurable: true}})
     for (const name of ['publicEncrypt', 'privateDecrypt', 'privateEncrypt', 'publicDecrypt'] as const) {
         const operation: AnyFunction = native[name]
         const decrypts: boolean = name === 'privateDecrypt'
@@ -1024,23 +1061,26 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
             }
             const oaepHash: unknown = options !== null && typeof options === 'object' ? (options as { oaepHash?: unknown }).oaepHash : undefined
             const carrier = (): unknown => Reflect.apply(operation, self, [Object.create(runtimeInput(options) as object, {oaepHash: {value: 'sha256', enumerable: true, writable: true, configurable: true}}), ...args.slice(1)])
-            const pkcs1Padding: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
-            if (decrypts && pkcs1Padding !== undefined && uint32(pkcs1Padding) === PKCS1) {
-                if (!pkcs1Refused) {
-                    try {
-                        return lacksDigest(oaepHash) ? carrier() : Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
-                    } catch (error) {
-                        if (!refusesPkcs1(error)) throw error
-                        pkcs1Refused = true
-                    }
-                }
+            const given: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
+            //The padding, or the default one (options.padding || defaultPadding, as rsaFunctionFor of Node.js reads it):
+            //OAEP for publicEncrypt and privateDecrypt, PKCS #1 v1.5 for the others
+            const usedPadding: number = given ? uint32(given) : name === 'publicEncrypt' || decrypts ? OAEP : PKCS1
+            //The encryption and decryption with a padding other than OAEP: Node.js checks the digest and the label of
+            //OAEP, then ignores them (BoringSSL refuses them: Electron); given to the runtime without them once they are
+            //valid, as they are otherwise (its own checks give the errors of Node.js). privateEncrypt and publicDecrypt
+            //refuse a digest of OAEP (the carrier, below)
+            if ((name === 'publicEncrypt' || decrypts) && usedPadding !== OAEP) {
+                const {oaepLabel} = options !== null && typeof options === 'object' ? options as { oaepLabel?: unknown } : {oaepLabel: undefined}
+                const valid: boolean = (oaepHash === undefined || (typeof oaepHash === 'string' && (lacksDigest(oaepHash) || digestKnown(oaepHash)))) &&
+                    (oaepLabel === undefined || typeof oaepLabel === 'string' || ArrayBuffer.isView(oaepLabel) || oaepLabel instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && oaepLabel instanceof SharedArrayBuffer))
+                const runtimeOptions: unknown = !valid ? runtimeInput(options) : oaepHash !== undefined || oaepLabel !== undefined ? withoutOaep(options) : runtimeInput(options)
+                if (!(valid && decrypts && usedPadding === PKCS1 && decryptsPkcs1Here())) return Reflect.apply(operation, self, [runtimeOptions, ...args.slice(1)])
                 const key: Implementations.NativeSigningKey = runtimeKey(options, 'private')
                 const data: Uint8Array = bytesOf(buffer, 'buffer', (options as { encoding?: string }).encoding)
                 if (key.asymmetricKeyType !== 'rsa') throw nodeError(Error, 'ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE', 'error:03000096:digital envelope routines::operation not supported for this keytype')
                 return implementation().pkcs1Decrypt(natives, key, data)
             }
             if (!lacksDigest(oaepHash)) return Reflect.apply(operation, self, [runtimeInput(options), ...args.slice(1)])
-            //The default paddings: OAEP for publicEncrypt and privateDecrypt, PKCS #1 v1.5 for the others
             const {padding, oaepLabel, encoding} = options as { padding?: unknown, oaepLabel?: unknown, encoding?: string }
             if ((name !== 'publicEncrypt' && !decrypts) || uint32(padding || OAEP) !== OAEP) return carrier()
             const key: Implementations.NativeSigningKey = runtimeKey(options, decrypts ? 'private' : 'public')

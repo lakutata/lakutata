@@ -59,11 +59,15 @@ describe('compatCrypto()', (): void => {
         assert.strictEqual(Object.getPrototypeOf(pair.privateKey), Object.getPrototypeOf(crypto.generateKeyPairSync('ed448').privateKey))
     })
 
-    it('changes nothing of node:crypto, of the prototypes of the runtime and of its globals, contained (in this process)', (): void => {
+    it('changes nothing of node:crypto, of the prototypes of the runtime and of its globals, contained (in this process)', async (): Promise<void> => {
         const snapshot: (crypto: unknown, util: unknown, threads: unknown) => { entries: unknown[] } = new Function(`return ${SNAPSHOT_SOURCE}`)()
         const compare: (before: unknown, after: unknown) => string[] = new Function(`return ${COMPARE_SOURCE}`)()
         const uses: (compat: CompatCrypto, crypto: unknown) => Record<string, unknown> = new Function(`return ${USES_SOURCE}`)()
         const before = snapshot(crypto, util, threads)
+        //No warning (the copy reads every member of node:crypto, its getters too)
+        const warnings: string[] = []
+        const warned = (warning: Error): void => void warnings.push(`${warning.name} ${(warning as { code?: string }).code} ${warning.message}`)
+        process.on('warning', warned)
         //Contained here, though Node.js has the algorithms: its keys made in JavaScript (the routing of the patch)
         const compat: CompatCrypto = containedCrypto()
         const results: Record<string, unknown> = uses(compat, crypto)
@@ -78,6 +82,9 @@ describe('compatCrypto()', (): void => {
         assert.strictEqual(ed448.privateKey.asymmetricKeyType, 'ed448')
         assert.ok(ed448.publicKey.equals(compat.createPublicKey({key: compat.exportKey(ed448.publicKey, {type: 'spki', format: 'der'}) as Buffer, format: 'der', type: 'spki'})))
         assert.deepStrictEqual(compare(before, snapshot(crypto, util, threads)), [])
+        await new Promise((resolve): void => void setImmediate(resolve))
+        process.off('warning', warned)
+        assert.deepStrictEqual(warnings, [])
     })
 
     it('changes nothing of node:crypto, of the prototypes and of the globals of Bun and Electron, and has their algorithms', {skip: !runtimes().length && 'neither Bun nor Electron on this machine'}, (): void => {
@@ -90,6 +97,8 @@ describe('compatCrypto()', (): void => {
 import util from 'node:util'
 import threads from 'node:worker_threads'
 import 'node:stream'
+const warnings = []
+process.on('warning', (warning) => warnings.push(warning.name + ' ' + warning.code + ' ' + warning.message))
 const snapshot = ${SNAPSHOT_SOURCE}
 const compare = ${COMPARE_SOURCE}
 const uses = ${USES_SOURCE}
@@ -97,14 +106,16 @@ const before = snapshot(crypto, util, threads)
 const {compatCrypto} = await import(${JSON.stringify(compatModule)})
 const compat = compatCrypto()
 const results = uses(compat, crypto)
-console.log(JSON.stringify({results, differences: compare(before, snapshot(crypto, util, threads)), contained: compat.createHash !== crypto.createHash && Object.getPrototypeOf(compat.generateKeyPairSync('ed448').privateKey) !== Object.getPrototypeOf(crypto.generateKeyPairSync('ed25519').privateKey)}))
+await new Promise((resolve) => setTimeout(resolve, 20))
+console.log(JSON.stringify({warnings, results, differences: compare(before, snapshot(crypto, util, threads)), contained: compat.createHash !== crypto.createHash && Object.getPrototypeOf(compat.generateKeyPairSync('ed448').privateKey) !== Object.getPrototypeOf(crypto.generateKeyPairSync('ed25519').privateKey)}))
 process.exit(0)
 `)
             for (const runtime of runtimes()) {
                 const child = spawnSync(runtime.command, [script], {env: runtime.env, encoding: 'utf8', timeout: 120000})
                 const line: string | undefined = child.stdout.split('\n').find((entry: string): boolean => entry.startsWith('{'))
                 assert.ok(line, `${runtime.name}: ${child.stdout}${child.stderr}`)
-                const {results, differences, contained} = JSON.parse(line)
+                const {warnings, results, differences, contained} = JSON.parse(line)
+                assert.deepStrictEqual(warnings, [], runtime.name)
                 const {checked, ...values} = results
                 assert.deepStrictEqual(values, EXPECTED, runtime.name)
                 //Where the runtime lacks the algorithm, nothing to check it by
