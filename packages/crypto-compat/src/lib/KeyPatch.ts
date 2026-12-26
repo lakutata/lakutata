@@ -14,7 +14,7 @@
  */
 import {shaped} from './Patch.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError} from './internal/NodeErrors.js'
-import {lackedDigest} from './hashes/HashTable.js'
+import {lackedKeyDigest} from './hashes/HashTable.js'
 import {cipherEntry} from './ciphers/CipherTable.js'
 import {RUNTIME_CIPHERS, RUNTIME_HASHES, runtimeList} from './internal/RuntimeLists.js'
 import {generatesInJavaScript, JS_CURVES, mayBeDsaKey, mayBeJsKey, namesJsAlgorithm} from './keys/Routing.js'
@@ -310,7 +310,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //The digests and the ciphers of the runtime itself (those the other patches recorded, or its lists)
     const runtimeDigests: Set<string> = runtimeList(crypto, RUNTIME_HASHES, (): string[] => Reflect.apply(native.getHashes, crypto, []))
     const runtimeCiphers: Set<string> = runtimeList(crypto, RUNTIME_CIPHERS, (): string[] => Reflect.apply(native.getCiphers, crypto, []))
-    const lacksDigest = (name: unknown): name is string => lackedDigest(name, runtimeDigests) !== undefined
+    const lacksDigest = (name: unknown): name is string => lackedKeyDigest(name, runtimeDigests) !== undefined
     //The ciphers the encoder of keys of the runtime refuses for a form though the runtime lists them (Bun lists AES in
     //ECB, CFB, OFB, CTR and GCM, and DES-EDE, and encrypts and reads no key with them): an export of a key of the
     //runtime tried once for each name and form

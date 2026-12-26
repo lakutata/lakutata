@@ -1,5 +1,5 @@
 /**
- * Seeded scenarios of the digests of the package (SM3), run by one evaluator through two node:crypto and compared:
+ * Seeded scenarios of the digests of the package (SM3, SHA-3, SHAKE, BLAKE2), run by one evaluator through two node:crypto and compared:
  * Node.js and the patch (in Node.js by the test of this package, the patch given a node:crypto whose getHashes()
  * leaves SM3 out; in an executable compiled by Bun by the test of the builder). Hash and Hmac objects (created in every
  * way, updated with strings and views in their encodings, digested, copied, written as streams), crypto.hash(),
@@ -110,7 +110,12 @@ export function hashScenarios(seed: number, count: number): HashScenario[] {
     const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]
     const bytes = (length: number): string => Buffer.from(Array.from({length: length}, (): number => Math.floor(random() * 256))).toString('hex')
-    const algorithms: unknown[] = ['sm3', 'SM3', 'RSA-SM3', 'rsa-sm3', 'sm3WithRSAEncryption', 'Sm3', '1.2.156.10197.1.401']
+    const sm3Names: unknown[] = ['sm3', 'SM3', 'RSA-SM3', 'rsa-sm3', 'sm3WithRSAEncryption', 'Sm3', '1.2.156.10197.1.401']
+    const otherNames: unknown[] = [
+        'sha3-224', 'sha3-256', 'SHA3-256', 'sha3-384', 'sha3-512', 'RSA-SHA3-256', 'id-rsassa-pkcs1-v1_5-with-sha3-512', '2.16.840.1.101.3.4.2.8',
+        'shake128', 'shake256', 'SHAKE128', 'shake-256', '2.16.840.1.101.3.4.2.11', 'shake128', 'shake256',
+        'blake2b512', 'BLAKE2b512', 'blake2b-512', 'blake2s256', 'blake2s-256', '1.3.6.1.4.1.1722.12.2.2.8'
+    ]
     const data = (): ScenarioValue => {
         const choice: number = random()
         if (choice < 0.3) return {text: pick(['abc', '', 'héllo wörld', '中文消息', 'a'.repeat(1 + Math.floor(random() * 200)), 'abcd'.repeat(16)])}
@@ -119,11 +124,12 @@ export function hashScenarios(seed: number, count: number): HashScenario[] {
         return pick<ScenarioValue>([{value: 5}, {value: null}, {value: {}}, {hex: '0102', view: 'ArrayBuffer'}, {value: [1, 2]}])
     }
     const encodings: unknown[] = [undefined, 'hex', 'base64', 'base64url', 'latin1', 'binary', 'buffer', 'utf8', 'ucs2', 'ascii', 'foo', '', 'HEX', 5]
-    const outputLength = (): unknown => random() < 0.85 ? undefined : pick([32, 16, 0, -1, 1.5, '32', 64, 4294967296])
+    const outputLength = (): unknown => random() < 0.7 ? undefined : pick([32, 16, 0, -1, 1.5, '32', 64, 4294967296, 20, 1, 100, 28, 48])
     const scenarios: HashScenario[] = []
     for (let index: number = 0; index < count; index++) {
         const make: HashScenario['make'] = pick(['createHash', 'createHash', 'createHash', 'createHmac', 'createHmac', 'Hash', 'newHash', 'Hmac', 'hash', 'hash'])
-        const algorithm: unknown = random() < 0.97 ? pick(algorithms) : pick([5, undefined])
+        //SM3 in half of them (the test of the builder keeps those)
+        const algorithm: unknown = random() < 0.97 ? pick(random() < 0.5 ? sm3Names : otherNames) : pick([5, undefined])
         const scenario: HashScenario = {make: make, algorithm: algorithm, steps: []}
         if (make === 'hash') {
             scenario.input = random() < 0.95 ? data() : {value: 5}

@@ -140,7 +140,7 @@ function lacking(what: string): Error {
  */
 function lackingCrypto(): Record<string, unknown> {
     const refused = (name: unknown): void => {
-        if (jsDigest(name)) throw Object.assign(new TypeError(`Invalid digest: ${name as string}`), {code: 'ERR_CRYPTO_INVALID_DIGEST'})
+        if (jsDigest(name) === 'sm3') throw Object.assign(new TypeError(`Invalid digest: ${name as string}`), {code: 'ERR_CRYPTO_INVALID_DIGEST'})
     }
     const refusing = (call: AnyFunction | undefined, position: number): AnyFunction | undefined => call && function (this: unknown, ...args: any[]): unknown {
         refused(args[position])
@@ -156,7 +156,7 @@ function lackingCrypto(): Record<string, unknown> {
         return Reflect.apply(call, this, args)
     }
     const encryption = (call: AnyFunction): AnyFunction => keyInput((options: unknown, buffer: unknown): unknown => {
-        if (options !== null && typeof options === 'object' && jsDigest((options as { oaepHash?: unknown }).oaepHash)) throw Object.assign(new Error('Invalid digest used'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST'})
+        if (options !== null && typeof options === 'object' && jsDigest((options as { oaepHash?: unknown }).oaepHash) === 'sm3') throw Object.assign(new Error('Invalid digest used'), {code: 'ERR_OSSL_EVP_INVALID_DIGEST'})
         //Bun refuses the decryption of PKCS #1 v1.5 (for the attack of Marvin)
         const padding: unknown = options !== null && typeof options === 'object' ? (options as { padding?: unknown }).padding : undefined
         if (call === crypto.privateDecrypt && padding !== undefined && Number(padding) >>> 0 === crypto.constants.RSA_PKCS1_PADDING) throw Object.assign(new TypeError('RSA_PKCS1_PADDING is no longer supported for private decryption'), {code: 'ERR_INVALID_ARG_VALUE'})
@@ -180,7 +180,7 @@ function lackingCrypto(): Record<string, unknown> {
     const all = crypto as unknown as Record<string, AnyFunction>
     return {
         createHash: refusing(all.createHash, 0), createHmac: refusing(all.createHmac, 0), hash: refusing(all.hash, 0), Hash: constructor(all.Hash), Hmac: constructor(all.Hmac),
-        getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name) && !['blake2s256', 'shake128', 'shake256'].includes(name)),
+        getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => jsDigest(name) !== 'sm3' && !['blake2s256', 'shake128', 'shake256'].includes(name)),
         pbkdf2: refusing(all.pbkdf2, 4), pbkdf2Sync: refusing(all.pbkdf2Sync, 4), hkdf: refusing(all.hkdf, 0), hkdfSync: refusing(all.hkdfSync, 0),
         sign: signature(keyInput(refusing(all.sign, 0)!, 2), 'private'), verify: signature(keyInput(refusing(all.verify, 0)!, 2), 'public'),
         generatePrime: crypto.generatePrime, generatePrimeSync: crypto.generatePrimeSync, checkPrime: crypto.checkPrime, checkPrimeSync: crypto.checkPrimeSync, createSign: refusing(all.createSign, 0), createVerify: refusing(all.createVerify, 0), Sign: constructor(all.Sign), Verify: constructor(all.Verify),

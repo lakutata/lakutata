@@ -22,6 +22,61 @@ const HASH_OPTIONS: boolean = ((): boolean => {
     }
 })()
 
+/**
+ * A node:crypto whose runtime refuses digests, by the name given: createHash, hash and the constructor of Hash by one
+ * check, createHmac, the constructor of Hmac, PBKDF2 and HKDF by another
+ * @param refusesHash
+ * @param refusesHmac
+ * @param listed Whether getHashes() lists a name
+ */
+function refusing(refusesHash: (name: unknown) => boolean, refusesHmac: (name: unknown) => boolean, listed: (name: string) => boolean): Record<string, AnyFunction> {
+    const refused = (refuses: (name: unknown) => boolean, position: number, call: AnyFunction): AnyFunction => (...args: any[]): unknown => {
+        if (refuses(args[position])) throw Object.assign(new Error('Digest method not supported'), {code: 'ERR_RUNTIME_REFUSED'})
+        return call(...args)
+    }
+    const refusedConstructor = (refuses: (name: unknown) => boolean, Constructor: AnyFunction): AnyFunction => new Proxy(Constructor, {
+        construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => {
+            if (refuses(args[0])) throw Object.assign(new Error('Digest method not supported'), {code: 'ERR_RUNTIME_REFUSED'})
+            return Reflect.construct(target, args, newTarget)
+        },
+        apply: (target: AnyFunction, self: unknown, args: any[]): unknown => {
+            if (refuses(args[0])) throw Object.assign(new Error('Digest method not supported'), {code: 'ERR_RUNTIME_REFUSED'})
+            return Reflect.apply(target, self, args)
+        }
+    })
+    return {
+        createHash: refused(refusesHash, 0, crypto.createHash), createHmac: refused(refusesHmac, 0, crypto.createHmac),
+        //crypto.hash() from Node.js 21.7
+        ...typeof (crypto as unknown as { hash?: AnyFunction }).hash === 'function' ? {hash: refused(refusesHash, 0, (crypto as unknown as { hash: AnyFunction }).hash)} : {},
+        Hash: refusedConstructor(refusesHash, crypto.Hash as unknown as AnyFunction), Hmac: refusedConstructor(refusesHmac, crypto.Hmac as unknown as AnyFunction),
+        getHashes: (): string[] => crypto.getHashes().filter(listed),
+        createSecretKey: crypto.createSecretKey, generateKeyPairSync: crypto.generateKeyPairSync,
+        pbkdf2: refused(refusesHmac, 4, crypto.pbkdf2), pbkdf2Sync: refused(refusesHmac, 4, crypto.pbkdf2Sync), hkdf: refused(refusesHmac, 0, crypto.hkdf), hkdfSync: refused(refusesHmac, 0, crypto.hkdfSync)
+    }
+}
+
+/**
+ * Whether a value is an object identifier
+ * @param name
+ */
+function isIdentifier(name: unknown): boolean {
+    return typeof name === 'string' && /^\d+(\.\d+)+$/.test(name)
+}
+
+/**
+ * The differences of the runs of the scenarios
+ * @param scenarios
+ * @param expected
+ * @param actual
+ */
+function differencesOf(scenarios: HashScenario[], expected: string[][], actual: string[][]): string[] {
+    const differences: string[] = []
+    scenarios.forEach((scenario: HashScenario, index: number): void => {
+        if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify(scenario).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
+    })
+    return differences
+}
+
 describe('the digests implemented in JavaScript', (): void => {
 
     it('give the hashes of SM3 of GB/T 32905-2016, and those of Node.js', (): void => {
@@ -33,27 +88,56 @@ describe('the digests implemented in JavaScript', (): void => {
         }
     })
 
-    //The patch given a node:crypto whose runtime lacks SM3: the methods of the Hash and Hmac objects of Node.js are
-    //patched in the process of this file, which runs alone
-    it('are the Hash and Hmac objects of Node.js, with its errors, on seeded scenarios', async (): Promise<void> => {
-        const scenarios: HashScenario[] = hashScenarios(20261226, 3000).filter((scenario: HashScenario): boolean => HASH_OPTIONS || scenario.make !== 'hash' || scenario.options === undefined || typeof scenario.options === 'string')
+    //A runtime as Bun: without SM3; BLAKE2s and SHAKE made but not listed, their HMACs (and PBKDF2 and HKDF) refused; no
+    //object identifier taken as a name
+    it('stay those of the runtime it has, by their names and object identifiers, its HMACs as Bun has them, on seeded scenarios', async (): Promise<void> => {
+        const made: string[] = []
+        const runtime: Record<string, AnyFunction> = refusing(
+            (name: unknown): boolean => jsDigest(name) === 'sm3' || isIdentifier(name),
+            (name: unknown): boolean => ['sm3', 'blake2s256', 'shake128', 'shake256'].includes(jsDigest(name) ?? '') || isIdentifier(name),
+            (name: string): boolean => jsDigest(name) !== 'sm3' && !['blake2s256', 'shake128', 'shake256'].includes(name)
+        )
+        const createHash: AnyFunction = runtime.createHash
+        runtime.createHash = (...args: any[]): unknown => (made.push(String(args[0])), createHash(...args))
+        patchHashes(runtime as unknown as PatchedHashCrypto, (): typeof hashes => hashes)
+        assert.deepStrictEqual(runtime.getHashes(), crypto.getHashes())
+        made.length = 0
+        //Native: made by the runtime, by the names of the identifiers; SM3 by the package
+        for (const name of ['shake128', 'shake256', 'blake2s256', 'sha3-256', '2.16.840.1.101.3.4.2.1', '1.3.6.1.4.1.1722.12.2.2.8']) assert.strictEqual(runtime.createHash(name, {outputLength: name === 'shake128' ? 16 : undefined}).constructor, crypto.createHash('sha256').constructor, name)
+        //The identifier tried once, then the names given to the runtime
+        assert.deepStrictEqual(made, ['shake128', 'shake256', 'blake2s256', 'sha3-256', '2.16.840.1.101.3.4.2.1', 'sha256', 'blake2s256'])
+        assert.strictEqual((runtime.createHash('sm3') as crypto.Hash).update('abc').digest('hex'), crypto.createHash('sm3').update('abc').digest('hex'))
+        assert.ok(!made.includes('sm3'))
+        const scenarios: HashScenario[] = hashScenarios(20261227, 2000).filter((scenario: HashScenario): boolean => HASH_OPTIONS || scenario.make !== 'hash' || scenario.options === undefined || typeof scenario.options === 'string')
         const run: (crypto: unknown, scenarios: HashScenario[]) => Promise<string[][]> = new Function(`return ${HASH_EVALUATOR}`)()
         const expected: string[][] = await run(crypto, scenarios)
-        const lacking = {
-            createHash: crypto.createHash, createHmac: crypto.createHmac, hash: (crypto as unknown as { hash: AnyFunction }).hash, Hash: crypto.Hash, Hmac: crypto.Hmac,
-            //As Bun lists them: without SM3, nor the digests it creates without listing them
-            getHashes: (): string[] => crypto.getHashes().filter((name: string): boolean => !jsDigest(name) && !['blake2s256', 'shake128', 'shake256'].includes(name)),
-            createSecretKey: crypto.createSecretKey, generateKeyPairSync: crypto.generateKeyPairSync,
-            pbkdf2: crypto.pbkdf2, pbkdf2Sync: crypto.pbkdf2Sync, hkdf: crypto.hkdf, hkdfSync: crypto.hkdfSync
+        assert.deepStrictEqual(differencesOf(scenarios, expected, await run(runtime, scenarios)).slice(0, 10), [])
+        //PBKDF2 and HKDF on BLAKE2s and SHAKE, and by an identifier
+        for (const digest of ['blake2s256', 'shake128', '2.16.840.1.101.3.4.2.1', '1.3.6.1.4.1.1722.12.2.2.8']) {
+            const outcome = (environment: Record<string, AnyFunction> | typeof crypto, name: 'pbkdf2Sync' | 'hkdfSync'): string => {
+                try {
+                    return Buffer.from(name === 'pbkdf2Sync' ? environment.pbkdf2Sync('p', 's', 3, 20, digest) : environment.hkdfSync(digest, 'k', 's', 'i', 20)).toString('hex')
+                } catch (error) {
+                    return `${(error as Error).constructor.name} ${(error as Error).message}`
+                }
+            }
+            for (const name of ['pbkdf2Sync', 'hkdfSync'] as const) assert.strictEqual(outcome(runtime, name), outcome(crypto, name), `${name} ${digest}`)
         }
+    })
+
+    //The patch given a node:crypto whose runtime lacks the digests of the package, as Electron does: the methods of the
+    //Hash and Hmac objects of Node.js are patched in the process of this file, which runs alone
+    it('are the Hash and Hmac objects of Node.js, with its errors, on seeded scenarios', async (): Promise<void> => {
+        const scenarios: HashScenario[] = hashScenarios(20261226, 4000).filter((scenario: HashScenario): boolean => HASH_OPTIONS || scenario.make !== 'hash' || scenario.options === undefined || typeof scenario.options === 'string')
+        const run: (crypto: unknown, scenarios: HashScenario[]) => Promise<string[][]> = new Function(`return ${HASH_EVALUATOR}`)()
+        const expected: string[][] = await run(crypto, scenarios)
+        //The runtime refuses the digests of the package by every name, as Electron does (the patch must never give them
+        //to it)
+        const lacking = refusing((name: unknown): boolean => !!jsDigest(name), (name: unknown): boolean => !!jsDigest(name), (name: string): boolean => !jsDigest(name)) as unknown as typeof crypto
         patchHashes(lacking as unknown as PatchedHashCrypto, (): typeof hashes => hashes)
         assert.deepStrictEqual(lacking.getHashes(), crypto.getHashes())
         const actual: string[][] = await run(lacking, scenarios)
-        const differences: string[] = []
-        scenarios.forEach((scenario: HashScenario, index: number): void => {
-            if (JSON.stringify(expected[index]) !== JSON.stringify(actual[index])) differences.push(`${JSON.stringify(scenario).slice(0, 400)}\n  expected ${JSON.stringify(expected[index]).slice(0, 600)}\n  actual   ${JSON.stringify(actual[index]).slice(0, 600)}`)
-        })
-        assert.deepStrictEqual(differences.slice(0, 10), [])
+        assert.deepStrictEqual(differencesOf(scenarios, expected, actual).slice(0, 10), [])
         //Each kind compared: errors and values
         const flat: string[] = expected.flat()
         assert.ok(flat.filter((entry: string): boolean => entry.startsWith('error:')).length > 500, 'errors compared')
@@ -97,7 +181,7 @@ describe('the digests implemented in JavaScript', (): void => {
         const lengths: unknown[] = Number(process.versions.node.split('.')[0]) >= 22 ? [0] : []
         const hkdfOutOfRange: unknown[] = Number(process.versions.node.split('.')[0]) >= 22 ? [-1] : []
         for (let index: number = 0; index < 300; index++) {
-            const digest: string = pick(['sm3', 'SM3', 'RSA-SM3', 'sm3WithRSAEncryption'])
+            const digest: string = pick(['sm3', 'SM3', 'RSA-SM3', 'sm3WithRSAEncryption', 'sha3-256', 'SHA3-512', 'sha3-224', 'blake2b512', 'blake2s256', 'shake128', 'shake256', 'RSA-SHA3-384'])
             const bytes = (): unknown => pick<() => unknown>([() => crypto.randomBytes(Math.floor(random() * 80)), () => 'pässword', () => '', () => new Uint8Array(crypto.randomBytes(5)).buffer, () => 5, () => null])()
             if (random() < 0.5) {
                 const name: 'pbkdf2Sync' | 'pbkdf2' = pick(['pbkdf2Sync', 'pbkdf2'])

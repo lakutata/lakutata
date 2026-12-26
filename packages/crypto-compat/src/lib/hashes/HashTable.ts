@@ -1,24 +1,65 @@
 /**
- * The digests the package implements (SM3), by the names node:crypto takes for them: what the patch of node:crypto
- * routes to them without loading them
+ * The digests the package implements (SM3, SHA-3, SHAKE, BLAKE2), by the names node:crypto takes for them: what the
+ * patch of node:crypto routes to them without loading them
  */
 
 /**
  * A digest of the package
  */
-export type JsDigest = 'sm3'
+export type JsDigest = 'sm3' | 'sha3-224' | 'sha3-256' | 'sha3-384' | 'sha3-512' | 'shake128' | 'shake256' | 'blake2b512' | 'blake2s256'
+
+/**
+ * The digests whose output has any length (XOFs), 16 and 32 bytes by default
+ */
+export const XOF_DIGESTS: ReadonlySet<JsDigest> = new Set<JsDigest>(['shake128', 'shake256'])
 
 /**
  * The names of the digests in lower case, as OpenSSL takes them (in any case, or as their object identifiers)
  */
-const NAMES: ReadonlyMap<string, JsDigest> = new Map([
-    ['sm3', 'sm3'], ['rsa-sm3', 'sm3'], ['sm3withrsaencryption', 'sm3'], ['1.2.156.10197.1.401', 'sm3']
+const NAMES: ReadonlyMap<string, JsDigest> = new Map<string, JsDigest>([
+    ['sm3', 'sm3'], ['rsa-sm3', 'sm3'], ['sm3withrsaencryption', 'sm3'], ['1.2.156.10197.1.401', 'sm3'],
+    ...([[224, 7], [256, 8], [384, 9], [512, 10]] as const).flatMap(([bits, arc]): [string, JsDigest][] => [
+        [`sha3-${bits}`, `sha3-${bits}`], [`rsa-sha3-${bits}`, `sha3-${bits}`], [`id-rsassa-pkcs1-v1_5-with-sha3-${bits}`, `sha3-${bits}`], [`2.16.840.1.101.3.4.2.${arc}`, `sha3-${bits}`]
+    ]),
+    ['shake128', 'shake128'], ['shake-128', 'shake128'], ['2.16.840.1.101.3.4.2.11', 'shake128'],
+    ['shake256', 'shake256'], ['shake-256', 'shake256'], ['2.16.840.1.101.3.4.2.12', 'shake256'],
+    ['blake2b512', 'blake2b512'], ['blake2b-512', 'blake2b512'], ['1.3.6.1.4.1.1722.12.2.1.16', 'blake2b512'],
+    ['blake2s256', 'blake2s256'], ['blake2s-256', 'blake2s256'], ['1.3.6.1.4.1.1722.12.2.2.8', 'blake2s256']
 ])
 
 /**
- * The names of the digests as node:crypto lists them (its getHashes())
+ * The names of each digest as node:crypto lists them (its getHashes())
  */
-export const DIGEST_NAMES: readonly string[] = ['RSA-SM3', 'sm3', 'sm3WithRSAEncryption']
+export const DIGEST_NAMES: Readonly<Record<JsDigest, readonly string[]>> = {
+    'sm3': ['RSA-SM3', 'sm3', 'sm3WithRSAEncryption'],
+    'sha3-224': ['RSA-SHA3-224', 'id-rsassa-pkcs1-v1_5-with-sha3-224', 'sha3-224'],
+    'sha3-256': ['RSA-SHA3-256', 'id-rsassa-pkcs1-v1_5-with-sha3-256', 'sha3-256'],
+    'sha3-384': ['RSA-SHA3-384', 'id-rsassa-pkcs1-v1_5-with-sha3-384', 'sha3-384'],
+    'sha3-512': ['RSA-SHA3-512', 'id-rsassa-pkcs1-v1_5-with-sha3-512', 'sha3-512'],
+    'shake128': ['shake128'],
+    'shake256': ['shake256'],
+    'blake2b512': ['blake2b512'],
+    'blake2s256': ['blake2s256']
+}
+
+/**
+ * The object identifiers of the digests OpenSSL takes as their names, and the names of their digests (those of the
+ * package by NAMES)
+ */
+const IDENTIFIERS: ReadonlyMap<string, string> = new Map([
+    ['1.2.840.113549.2.5', 'md5'], ['1.3.14.3.2.26', 'sha1'], ['2.16.840.1.101.3.4.2.4', 'sha224'], ['2.16.840.1.101.3.4.2.1', 'sha256'],
+    ['2.16.840.1.101.3.4.2.2', 'sha384'], ['2.16.840.1.101.3.4.2.3', 'sha512'], ['2.16.840.1.101.3.4.2.5', 'sha512-224'],
+    ['2.16.840.1.101.3.4.2.6', 'sha512-256'], ['1.3.36.3.2.1', 'ripemd160']
+])
+
+/**
+ * The name of the digest an object identifier stands for (any digest OpenSSL takes by it), undefined for another value
+ * @param name
+ */
+export function identifiedDigest(name: unknown): string | undefined {
+    if (typeof name !== 'string' || !/^\d+(\.\d+)+$/.test(name)) return undefined
+    return IDENTIFIERS.get(name) ?? NAMES.get(name)
+}
 
 /**
  * The digest of the package a name stands for, undefined for another name or value
@@ -30,11 +71,23 @@ export function jsDigest(name: unknown): JsDigest | undefined {
 
 /**
  * The digest of the package a name stands for, when the runtime lacks it: the runtime has a digest when its
- * getHashes() lists the digest's name (its other names and object identifiers are taken alike)
+ * getHashes() lists the digest's name, or when it creates the digest (its other names and object identifiers are
+ * taken alike)
+ * @param name
+ * @param runtimeHas Whether the runtime has a digest: the names of its getHashes() in lower case, or a check
+ */
+export function lackedDigest(name: unknown, runtimeHas: ReadonlySet<string> | ((digest: JsDigest) => boolean)): JsDigest | undefined {
+    const digest: JsDigest | undefined = jsDigest(name)
+    if (digest === undefined) return undefined
+    return (typeof runtimeHas === 'function' ? runtimeHas(digest) : runtimeHas.has(digest)) ? undefined : digest
+}
+
+/**
+ * The digest the signatures and the encryptions of the keys compute here when the runtime lacks it (SM3: the others
+ * reach the runtime's own errors)
  * @param name
  * @param runtimeNames The names of the runtime's getHashes() in lower case
  */
-export function lackedDigest(name: unknown, runtimeNames: ReadonlySet<string>): JsDigest | undefined {
-    const digest: JsDigest | undefined = jsDigest(name)
-    return digest !== undefined && !runtimeNames.has(digest) ? digest : undefined
+export function lackedKeyDigest(name: unknown, runtimeNames: ReadonlySet<string>): 'sm3' | undefined {
+    return lackedDigest(name, runtimeNames) === 'sm3' ? 'sm3' : undefined
 }

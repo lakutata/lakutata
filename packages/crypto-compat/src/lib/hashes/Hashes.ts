@@ -1,5 +1,5 @@
 /**
- * The hash objects of the digests the runtime lacks (SM3), as node:crypto has them: the state of a Hash and of an
+ * The hash objects of the digests the runtime lacks (SM3, SHA-3, SHAKE, BLAKE2), as node:crypto has them: the state of a Hash and of an
  * Hmac, their update(), digest() and copy(), their stream, crypto.hash(), and PBKDF2 and HKDF with these digests; the
  * checks of their arguments are ported from lib/internal/crypto/hash.js, pbkdf2.js and hkdf.js of Node.js 24.11.1 (MIT,
  * see THIRD_PARTY_NOTICES.md), the rest from the Hash and Hmac of its src/crypto (a digest computed once, an Hmac whose
@@ -8,14 +8,14 @@
 import {KeyObject} from 'node:crypto'
 import {types} from 'node:util'
 import {hmac} from '../../vendor/noble-hashes/hmac.js'
+import {shake128, shake256} from '../../vendor/noble-hashes/sha3.js'
 import {bytesOf, invalidArgType, invalidArgValue, nodeError, type NodeError, outOfRange, stringOption, validateInteger} from '../internal/NodeErrors.js'
 import {normalizeEncoding, secretKeyBytes, stringBytes, viewBytes} from '../internal/Inputs.js'
 import {type WorkerPool} from '../internal/WorkerPool.js'
 import {argon2Pool} from '../argon2/Argon2Pool.js'
 import {type DerivationAnswer} from '../argon2/Argon2Worker.js'
-import {type JsDigest} from './HashTable.js'
-import {digestSize, hkdfBytes, pbkdf2Bytes} from './Kdf.js'
-import {sm3} from './Sm3.js'
+import {type JsDigest, XOF_DIGESTS} from './HashTable.js'
+import {digestSize, type FixedDigest, HASHES, hkdfBytes, pbkdf2Bytes} from './Kdf.js'
 
 /**
  * A running digest
@@ -27,10 +27,39 @@ interface Digester {
 }
 
 /**
- * The digests: their running digests, their HMACs, the length of their outputs
+ * A running digest which may be copied
  */
-const DIGESTS: Record<JsDigest, { create(): Digester & { clone(): Digester }, hmac(key: Uint8Array): Digester, outputLength: number }> = {
-    sm3: {create: () => sm3.create(), hmac: (key: Uint8Array): Digester => hmac.create(sm3, key), outputLength: 32}
+type CopiedDigester = Digester & { clone(): Digester }
+
+/**
+ * A running XOF, which gives an output of the length it was made with
+ * @param sponge The sponge of SHAKE
+ * @param outputLength
+ */
+function xofDigester(sponge: ReturnType<typeof shake128.create>, outputLength: number): CopiedDigester & { sponge: ReturnType<typeof shake128.create> } {
+    return {
+        sponge: sponge,
+        update: (data: Uint8Array): unknown => sponge.update(data),
+        digest: (): Uint8Array => outputLength ? sponge.xof(outputLength) : new Uint8Array(0),
+        clone: (): Digester => xofDigester(sponge.clone(), outputLength)
+    }
+}
+
+/**
+ * A running digest of a digest of the package: an XOF of the output length given (its default by default)
+ * @param digest
+ * @param outputLength
+ */
+function createDigester(digest: JsDigest, outputLength?: number): CopiedDigester {
+    if (digest === 'shake128' || digest === 'shake256') return xofDigester((digest === 'shake128' ? shake128 : shake256).create(), outputLength ?? digestSize(digest))
+    return HASHES[digest].create() as unknown as CopiedDigester
+}
+
+/**
+ * The error of OpenSSL for an HMAC of an XOF, which has no code
+ */
+function xofHmacRefused(): Error {
+    return new Error('error:00000000:lib(0)::reason(0)')
 }
 
 /**
@@ -62,11 +91,13 @@ function hashFinalized(): NodeError {
  * @param digest
  * @param options
  */
-function checkOutputLength(digest: JsDigest, options: unknown): void {
+function checkOutputLength(digest: JsDigest, options: unknown): number | undefined {
     const outputLength: unknown = typeof options === 'object' && options !== null ? (options as { outputLength?: unknown }).outputLength : undefined
-    if (outputLength === undefined) return
+    if (outputLength === undefined) return undefined
     validateInteger(outputLength, 'options.outputLength', 0, 4294967295)
-    if (outputLength !== DIGESTS[digest].outputLength) throw nodeError(Error, 'ERR_OSSL_EVP_NOT_XOF_OR_INVALID_LENGTH', 'error:030000B2:digital envelope routines::not XOF or invalid length')
+    if (XOF_DIGESTS.has(digest)) return outputLength as number
+    if (outputLength !== digestSize(digest)) throw nodeError(Error, 'ERR_OSSL_EVP_NOT_XOF_OR_INVALID_LENGTH', 'error:030000B2:digital envelope routines::not XOF or invalid length')
+    return undefined
 }
 
 /**
@@ -86,8 +117,7 @@ function encoded(bytes: Buffer, outputEncoding: unknown): Buffer | string {
  * @param options
  */
 export function createHashState(digest: JsDigest, options: unknown): HashState {
-    checkOutputLength(digest, options)
-    return {hmac: false, digest: digest, digester: DIGESTS[digest].create(), finalized: false}
+    return {hmac: false, digest: digest, digester: createDigester(digest, checkOutputLength(digest, options)), finalized: false}
 }
 
 /**
@@ -98,7 +128,9 @@ export function createHashState(digest: JsDigest, options: unknown): HashState {
  */
 export function createHmacState(digest: JsDigest, key: unknown, options: unknown): HashState {
     const encoding: string | undefined = stringOption(options, 'encoding')
-    return {hmac: true, digest: digest, digester: DIGESTS[digest].hmac(secretKeyBytes(key, encoding)), finalized: false}
+    const bytes: Uint8Array = secretKeyBytes(key, encoding)
+    if (digest === 'shake128' || digest === 'shake256') throw xofHmacRefused()
+    return {hmac: true, digest: digest, digester: hmac.create(HASHES[digest], bytes), finalized: false}
 }
 
 /**
@@ -159,8 +191,10 @@ export function digestHash(state: HashState, outputEncoding: unknown): Buffer | 
  */
 export function copyHash(state: HashState, options: unknown): HashState {
     if (state.finalized) throw hashFinalized()
-    checkOutputLength(state.digest, options)
-    return {hmac: false, digest: state.digest, digester: (state.digester as Digester & { clone(): Digester }).clone(), finalized: false}
+    const outputLength: number | undefined = checkOutputLength(state.digest, options)
+    //An XOF copied gives the length of the options of the copy (its default without one)
+    if (XOF_DIGESTS.has(state.digest)) return {hmac: false, digest: state.digest, digester: xofDigester((state.digester as ReturnType<typeof xofDigester>).sponge.clone(), outputLength ?? digestSize(state.digest)), finalized: false}
+    return {hmac: false, digest: state.digest, digester: (state.digester as CopiedDigester).clone(), finalized: false}
 }
 
 /**
@@ -212,9 +246,9 @@ export function oneShotHash(algorithm: string, digest: JsDigest, input: unknown,
     }
     if (outputLength !== undefined) {
         validateInteger(outputLength, 'outputLength', 0, 4294967295)
-        if (outputLength !== DIGESTS[digest].outputLength) throw new Error(`Output length ${outputLength} is invalid for ${algorithm}, which does not support XOF`)
+        if (!XOF_DIGESTS.has(digest) && outputLength !== digestSize(digest)) throw new Error(`Output length ${outputLength} is invalid for ${algorithm}, which does not support XOF`)
     }
-    const digester: Digester = DIGESTS[digest].create()
+    const digester: Digester = createDigester(digest, outputLength as number | undefined)
     digester.update(typeof input === 'string' ? Buffer.from(input, 'utf8') : viewBytes(input))
     const value: Buffer = Buffer.from(digester.digest())
     return normalized === 'buffer' ? value : value.toString(normalized as BufferEncoding)
@@ -240,8 +274,8 @@ function pbkdf2Arguments([password, salt, iterations, keylen]: unknown[]): { pas
  */
 export function pbkdf2Sync(digest: JsDigest, args: unknown[]): Buffer {
     const {password, salt, iterations, keylen} = pbkdf2Arguments(args)
-    if (!keylen) throw derivationFailed()
-    return Buffer.from(pbkdf2Bytes(digest, password, salt, iterations, keylen))
+    if (!keylen || XOF_DIGESTS.has(digest)) throw derivationFailed()
+    return Buffer.from(pbkdf2Bytes(digest as FixedDigest, password, salt, iterations, keylen))
 }
 
 /**
@@ -262,14 +296,15 @@ export function pbkdf2(digest: JsDigest, args: unknown[]): void {
     const callback: unknown = args[5]
     if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
     const workers: WorkerPool | undefined = argon2Pool()
-    const derivation: Promise<Uint8Array> = !keylen
+    //No bytes, and the XOFs, whose HMAC OpenSSL refuses: the job fails
+    const derivation: Promise<Uint8Array> = !keylen || XOF_DIGESTS.has(digest)
         ? new Promise((_resolve, reject): void => void setImmediate((): void => reject(derivationFailed())))
         : workers
-        ? workers.run<DerivationAnswer>({kind: 'pbkdf2', digest: digest, password: password, salt: salt, iterations: iterations, keylen: keylen}).then((answer: DerivationAnswer): Uint8Array => {
+        ? workers.run<DerivationAnswer>({kind: 'pbkdf2', digest: digest as FixedDigest, password: password, salt: salt, iterations: iterations, keylen: keylen}).then((answer: DerivationAnswer): Uint8Array => {
             if (answer.error) throw Object.assign(new Error(answer.error.message), {name: answer.error.name})
             return answer.key!
         })
-        : new Promise((resolve): void => void setImmediate((): void => resolve(pbkdf2Bytes(digest, password, salt, iterations, keylen))))
+        : new Promise((resolve): void => void setImmediate((): void => resolve(pbkdf2Bytes(digest as FixedDigest, password, salt, iterations, keylen))))
     derivation.then(
         (key: Uint8Array): void => process.nextTick(callback as (error: Error | null, key?: Buffer) => void, null, Buffer.from(key.buffer, key.byteOffset, key.byteLength)),
         (error: Error): void => process.nextTick(callback as (error: Error | null) => void, error)
@@ -311,8 +346,8 @@ function hkdfArguments(digest: JsDigest, [, key, salt, info, length]: unknown[])
  */
 export function hkdfSync(digest: JsDigest, args: unknown[]): ArrayBuffer {
     const {key, salt, info, length} = hkdfArguments(digest, args)
-    if (!length) throw derivationFailed()
-    return hkdfBytes(digest, key, salt, info, length).buffer as ArrayBuffer
+    if (!length || XOF_DIGESTS.has(digest)) throw derivationFailed()
+    return hkdfBytes(digest as FixedDigest, key, salt, info, length).buffer as ArrayBuffer
 }
 
 /**
@@ -324,5 +359,5 @@ export function hkdf(digest: JsDigest, args: unknown[]): void {
     const {key, salt, info, length} = hkdfArguments(digest, args)
     const callback: unknown = args[5]
     if (typeof callback !== 'function') throw invalidArgType('callback', 'of type function', callback)
-    setImmediate((): void => length ? (callback as (error: Error | null, key?: ArrayBuffer) => void)(null, hkdfBytes(digest, key, salt, info, length).buffer as ArrayBuffer) : (callback as (error: Error) => void)(derivationFailed()))
+    setImmediate((): void => length && !XOF_DIGESTS.has(digest) ? (callback as (error: Error | null, key?: ArrayBuffer) => void)(null, hkdfBytes(digest as FixedDigest, key, salt, info, length).buffer as ArrayBuffer) : (callback as (error: Error) => void)(derivationFailed()))
 }

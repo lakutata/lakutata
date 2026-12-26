@@ -1,7 +1,6 @@
 import {parentPort} from 'node:worker_threads'
 import {argon2d, argon2i, argon2id} from '../../vendor/noble-hashes/argon2.js'
-import {type JsDigest} from '../hashes/HashTable.js'
-import {pbkdf2Bytes} from '../hashes/Kdf.js'
+import {type FixedDigest, pbkdf2Bytes} from '../hashes/Kdf.js'
 
 /**
  * A derivation of Argon2 asked of the worker thread
@@ -21,7 +20,7 @@ export interface Argon2Job {
 export interface Pbkdf2Job {
     id: number
     kind: 'pbkdf2'
-    digest: JsDigest
+    digest: FixedDigest
     password: Uint8Array
     salt: Uint8Array
     iterations: number

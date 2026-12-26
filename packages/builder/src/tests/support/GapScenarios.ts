@@ -70,6 +70,7 @@ const WORKER: string = `async (input) => {
  */
 export async function gapComparison(seed: number): Promise<GapComparison> {
     const ciphers = await support('CipherScenarios.js')
+    const hashes = await support('HashScenarios.js')
     const encryption = await support('KeyEncryptionScenarios.js')
     const dsa = await support('DsaScenarios.js')
     const rsa = await support('RsaDecryptionScenarios.js')
@@ -81,6 +82,8 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
     const input = {
         //The ciphers Bun lacks; SM4 is compared by the test of the Chinese algorithms
         ciphers: [...ciphers.seededScenarios(seed, 6000)].filter((scenario: { algorithm: string }): boolean => !/sm4|1\.2\.156\.10197/i.test(scenario.algorithm) && !NATIVE.has(crypto.getCipherInfo(scenario.algorithm)?.name ?? '')),
+        //The digests other than SM3 (SHA-3, SHAKE, BLAKE2, under their names and object identifiers)
+        hashes: hashes.hashScenarios(seed, 3000).filter((scenario: { algorithm: unknown }): boolean => !/sm3|1\.2\.156\.10197/i.test(String(scenario.algorithm))),
         encryption: {scenarios: encryption.prepareKeyEncryptionScenarios(crypto, encryption.keyEncryptionScenarios(seed, 1500), encryptionKeys), keys: encryptionKeys},
         dsa: {scenarios: dsa.dsaScenarios(seed, 500, dsaKeys, crypto), keys: dsaKeys},
         rsa: rsa.rsaDecryptionCases(crypto, seed, 40),
@@ -100,6 +103,7 @@ export async function gapComparison(seed: number): Promise<GapComparison> {
     })
     const expected: Record<string, unknown> = normalized({
         ciphers: input.ciphers.map((scenario: unknown): string[] => ciphers.run(crypto, scenario)),
+        hashes: await evaluate(hashes.HASH_EVALUATOR)(crypto, input.hashes),
         encryption: await evaluate(encryption.KEY_ENCRYPTION_EVALUATOR)(crypto, input.encryption.scenarios, encryptionKeys),
         dsa: await evaluate(dsa.DSA_EVALUATOR)(crypto, input.dsa.scenarios, dsaKeys),
         rsa: await evaluate(rsa.RSA_DECRYPTION_EVALUATOR)(crypto, input.rsa),
@@ -110,6 +114,7 @@ const {Worker} = require('node:worker_threads')
 const input = require('./input.js')
 ${ciphers.outcome.toString()}
 ${ciphers.run.toString()}
+const hashes = ${hashes.HASH_EVALUATOR}
 const encryption = ${encryption.KEY_ENCRYPTION_EVALUATOR}
 const dsa = ${dsa.DSA_EVALUATOR}
 const rsa = ${rsa.RSA_DECRYPTION_EVALUATOR}
@@ -117,6 +122,7 @@ const work = ${WORKER}
 ;(async () => {
     const results = {
         ciphers: input.ciphers.map((scenario) => run(crypto, scenario)),
+        hashes: await hashes(crypto, input.hashes),
         encryption: await encryption(crypto, input.encryption.scenarios, input.encryption.keys),
         dsa: await dsa(crypto, input.dsa.scenarios, input.dsa.keys),
         rsa: await rsa(crypto, input.rsa),
@@ -150,7 +156,7 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
             const samples: Record<string, string> = {}
             const compared: Record<string, number> = {}
             const ours: Record<string, unknown> = normalized(actual)
-            for (const kind of ['ciphers', 'encryption', 'dsa', 'rsa'] as const) {
+            for (const kind of ['ciphers', 'hashes', 'encryption', 'dsa', 'rsa'] as const) {
                 const theirs: string[][] = expected[kind] as string[][], mine: string[][] = ours[kind] as string[][]
                 const scenarios: unknown[] = kind === 'encryption' || kind === 'dsa' ? input[kind].scenarios : input[kind]
                 compared[kind] = theirs.length
@@ -158,6 +164,12 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const given: string[] = mine[index] ?? []
                     if (JSON.stringify(outcomes) === JSON.stringify(given)) return
+                    //Bun's crypto.hash() taking an input Node.js refuses: the whole scenario (it goes on where Node.js stops)
+                    if (kind === 'hashes' && runtimeDifference(outcomes[0], given[0] ?? '') === 'Bun hash arguments') {
+                        runtime['Bun hash arguments'] = (runtime['Bun hash arguments'] ?? 0) + 1
+                        samples['Bun hash arguments'] ??= `${kind} ${JSON.stringify(scenarios[index]).slice(0, 300)}: ${JSON.stringify(outcomes).slice(0, 200)} / ${JSON.stringify(given).slice(0, 200)}`
+                        return
+                    }
                     const names: (string | undefined)[] = outcomes.map((entry: string, position: number): string | undefined => entry === given[position] ? 'same' : runtimeDifference(entry, given[position] ?? ''))
                     if (outcomes.length === given.length && names.every((name: string | undefined): boolean => name !== undefined)) {
                         for (const name of names.filter((entry: string | undefined): boolean => entry !== 'same')) {

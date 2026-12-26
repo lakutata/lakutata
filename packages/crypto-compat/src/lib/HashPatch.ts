@@ -1,5 +1,5 @@
 /**
- * The patch of node:crypto with the digests the runtime lacks (SM3): crypto.createHash, crypto.createHmac,
+ * The patch of node:crypto with the digests the runtime lacks (SM3, SHA-3, SHAKE, BLAKE2): crypto.createHash, crypto.createHmac,
  * crypto.hash, crypto.getHashes (with the digests the runtime has and does not list), the deprecated constructors
  * crypto.Hash and crypto.Hmac, and PBKDF2 and HKDF on these digests. The other names go to the
  * runtime at once; the implementations are loaded when a name is first one of them. Their hash objects are made from
@@ -7,7 +7,7 @@
  * patched (the objects of the package first) when the first one is made.
  */
 import {shaped} from './Patch.js'
-import {DIGEST_NAMES, type JsDigest, lackedDigest} from './hashes/HashTable.js'
+import {DIGEST_NAMES, identifiedDigest, type JsDigest, jsDigest, lackedDigest} from './hashes/HashTable.js'
 import type * as Hashes from './hashes/Hashes.js'
 import {recordRuntimeList, RUNTIME_HASHES} from './internal/RuntimeLists.js'
 
@@ -79,8 +79,63 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
     const nativeNames: string[] = Reflect.apply(native.getHashes, crypto, [])
     recordRuntimeList(crypto, RUNTIME_HASHES, nativeNames)
     const has: Set<string> = new Set(nativeNames.map((name: string): string => name.toLowerCase()))
+    //The digests the runtime creates without listing them, tried once each
+    const unlisted: Map<string, boolean> = new Map()
+    const creates = (name: string, options?: object): boolean => {
+        try {
+            Reflect.apply(native.createHash, crypto, [name, options])
+            return true
+        } catch {
+            return false
+        }
+    }
+    const runtimeHas = (digest: JsDigest): boolean => {
+        if (has.has(digest)) return true
+        const entry: readonly [string, object?] | undefined = UNLISTED_DIGESTS.find(([name]): boolean => name === digest)
+        if (!entry) return false
+        let created: boolean | undefined = unlisted.get(digest)
+        if (created === undefined) unlisted.set(digest, created = creates(...entry))
+        return created
+    }
     //The digests the runtime has stay native, by each of their names
-    const routed = (name: unknown): JsDigest | undefined => lackedDigest(name, has)
+    const routed = (name: unknown): JsDigest | undefined => lackedDigest(name, runtimeHas)
+    //The HMACs (and PBKDF2 and HKDF on them) of the digests whose HMAC the runtime refuses though it has the digest (Bun:
+    //BLAKE2s, SHAKE), tried once each
+    const hmacs: Map<JsDigest, boolean> = new Map()
+    const runtimeHmacs = (digest: JsDigest): boolean => {
+        if (!runtimeHas(digest)) return false
+        let made: boolean | undefined = hmacs.get(digest)
+        if (made === undefined) {
+            try {
+                Reflect.apply(native.createHmac, crypto, [digest, ''])
+                made = true
+            } catch {
+                made = false
+            }
+            hmacs.set(digest, made)
+        }
+        return made
+    }
+    const routedHmac = (name: unknown): JsDigest | undefined => {
+        const digest: JsDigest | undefined = jsDigest(name)
+        return digest !== undefined && !runtimeHmacs(digest) ? digest : undefined
+    }
+    //The object identifiers of the digests the runtime has, given to it by the names of their digests when it takes no
+    //identifier (Bun)
+    let takesIdentifiers: boolean | undefined
+    const named = (name: unknown): unknown => {
+        const digest: string | undefined = identifiedDigest(name)
+        if (digest === undefined) return name
+        takesIdentifiers ??= creates('2.16.840.1.101.3.4.2.1')
+        return takesIdentifiers ? name : digest
+    }
+    const withName = (args: any[], position: number): any[] => {
+        const name: unknown = named(args[position])
+        if (name === args[position]) return args
+        const given: any[] = [...args]
+        given[position] = name
+        return given
+    }
     const states: WeakMap<object, HashState> = new WeakMap()
     let implementations: HashImplementations | undefined
     const implementation = (): HashImplementations => implementations ??= load()
@@ -131,34 +186,36 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
         return digest ? hashObject(implementation().createHashState(digest, args[1]), args[1]) : undefined
     }
     const createHmac = (args: any[]): object | undefined => {
-        const digest: JsDigest | undefined = routed(args[0])
+        const digest: JsDigest | undefined = routedHmac(args[0])
         return digest ? hashObject(implementation().createHmacState(digest, args[1], args[2]), args[2]) : undefined
     }
 
-    crypto.createHash = shaped(native.createHash, (self: unknown, args: any[]): unknown => createHash(args) ?? Reflect.apply(native.createHash, self, args))
-    crypto.createHmac = shaped(native.createHmac, (self: unknown, args: any[]): unknown => createHmac(args) ?? Reflect.apply(native.createHmac, self, args))
-    //The names of the runtime, those of the package, and those of the digests the runtime creates without listing them
-    //(their creations tried when the names are first asked for)
+    crypto.createHash = shaped(native.createHash, (self: unknown, args: any[]): unknown => createHash(args) ?? Reflect.apply(native.createHash, self, withName(args, 0)))
+    crypto.createHmac = shaped(native.createHmac, (self: unknown, args: any[]): unknown => createHmac(args) ?? Reflect.apply(native.createHmac, self, withName(args, 0)))
+    //The names of the runtime, those of the digests it lacks (the package's), and those of the digests it creates without
+    //listing them (their creations tried when the names are first asked for)
     let names: string[] | undefined
-    const creates = (name: string, options?: object): boolean => {
-        try {
-            Reflect.apply(native.createHash, crypto, [name, options])
-            return true
-        } catch {
-            return false
-        }
-    }
-    const listed = (): string[] => names ??= [
+    const listed = (): string[] => names ??= [...new Set([
         ...nativeNames,
-        ...DIGEST_NAMES.filter((name: string): boolean => !has.has(name.toLowerCase())),
-        ...UNLISTED_DIGESTS.filter(([name, options]): boolean => !has.has(name) && creates(name, options)).map(([name]): string => name)
-    ].sort()
+        ...(Object.entries(DIGEST_NAMES) as [JsDigest, readonly string[]][]).flatMap(([digest, digestNames]): readonly string[] => runtimeHas(digest) ? [] : digestNames.filter((name: string): boolean => !has.has(name.toLowerCase()))),
+        ...UNLISTED_DIGESTS.filter(([name]): boolean => !has.has(name) && runtimeHas(name as JsDigest)).map(([name]): string => name)
+    ])].sort()
     crypto.getHashes = shaped(native.getHashes, (): string[] => [...listed()])
     if (typeof native.hash === 'function') {
         const nativeHash: AnyFunction = native.hash
         crypto.hash = shaped(nativeHash, (self: unknown, args: any[]): unknown => {
             const digest: JsDigest | undefined = routed(args[0])
-            return digest ? implementation().oneShotHash(args[0], digest, args[1], args[2]) : Reflect.apply(nativeHash, self, args)
+            if (digest) return implementation().oneShotHash(args[0], digest, args[1], args[2])
+            const given: any[] = withName(args, 0)
+            if (given === args) return Reflect.apply(nativeHash, self, args)
+            try {
+                return Reflect.apply(nativeHash, self, given)
+            } catch (error) {
+                //The error which names the digest names it as it was given
+                const message: unknown = (error as { message?: unknown } | null)?.message
+                if (typeof message === 'string' && message.startsWith('Output length ') && message.endsWith(` is invalid for ${given[0]}, which does not support XOF`)) (error as Error).message = message.replace(` for ${given[0]},`, ` for ${args[0]},`)
+                throw error
+            }
         })
     }
     //PBKDF2 and HKDF: the digest of pbkdf2 after the four arguments (a function there is the callback), the first of hkdf
@@ -166,8 +223,8 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
         const derive: AnyFunction | undefined = native[name]
         if (typeof derive !== 'function') continue
         crypto[name] = shaped(derive, (self: unknown, args: any[]): unknown => {
-            const digest: JsDigest | undefined = routed(args[position])
-            return digest ? implementation()[name](digest, args) : Reflect.apply(derive, self, args)
+            const digest: JsDigest | undefined = routedHmac(args[position])
+            return digest ? implementation()[name](digest, args) : Reflect.apply(derive, self, withName(args, position))
         })
     }
     //The deprecated constructors, called with new or without
@@ -175,8 +232,8 @@ export function patchHashes(crypto: PatchedHashCrypto, load: () => HashImplement
         const Constructor: AnyFunction | undefined = native[name]
         if (typeof Constructor !== 'function') continue
         crypto[name] = new Proxy(Constructor, {
-            construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => create(args) ?? Reflect.construct(target, args, newTarget),
-            apply: (target: AnyFunction, self: unknown, args: any[]): unknown => create(args) ?? Reflect.apply(target, self, args)
+            construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => create(args) ?? Reflect.construct(target, withName(args, 0), newTarget),
+            apply: (target: AnyFunction, self: unknown, args: any[]): unknown => create(args) ?? Reflect.apply(target, self, withName(args, 0))
         })
     }
     Object.defineProperty(crypto, PATCHED, {value: true})

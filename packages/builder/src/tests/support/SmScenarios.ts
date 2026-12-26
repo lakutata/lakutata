@@ -71,6 +71,10 @@ export function runtimeDifference(expected: string, actual: string): string | un
         return match ? {name: match[1], code: match[2], message: match[3]} : undefined
     }
     const theirs = error(expected), ours = error(actual)
+    //Bun's crypto.hash() takes inputs Node.js refuses (an ArrayBuffer…), or checks its options first
+    if (theirs?.code === 'ERR_INVALID_ARG_TYPE' && theirs.message.startsWith('The "input" argument must be')) return 'Bun hash arguments'
+    //Bun's Hmac digested again gives an empty Buffer where Node.js gives an empty string
+    if (expected === 'string:' && actual === 'buffer:') return 'Bun Hmac digest'
     if (!theirs || !ours) return undefined
     //Bun's own checks of the arguments of its operations (its keys with its digests): their texts, their order
     if (theirs.code === 'ERR_INVALID_ARG_TYPE' && ours.code === 'ERR_INVALID_ARG_TYPE') {
@@ -146,7 +150,8 @@ export async function smComparison(seed: number): Promise<SmComparison> {
     const sm2 = crypto.generateKeyPairSync('ec', {namedCurve: 'SM2'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
     const rsa = crypto.generateKeyPairSync('rsa', {modulusLength: 1024}).privateKey
     const input = {
-        hashes: hashes.hashScenarios(seed, 1500),
+        //SM3; the other digests are compared by the test of the gaps (GapScenarios)
+        hashes: hashes.hashScenarios(seed, 3000).filter((scenario: { algorithm: unknown }): boolean => /sm3|1\.2\.156\.10197/i.test(String(scenario.algorithm))),
         ciphers: [...ciphers.seededScenarios(seed, 4000)].filter((scenario: { algorithm: string }): boolean => /sm4|1\.2\.156\.10197/i.test(scenario.algorithm)),
         digests: {scenarios: digests.prepareKeyDigestScenarios(crypto, digests.keyDigestScenarios(seed, 2000), digestKeys), keys: digestKeys},
         //SM4, and the ciphers of AES Bun's own encoder of the keys takes (the others in the third batch of the ciphers)

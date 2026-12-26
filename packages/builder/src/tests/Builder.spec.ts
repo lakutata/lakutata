@@ -339,7 +339,7 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
         }
     })
 
-    it('gives the executables the ciphers Bun lacks, the keys encrypted with them, DSA and the decryption of PKCS #1 v1.5, with the results of Node.js, in their threads', {skip: NO_BUN || (Number(process.versions.node.split('.')[0]) < 24 && 'the OpenSSL of Node.js 24, which the patch follows')}, async (): Promise<void> => {
+    it('gives the executables the ciphers and digests Bun lacks, the keys encrypted with them, DSA and the decryption of PKCS #1 v1.5, with the results of Node.js, in their threads', {skip: NO_BUN || (Number(process.versions.node.split('.')[0]) < 24 && 'the OpenSSL of Node.js 24, which the patch follows')}, async (): Promise<void> => {
         const comparison = await gapComparison(20261226)
         const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-gaps-'))
         try {
@@ -355,9 +355,9 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
             //The differences of the runtime, each of a kind named
-            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object']
+            const named: string[] = ['BoringSSL message', 'BoringSSL key data', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object', 'Bun hash arguments', 'Bun Hmac digest']
             assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
-            assert.ok(compared.ciphers > 3000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100, JSON.stringify(compared))
+            assert.ok(compared.ciphers > 3000 && compared.hashes > 1000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100, JSON.stringify(compared))
         } finally {
             rmSync(application, {recursive: true, force: true})
         }
