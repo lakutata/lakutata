@@ -2,7 +2,7 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
 import {createServer, type IncomingMessage, type Server, type ServerResponse} from 'node:http'
 import type {AddressInfo} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
@@ -290,6 +290,44 @@ describe('The Node.js projects of the mobile applications', (): void => {
             assert.deepStrictEqual(messages, [])
             assert.deepStrictEqual(binaryArchitectures(readFileSync(path.join(tree, 'node_modules', 'hello-addon', 'build', 'Release', 'hello.node'))), ['arm64'])
         } finally {
+            rmSync(work, {recursive: true, force: true})
+        }
+    })
+
+    it('build the addons for Android from paths holding spaces: the NDK, the libnode, the project, the temporary directory', {skip: (!androidNdk() || !nodeHeaders()) && 'no NDK of Android (ANDROID_NDK_HOME, the ndk of ANDROID_HOME), or no headers of Node.js of node-gyp'}, async (): Promise<void> => {
+        const work: string = mkdtempSync(path.join(tmpdir(), 'lakutata-mobile-'))
+        const spaced: string = path.join(work, 'with space')
+        mkdirSync(path.join(spaced, 'temporary files'), {recursive: true})
+        //The NDK by a link holding a space (a junction on Windows), the cache of the builds there too (built again)
+        //The NDK of the directory of its compilers (toolchains/llvm/prebuilt/<host>/bin)
+        const ndk: string = path.resolve(androidNdk()!, '..', '..', '..', '..', '..')
+        symlinkSync(ndk, path.join(spaced, 'the ndk'), process.platform === 'win32' ? 'junction' : 'dir')
+        const variables = {ANDROID_NDK_HOME: path.join(spaced, 'the ndk'), LAKUTATA_CACHE_DIR: path.join(spaced, 'the cache'), TMPDIR: path.join(spaced, 'temporary files'), TEMP: path.join(spaced, 'temporary files'), TMP: path.join(spaced, 'temporary files')}
+        const saved: Record<string, string | undefined> = Object.fromEntries(Object.keys(variables).map((name: string): [string, string | undefined] => [name, process.env[name]]))
+        try {
+            const project: string = addonProject(spaced)
+            const node: string = fakeNode(path.join(spaced, 'node android'), {'arm64-v8a': stubLibrary(...androidCompiler('aarch64-linux-android24'))})
+            Object.assign(process.env, variables)
+            const messages: string[] = []
+            const outdir: string = path.join(spaced, 'node js')
+            const stage: MobileStage = await stageMobileApp({platform: 'android', project: project, outdir: outdir, node: node, progress: (message: string): unknown => messages.push(message)})
+            assert.deepStrictEqual(stage.addons, {built: ['hello-addon (arm64-v8a)'], prebuilt: ['prebuilt-addon (arm64-v8a)'], frameworks: [], libraries: []})
+            assert.deepStrictEqual(messages, ['The addons of hello-addon built for Android (arm64-v8a)'])
+            const addon: Buffer = readFileSync(path.join(outdir, 'app.native-arm64', 'node_modules', 'hello-addon', 'build', 'Release', 'hello.node'))
+            assert.deepStrictEqual(binaryArchitectures(addon), ['arm64'])
+            assert.ok(addon.includes('libnode.so'))
+            //The links of the build removed, not what they lead to
+            assert.ok(existsSync(path.join(ndk, 'source.properties')))
+            assert.ok(existsSync(path.join(node, 'libs', 'arm64-v8a', 'libnode.so')))
+            assert.ok(existsSync(path.join(project, 'node_modules', 'hello-addon', 'binding.gyp')))
+        } finally {
+            for (const [name, value] of Object.entries(saved)) {
+                if (value === undefined) delete process.env[name]
+                else process.env[name] = value
+            }
+            //The link alone removed first, never the NDK it leads to (rmdir removes a junction)
+            if (process.platform === 'win32') rmdirSync(path.join(spaced, 'the ndk'))
+            else unlinkSync(path.join(spaced, 'the ndk'))
             rmSync(work, {recursive: true, force: true})
         }
     })

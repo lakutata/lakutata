@@ -1,6 +1,6 @@
 import {createHash, type Hash} from 'node:crypto'
 import {constants, existsSync, readdirSync, readFileSync} from 'node:fs'
-import {cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile} from 'node:fs/promises'
+import {cp, mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -130,6 +130,67 @@ function addonPackages(files: NativeFile[]): AddonPackage[] {
         item.files.push(file.path)
     }
     return [...packages.values()]
+}
+
+/**
+ * A path the makefiles of gyp take as it is: they write its include directories and its flags without quotes, a space
+ * or a character of the shell splitting them
+ */
+const PLAIN_PATH: RegExp = /^[\w\-./\\:~+@]*$/
+
+/**
+ * A temporary directory of the builds of the addons whose path is plain (PLAIN_PATH): in the temporary directory of the
+ * system, else in /tmp (macOS, Linux) or in the data of the programs (%ProgramData%\lakutata, Windows)
+ */
+async function buildDirectory(): Promise<string> {
+    const bases: string[] = [os.tmpdir(), process.platform === 'win32' ? path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'lakutata') : '/tmp']
+    const base: string | undefined = bases.find((directory: string): boolean => PLAIN_PATH.test(directory))
+    if (!base) throw new Error(`The native addons are built in a temporary directory whose path has no space nor character of the shell (gyp writes the paths of the builds without quotes): give one by ${process.platform === 'win32' ? 'TEMP' : 'TMPDIR'}`)
+    await mkdir(base, {recursive: true})
+    return mkdtemp(path.join(base, 'lakutata-mobile-addons-'))
+}
+
+/**
+ * Give a build the plain paths (PLAIN_PATH) of directories: their own, else links to them in the directory of the build
+ * (junctions on Windows), removed by the function given back
+ * @param build the directory of the build
+ * @param directories the directories, by the names of their links
+ */
+async function plainPaths<T extends Record<string, string>>(build: string, directories: T): Promise<{ paths: T, unlink: () => Promise<void> }> {
+    const links: string[] = []
+    const paths: Record<string, string> = {}
+    for (const [name, directory] of Object.entries(directories)) {
+        if (PLAIN_PATH.test(directory)) {
+            paths[name] = directory
+            continue
+        }
+        const link: string = path.join(build, `.${name}`)
+        await symlink(directory, link, process.platform === 'win32' ? 'junction' : 'dir')
+        links.push(link)
+        paths[name] = link
+    }
+    //The links alone removed, never what they lead to (rmdir removes a junction)
+    const removeLinks = async (): Promise<void> => {
+        for (const link of links) await (process.platform === 'win32' ? rmdir(link) : unlink(link))
+    }
+    return {paths: paths as T, unlink: removeLinks}
+}
+
+/**
+ * The plain paths (PLAIN_PATH) a build of a package is given: the directories given, and the ones its scripts load
+ * modules from (NODE_PATH: node-addon-api gives its include directory by its path from the build), linked into the build
+ * when theirs are not; the links are kept as the modules name themselves (NODE_PRESERVE_SYMLINKS)
+ * @param build the directory of the build
+ * @param item
+ * @param directories the directories, by the names of their links
+ * @returns the paths, the variables of the environment of node-gyp, the function removing the links
+ */
+async function plainBuild<T extends Record<string, string>>(build: string, item: AddonPackage, directories: T): Promise<{ paths: T, env: NodeJS.ProcessEnv, unlink: () => Promise<void> }> {
+    const modules: string[] = buildModules(item.source).split(path.delimiter).filter((directory: string): boolean => existsSync(directory))
+    const plain = await plainPaths(build, {...directories, ...Object.fromEntries(modules.map((directory: string, index: number): [string, string] => [`modules-${index}`, directory]))})
+    const linked: string[] = modules.map((_directory: string, index: number): string => plain.paths[`modules-${index}`]!)
+    const env: NodeJS.ProcessEnv = {NODE_PATH: linked.join(path.delimiter), ...linked.some((directory: string, index: number): boolean => directory !== modules[index]) ? {NODE_PRESERVE_SYMLINKS: '1'} : {}}
+    return {paths: plain.paths as T, env: env, unlink: plain.unlink}
 }
 
 /**
@@ -278,16 +339,39 @@ function buildModules(source: string): string {
  * @returns the addons built (in build/Release of the copy)
  */
 async function buildAndroid(project: string, item: AddonPackage, abi: AndroidAbi, node: string, ndk: AndroidNdk, work: string): Promise<string[]> {
-    const bin: string = ndk.bin
     const copy: string = path.join(work, path.basename(item.source))
     await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    //The NDK, the libnode and the modules by plain paths: gyp writes them into the makefiles as they are
+    const plain = await plainBuild(work, item, {ndk: ndk.root, libnode: node})
+    try {
+        return await buildAndroidIn(project, item, abi, plain.paths.libnode, {...ndk, root: plain.paths.ndk, bin: path.join(plain.paths.ndk, path.relative(ndk.root, ndk.bin)), make: ndk.make && path.join(plain.paths.ndk, path.relative(ndk.root, ndk.make))}, work, copy, plain.env)
+    } finally {
+        await plain.unlink()
+    }
+}
+
+/**
+ * Build the addons of a package for an architecture of Android with node-gyp, the NDK and the libnode given by plain
+ * paths (PLAIN_PATH)
+ * @param project
+ * @param item
+ * @param abi
+ * @param node the export of the libnode of Android
+ * @param ndk the NDK
+ * @param work a directory of the build
+ * @param copy the copy of the package in it
+ * @param modules the variables of the modules its scripts load (NODE_PATH)
+ * @returns the addons built (in build/Release of the copy)
+ */
+async function buildAndroidIn(project: string, item: AddonPackage, abi: AndroidAbi, node: string, ndk: AndroidNdk, work: string, copy: string, modules: NodeJS.ProcessEnv): Promise<string[]> {
+    const bin: string = ndk.bin
     //The compilers of the target: scripts of the shell, .cmd scripts on Windows
     const compiler: string = path.join(bin, `${ANDROID_ABIS[abi].target}${ANDROID_API}-clang`)
     const windows: boolean = process.platform === 'win32'
     const [cc, cxx, ar]: string[] = windows ? [`${compiler}.cmd`, `${compiler}++.cmd`, path.join(bin, 'llvm-ar.exe')] : [compiler, `${compiler}++`, path.join(bin, 'llvm-ar')]
     const env: NodeJS.ProcessEnv = {
         ...process.env,
-        NODE_PATH: buildModules(item.source),
+        ...modules,
         GYP_CROSSCOMPILE: '1',
         CC: cc,
         CXX: cxx,
@@ -368,7 +452,7 @@ export async function prepareAndroidAddons(project: string, directory: string, f
     for (const abi of abis) if (!built.includes(abi)) throw new Error(`The libnode of ${node} is not built for the architecture ${abi} of Android (${built.join(', ') || 'none'})`)
     const packages: AddonPackage[] = addonPackages(files)
     const result: MobileAddons = {built: [], prebuilt: [], frameworks: [], libraries: []}
-    const work: string = await mkdtemp(path.join(os.tmpdir(), 'lakutata-mobile-addons-'))
+    const work: string = await buildDirectory()
     const trees: string[] = []
     try {
         //The NDK, once a package is built
@@ -512,7 +596,29 @@ export async function addonNodeHeaders(node: string, work: string, os?: 'mac'): 
 async function buildIos(project: string, item: AddonPackage, sdk: IosSdk, node: string, work: string): Promise<string[]> {
     const copy: string = path.join(work, path.basename(item.source))
     await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
-    const env: NodeJS.ProcessEnv = {...process.env, NODE_PATH: buildModules(item.source)}
+    //The libnode and the modules by plain paths: gyp writes them into the project of Xcode as they are
+    const plain = await plainBuild(work, item, {libnode: node})
+    try {
+        return await buildIosIn(project, item, sdk, plain.paths.libnode, work, copy, plain.env)
+    } finally {
+        await plain.unlink()
+    }
+}
+
+/**
+ * Build the addons of a package for a SDK of iOS with node-gyp and xcodebuild, the libnode given by a plain path
+ * (PLAIN_PATH)
+ * @param project
+ * @param item
+ * @param sdk
+ * @param node the export of the libnode of iOS
+ * @param work a directory of the build
+ * @param copy the copy of the package in it
+ * @param modules the variables of the modules its scripts load (NODE_PATH)
+ * @returns the addons built
+ */
+async function buildIosIn(project: string, item: AddonPackage, sdk: IosSdk, node: string, work: string, copy: string, modules: NodeJS.ProcessEnv): Promise<string[]> {
+    const env: NodeJS.ProcessEnv = {...process.env, ...modules}
     const configured = await runCommand(process.execPath, [nodeGyp(project), 'configure', `--nodedir=${await addonNodeHeaders(node, work, 'mac')}`, '--', '-f', 'xcode'], copy, env)
     if (configured.code !== 0) throw new Error(`The addons of ${item.name} cannot be built for iOS (node-gyp configure): ${configured.output.trim().split('\n').slice(-8).join('\n')}`)
     //The addons made dynamic libraries (in frameworks) rather than bundles: their targets only, not the static libraries
@@ -581,7 +687,7 @@ export async function prepareIosAddons(project: string, stage: string, directory
     const sdks: IosSdk[] = options.sdks?.length ? options.sdks : Object.keys(IOS_SDKS) as IosSdk[]
     const packages: AddonPackage[] = addonPackages(files)
     const result: MobileAddons = {built: [], prebuilt: [], frameworks: [], libraries: []}
-    const work: string = await mkdtemp(path.join(os.tmpdir(), 'lakutata-mobile-addons-'))
+    const work: string = await buildDirectory()
     try {
         for (const item of packages) {
             if (!existsSync(path.join(item.source, 'binding.gyp'))) throw new Error(`${item.name} has no sources to build its addons for iOS (binding.gyp)`)
@@ -675,10 +781,33 @@ export function harmonyLibraryName(name: string, file: string): string {
 async function buildHarmony(project: string, item: AddonPackage, node: string, bin: string, work: string): Promise<string[]> {
     const copy: string = path.join(work, path.basename(item.source))
     await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    //The native SDK, the libnode and the modules by plain paths: gyp writes them into the makefiles as they are
+    const native: string = path.dirname(path.dirname(bin))
+    const plain = await plainBuild(work, item, {sdk: native, libnode: node})
+    try {
+        return await buildHarmonyIn(project, item, plain.paths.libnode, path.join(plain.paths.sdk, path.relative(native, bin)), work, copy, plain.env)
+    } finally {
+        await plain.unlink()
+    }
+}
+
+/**
+ * Build the addons of a package for HarmonyOS with node-gyp, the native SDK and the libnode given by plain paths
+ * (PLAIN_PATH)
+ * @param project
+ * @param item
+ * @param node the export of the libnode of HarmonyOS
+ * @param bin the directory of the compilers of the native SDK
+ * @param work a directory of the build
+ * @param copy the copy of the package in it
+ * @param modules the variables of the modules its scripts load (NODE_PATH)
+ * @returns the addons built (in build/Release of the copy)
+ */
+async function buildHarmonyIn(project: string, item: AddonPackage, node: string, bin: string, work: string, copy: string, modules: NodeJS.ProcessEnv): Promise<string[]> {
     const compiler: string = path.join(bin, 'aarch64-unknown-linux-ohos-clang')
     const env: NodeJS.ProcessEnv = {
         ...process.env,
-        NODE_PATH: buildModules(item.source),
+        ...modules,
         GYP_CROSSCOMPILE: '1',
         CC: compiler,
         CXX: `${compiler}++`,
@@ -727,7 +856,7 @@ export async function prepareHarmonyAddons(project: string, stage: string, direc
         if (!existsSync(path.join(item.source, 'binding.gyp'))) throw new Error(`${item.name} has no sources to build its addons for HarmonyOS (binding.gyp)`)
     }
     const ndk: { bin: string, version: string } = harmonyNdk()
-    const work: string = await mkdtemp(path.join(os.tmpdir(), 'lakutata-mobile-addons-'))
+    const work: string = await buildDirectory()
     try {
         await mkdir(libraries, {recursive: true})
         const mapping: Record<string, string> = {}
