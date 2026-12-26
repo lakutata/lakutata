@@ -78,21 +78,23 @@ function register(names: string[], entry: CipherEntry, hidden: string[] = []): v
 
 register(['chacha20-poly1305'], {kind: 'chacha20-poly1305', info: {mode: 'stream', name: 'chacha20-poly1305', nid: 1018, ivLength: 12, keyLength: 32}})
 register(['chacha20'], {kind: 'chacha20', info: {mode: 'stream', name: 'chacha20', nid: 1019, ivLength: 16, keyLength: 32}})
-for (const [bits, ccm, wrap, wrapPad] of [[128, 896, 788, 897], [192, 899, 789, 900], [256, 902, 790, 903]]) {
+//AES-CCM and the key wraps of AES, under the object identifiers of NIST (2.16.840.1.101.3.4.1) too
+for (const [bits, ccm, wrap, wrapPad, arc] of [[128, 896, 788, 897, 0], [192, 899, 789, 900, 20], [256, 902, 790, 903, 40]]) {
     const keyLength: number = bits / 8
-    register([`aes-${bits}-ccm`, `id-aes${bits}-CCM`], {kind: 'ccm', info: {mode: 'ccm', name: `id-aes${bits}-ccm`, nid: ccm, blockSize: 1, ivLength: 12, keyLength: keyLength}})
-    register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}})
-    register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}})
+    register([`aes-${bits}-ccm`, `id-aes${bits}-CCM`], {kind: 'ccm', info: {mode: 'ccm', name: `id-aes${bits}-ccm`, nid: ccm, blockSize: 1, ivLength: 12, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 7}`])
+    register([`aes${bits}-wrap`, `id-aes${bits}-wrap`], {kind: 'wrap', info: {mode: 'wrap', name: `id-aes${bits}-wrap`, nid: wrap, blockSize: 8, ivLength: 8, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 5}`])
+    register([`aes${bits}-wrap-pad`, `id-aes${bits}-wrap-pad`], {kind: 'wrap-pad', info: {mode: 'wrap', name: `id-aes${bits}-wrap-pad`, nid: wrapPad, blockSize: 8, ivLength: 4, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 8}`])
 }
 //AES-OCB (RFC 7253)
 for (const [bits, nid] of [[128, 958], [192, 959], [256, 960]]) register([`aes-${bits}-ocb`], {kind: 'ocb', info: {mode: 'ocb', name: `aes-${bits}-ocb`, nid: nid, blockSize: 16, ivLength: 12, keyLength: bits / 8}})
-//AES-XTS: two AES keys
-register(['aes-128-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-128-xts', nid: 913, blockSize: 1, ivLength: 16, keyLength: 32}})
-register(['aes-256-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-256-xts', nid: 914, blockSize: 1, ivLength: 16, keyLength: 64}})
-//AES in the modes of CFB some runtimes lack (CFB1, CFB8; CFB with a 192-bit key), on the runtime's ECB
-for (const [bits, cfb, cfb1, cfb8] of [[128, 421, 650, 653], [192, 425, 651, 654], [256, 429, 652, 655]]) {
+//AES-XTS: two AES keys; the object identifiers of IEEE 1619 (1.3.111.2.1619.0.1)
+register(['aes-128-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-128-xts', nid: 913, blockSize: 1, ivLength: 16, keyLength: 32}}, ['1.3.111.2.1619.0.1.1'])
+register(['aes-256-xts'], {kind: 'xts', info: {mode: 'xts', name: 'aes-256-xts', nid: 914, blockSize: 1, ivLength: 16, keyLength: 64}}, ['1.3.111.2.1619.0.1.2'])
+//AES in the modes of CFB some runtimes lack (CFB1, CFB8; CFB with a 192-bit key), on the runtime's ECB; CFB under
+//its object identifier of NIST too
+for (const [bits, cfb, cfb1, cfb8, arc] of [[128, 421, 650, 653, 0], [192, 425, 651, 654, 20], [256, 429, 652, 655, 40]]) {
     const keyLength: number = bits / 8
-    register([`aes-${bits}-cfb`], {kind: 'block', algorithm: 'aes', info: {mode: 'cfb', name: `aes-${bits}-cfb`, nid: cfb, blockSize: 1, ivLength: 16, keyLength: keyLength}})
+    register([`aes-${bits}-cfb`], {kind: 'block', algorithm: 'aes', info: {mode: 'cfb', name: `aes-${bits}-cfb`, nid: cfb, blockSize: 1, ivLength: 16, keyLength: keyLength}}, [`2.16.840.1.101.3.4.1.${arc + 4}`])
     register([`aes-${bits}-cfb1`], {kind: 'block', algorithm: 'aes', blockMode: 'cfb1', info: {mode: 'cfb', name: `aes-${bits}-cfb1`, nid: cfb1, blockSize: 1, ivLength: 16, keyLength: keyLength}})
     register([`aes-${bits}-cfb8`], {kind: 'block', algorithm: 'aes', blockMode: 'cfb8', info: {mode: 'cfb', name: `aes-${bits}-cfb8`, nid: cfb8, blockSize: 1, ivLength: 16, keyLength: keyLength}})
 }

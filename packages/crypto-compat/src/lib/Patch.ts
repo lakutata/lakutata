@@ -28,10 +28,25 @@ const ALIASES: ReadonlyMap<string, { name: string, native: string }> = new Map([
 ].map(([name, native]: string[]): [string, { name: string, native: string }] => [name.toLowerCase(), {name: name, native: native}]))
 
 /**
- * The ciphers of Node.js the executables leave out on purpose, by their names in lower case
+ * The object identifiers OpenSSL takes as the names of ciphers BoringSSL (Bun) has under their names only, which
+ * node:crypto does not list: the identifier and the native cipher
+ */
+const IDENTIFIERS: ReadonlyMap<string, string> = new Map([
+    ...[[128, 0], [192, 20], [256, 40]].flatMap(([bits, arc]: number[]): [string, string][] => [
+        [`2.16.840.1.101.3.4.1.${arc + 1}`, `aes-${bits}-ecb`], [`2.16.840.1.101.3.4.1.${arc + 2}`, `aes-${bits}-cbc`],
+        [`2.16.840.1.101.3.4.1.${arc + 3}`, `aes-${bits}-ofb`], [`2.16.840.1.101.3.4.1.${arc + 6}`, `aes-${bits}-gcm`]
+    ]),
+    ['1.2.840.113549.3.7', 'des-ede3-cbc'], ['1.3.14.3.2.17', 'des-ede'], ['1.3.14.3.2.6', 'des-ecb'], ['1.3.14.3.2.7', 'des-cbc'],
+    ['1.2.840.113549.3.2', 'rc2-cbc'], ['1.2.840.113549.3.4', 'rc4'], ['1.3.6.1.4.1.3029.1.2', 'bf-cbc']
+])
+
+/**
+ * The ciphers of Node.js the executables leave out on purpose, by their names in lower case (and the object identifier
+ * of the Triple DES key wrap)
  */
 const UNSUPPORTED: ReadonlySet<string> = new Set([
-    'des-ede-cfb', 'des-ede-ofb', 'des-ede3-cfb', 'des-ede3-cfb1', 'des-ede3-cfb8', 'des-ede3-ofb', 'des3-wrap', 'id-smime-alg-cms3deswrap'
+    'des-ede-cfb', 'des-ede-ofb', 'des-ede3-cfb', 'des-ede3-cfb1', 'des-ede3-cfb8', 'des-ede3-ofb', 'des3-wrap', 'id-smime-alg-cms3deswrap',
+    '1.2.840.113549.1.9.16.3.6'
 ])
 
 /**
@@ -86,9 +101,11 @@ export function patchCrypto(crypto: PatchedCrypto, load: () => CipherImplementat
         if (typeof algorithm !== 'string') return 'native'
         const name: string = algorithm.toLowerCase()
         if (has.has(name)) return 'native'
-        if (cipherEntry(name)) return 'package'
-        const alias: { name: string, native: string } | undefined = ALIASES.get(name)
-        if (alias && has.has(alias.native)) return {native: alias.native}
+        //A cipher of the package the runtime has under another of its names (an object identifier): the native one
+        const entry: CipherEntry | undefined = cipherEntry(name)
+        if (entry) return has.has(entry.info.name) ? {native: entry.info.name} : 'package'
+        const alias: string | undefined = ALIASES.get(name)?.native ?? IDENTIFIERS.get(name)
+        if (alias && has.has(alias)) return {native: alias}
         if (UNSUPPORTED.has(name)) return 'unsupported'
         return 'native'
     }
@@ -119,11 +136,13 @@ export function patchCrypto(crypto: PatchedCrypto, load: () => CipherImplementat
         if (info !== undefined) return info
         const [nameOrNid, options] = args as [string | number, { keyLength?: number, ivLength?: number } | undefined]
         if (typeof nameOrNid === 'string') {
-            const alias: { name: string, native: string } | undefined = ALIASES.get(nameOrNid.toLowerCase())
-            if (alias && has.has(alias.native)) return Reflect.apply(native.getCipherInfo, self, [alias.native, ...args.slice(1)])
+            const alias: string | undefined = ALIASES.get(nameOrNid.toLowerCase())?.native ?? IDENTIFIERS.get(nameOrNid.toLowerCase())
+            if (alias && has.has(alias)) return Reflect.apply(native.getCipherInfo, self, [alias, ...args.slice(1)])
         }
         const entry: CipherEntry | undefined = cipherEntry(nameOrNid)
-        if (!entry || has.has(entry.info.name)) return undefined
+        if (!entry) return undefined
+        //A cipher the runtime has, under one of the package's names for it (an object identifier): the native information
+        if (has.has(entry.info.name)) return typeof nameOrNid === 'string' ? Reflect.apply(native.getCipherInfo, self, [entry.info.name, ...args.slice(1)]) : undefined
         return checkedInfo(entry, options?.keyLength, options?.ivLength)
     })
     Object.defineProperty(crypto, PATCHED, {value: true})

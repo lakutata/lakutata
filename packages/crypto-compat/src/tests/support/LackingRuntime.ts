@@ -29,13 +29,29 @@ type AnyFunction = (...args: any[]) => any
 const RUNTIME_CIPHERS: ReadonlySet<string> = new Set(['aes-128-cfb', 'aes-256-cfb'])
 
 /**
- * Whether a cipher, by its name (any case, an alias or an object identifier OpenSSL takes), is one Bun lacks
+ * An object identifier, which Bun takes as the name of no cipher
+ */
+const IDENTIFIER: RegExp = /^\d+(\.\d+)+$/
+
+/**
+ * Whether a cipher, by its name in OpenSSL (any case, an alias, or the object identifier of an encryption in DER), is
+ * one Bun lacks
  * @param name
  */
-function lacked(name: unknown): boolean {
+function lackedCipher(name: unknown): boolean {
     if (typeof name !== 'string') return false
     const info: crypto.CipherInfo | undefined = crypto.getCipherInfo(name)
     return !!info && !!cipherEntry(info.name) && !RUNTIME_CIPHERS.has(info.name)
+}
+
+/**
+ * Whether a cipher, by the name an application gives (any case, an alias or an object identifier OpenSSL takes), is
+ * one Bun lacks: an object identifier names none in Bun
+ * @param name
+ */
+function lacked(name: unknown): boolean {
+    if (typeof name === 'string' && IDENTIFIER.test(name)) return !!crypto.getCipherInfo(name)
+    return lackedCipher(name)
 }
 
 /**
@@ -50,10 +66,11 @@ const CODEC_REFUSED: ReadonlySet<string> = new Set([
 /**
  * Whether Bun encrypts no key with a cipher, by its name: one it lacks, or one its encoder of keys refuses
  * @param name
+ * @param inDer Whether the name is the object identifier of an encryption in DER, which Bun reads by its cipher
  */
-function lackedForKeys(name: unknown): boolean {
+function lackedForKeys(name: unknown, inDer: boolean = false): boolean {
     if (typeof name !== 'string') return false
-    return lacked(name) || CODEC_REFUSED.has(crypto.getCipherInfo(name)?.name.toLowerCase() ?? '')
+    return (inDer ? lackedCipher(name) : lacked(name)) || CODEC_REFUSED.has(crypto.getCipherInfo(name)?.name.toLowerCase() ?? '')
 }
 
 /**
@@ -70,7 +87,7 @@ function namesLacked(bytes: Buffer): boolean {
         } catch {
             continue
         }
-        if (lackedForKeys(identifier)) return true
+        if (lackedForKeys(identifier, true)) return true
     }
     return false
 }
@@ -174,6 +191,7 @@ function lackingCrypto(): Record<string, unknown> {
         createCipheriv: cipher(crypto.createCipheriv), createDecipheriv: cipher(crypto.createDecipheriv),
         getCiphers: (): string[] => crypto.getCiphers().filter((name: string): boolean => !lacked(name)),
         getCipherInfo: (name: unknown, options?: unknown): unknown => {
+            if (typeof name === 'string' && IDENTIFIER.test(name)) return undefined
             const info: crypto.CipherInfo | undefined = crypto.getCipherInfo(name as string, options as never)
             return info && lacked(info.name) ? undefined : info
         },

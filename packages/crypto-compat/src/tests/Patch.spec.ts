@@ -10,22 +10,65 @@ import {Cipheriv, Decipheriv, createCipheriv, createDecipheriv} from '../lib/cip
 const LACKING: RegExp = /^(chacha20(-poly1305)?|aes-(128|192|256)-ccm|id-aes(128|192|256)-(ccm|gcm|wrap|wrap-pad)|aes(128|192|256)-wrap(-pad)?|aes(128|192|256)|des3|des-ede3?-ecb|des-ede3?-(cfb|ofb)|des-ede3-cfb(1|8)|des3-wrap|id-smime-alg-cms3deswrap)$/i
 
 /**
- * A node:crypto without the ciphers Bun lacks
+ * An object identifier, which Bun takes as the name of no cipher
+ */
+const IDENTIFIER: RegExp = /^\d+(\.\d+)+$/
+
+/**
+ * A node:crypto without the ciphers Bun lacks, and without the object identifiers as names
  */
 function runtime(): PatchedCrypto {
     const unknown = (): never => {
         throw Object.assign(new Error('Unknown cipher'), {code: 'ERR_CRYPTO_UNKNOWN_CIPHER'})
     }
+    const lacking = (algorithm: unknown): boolean => typeof algorithm === 'string' && (LACKING.test(algorithm) || IDENTIFIER.test(algorithm))
     return {
-        createCipheriv: (algorithm: string, ...rest: any[]): any => typeof algorithm === 'string' && LACKING.test(algorithm) ? unknown() : (crypto.createCipheriv as any)(algorithm, ...rest),
-        createDecipheriv: (algorithm: string, ...rest: any[]): any => typeof algorithm === 'string' && LACKING.test(algorithm) ? unknown() : (crypto.createDecipheriv as any)(algorithm, ...rest),
+        createCipheriv: (algorithm: string, ...rest: any[]): any => lacking(algorithm) ? unknown() : (crypto.createCipheriv as any)(algorithm, ...rest),
+        createDecipheriv: (algorithm: string, ...rest: any[]): any => lacking(algorithm) ? unknown() : (crypto.createDecipheriv as any)(algorithm, ...rest),
         getCiphers: (): string[] => crypto.getCiphers().filter((name: string): boolean => !LACKING.test(name)),
         getCipherInfo: (nameOrNid: string | number, options?: { keyLength?: number, ivLength?: number }): unknown => {
             const info: crypto.CipherInfo | undefined = crypto.getCipherInfo(nameOrNid, options)
             //By its name as asked, or by the numeric identifier of a cipher of the package
-            const lacking: boolean = typeof nameOrNid === 'string' ? LACKING.test(nameOrNid) : !!info && /^(chacha20(-poly1305)?|id-aes(128|192|256)-(ccm|wrap|wrap-pad))$/.test(info.name)
-            return lacking ? undefined : info
+            return (typeof nameOrNid === 'string' ? lacking(nameOrNid) : !!info && /^(chacha20(-poly1305)?|id-aes(128|192|256)-(ccm|wrap|wrap-pad))$/.test(info.name)) ? undefined : info
         }
+    }
+}
+
+/**
+ * The object identifiers to try as the names of ciphers: the arcs of AES (NIST), XTS (IEEE 1619), ARIA, Camellia,
+ * SM4, the ciphers of RSA Security and of OIW (DES), the key wraps of S/MIME, Blowfish, CAST5 and SEED
+ */
+const IDENTIFIER_CANDIDATES: string[] = [
+    ...Array.from({length: 60}, (_: unknown, index: number): string => `2.16.840.1.101.3.4.1.${index + 1}`),
+    ...Array.from({length: 4}, (_: unknown, index: number): string => `1.3.111.2.1619.0.1.${index + 1}`),
+    ...Array.from({length: 60}, (_: unknown, index: number): string => `1.2.410.200046.1.1.${index + 1}`),
+    ...Array.from({length: 80}, (_: unknown, index: number): string => `0.3.4401.5.3.1.9.${index + 1}`),
+    ...Array.from({length: 8}, (_: unknown, index: number): string => `1.2.392.200011.61.1.1.1.${index + 1}`),
+    ...Array.from({length: 12}, (_: unknown, index: number): string => `1.2.156.10197.1.104.${index + 1}`),
+    ...Array.from({length: 12}, (_: unknown, index: number): string => `1.2.840.113549.3.${index + 1}`),
+    ...Array.from({length: 40}, (_: unknown, index: number): string => `1.3.14.3.2.${index + 1}`),
+    ...Array.from({length: 30}, (_: unknown, index: number): string => `1.2.840.113549.1.9.16.3.${index + 1}`),
+    '1.3.6.1.4.1.3029.1.2', '1.3.6.1.4.1.188.7.1.1.2', '1.2.840.113533.7.66.10',
+    ...Array.from({length: 8}, (_: unknown, index: number): string => `1.2.410.200004.1.${index + 1}`)
+]
+
+/**
+ * The output of a cipher of a name, or the code of its error
+ * @param create
+ * @param name
+ * @param info
+ * @param key
+ * @param iv
+ */
+function cipherOutput(create: (...args: any[]) => any, name: string, info: crypto.CipherInfo, key: Buffer, iv: Buffer | null): string {
+    const data: Buffer = Buffer.alloc(32, 0x5c)
+    try {
+        const cipher = create(name, key, iv, info.mode === 'ccm' || info.mode === 'ocb' ? {authTagLength: 16} : undefined)
+        if (info.mode === 'ccm') cipher.setAAD(Buffer.alloc(0), {plaintextLength: data.length})
+        const output: string = Buffer.concat([cipher.update(data), cipher.final()]).toString('hex')
+        return ['ccm', 'ocb', 'gcm'].includes(info.mode) ? `${output} ${cipher.getAuthTag().toString('hex')}` : output
+    } catch (error) {
+        return `error ${(error as { code?: string }).code}`
     }
 }
 
@@ -80,6 +123,35 @@ describe('the patch of node:crypto', (): void => {
         }
         for (const nid of [1018, 1019, 896, 788, 903]) assert.deepStrictEqual(patched.getCipherInfo(nid), crypto.getCipherInfo(nid), String(nid))
         assert.strictEqual(patched.getCipherInfo('des-ede3-cfb'), undefined)
+    })
+
+    it('takes the object identifiers OpenSSL takes as the names of ciphers, as node:crypto does', (): void => {
+        const patched: PatchedCrypto = runtime()
+        patchCrypto(patched, (): CipherImplementations => ({createCipheriv, createDecipheriv}))
+        const identifiers: string[] = IDENTIFIER_CANDIDATES.filter((identifier: string): boolean => !!crypto.getCipherInfo(identifier))
+        assert.ok(identifiers.length > 80, String(identifiers.length))
+        for (const identifier of identifiers) {
+            const info: crypto.CipherInfo = crypto.getCipherInfo(identifier)!
+            //The key wrap of Triple DES, left out by its identifier as by its names
+            if (info.name === 'id-smime-alg-cms3deswrap') {
+                assert.strictEqual(patched.getCipherInfo(identifier), undefined)
+                assert.throws((): unknown => patched.createCipheriv(identifier, Buffer.alloc(24), null), {code: 'ERR_CRYPTO_UNKNOWN_CIPHER', message: /^The cipher 1\.2\.840\.113549\.1\.9\.16\.3\.6 is not available in the executables compiled by Bun/})
+                continue
+            }
+            const key: Buffer = crypto.randomBytes(info.keyLength)
+            const iv: Buffer | null = info.ivLength ? crypto.randomBytes(info.ivLength) : null
+            const expected: string = cipherOutput(crypto.createCipheriv, identifier, info, key, iv)
+            //The ciphers of the legacy provider of OpenSSL, which Node.js does not list or run (the executables keep those
+            //of Bun)
+            if (expected === 'error ERR_OSSL_EVP_UNSUPPORTED') continue
+            assert.deepStrictEqual(patched.getCipherInfo(identifier), info, identifier)
+            assert.deepStrictEqual(patched.getCipherInfo(identifier, {ivLength: 12}), crypto.getCipherInfo(identifier, {ivLength: 12}), identifier)
+            assert.deepStrictEqual(patched.getCipherInfo(identifier, {keyLength: info.keyLength}), crypto.getCipherInfo(identifier, {keyLength: info.keyLength}), identifier)
+            assert.strictEqual(cipherOutput(patched.createCipheriv, identifier, info, key, iv), expected, `${identifier} ${info.name}`)
+            assert.strictEqual(cipherOutput(patched.createDecipheriv, identifier, info, key, iv), cipherOutput(crypto.createDecipheriv, identifier, info, key, iv), `${identifier} ${info.name}`)
+        }
+        //Not listed
+        assert.ok(!patched.getCiphers().some((name: string): boolean => IDENTIFIER.test(name)))
     })
 
     it('patches a module once, keeping the native functions as they are called', (): void => {
