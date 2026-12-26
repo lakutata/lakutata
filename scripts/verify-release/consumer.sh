@@ -79,6 +79,9 @@ for template in $TEMPLATES; do
         # The executable (its directory, compiled by Bun) runs elsewhere, without node_modules and without Node.js
         step "cli: package:exe" bash -c "cd '$directory' && npm run package:exe"
         step "cli: executable" expect "^Hello, executable!$" bash -c "cp -R '$directory/dist/$name' /tmp/$name-exe && cd / && env PATH= /tmp/$name-exe/$name greet --name executable"
+        # The bundle for Node.js 18.10: the polyfills of the built-in objects that version lacks, from the builder installed
+        step "cli: package:bundle --node 18.10" expect "implemented at its start" bash -c "cd '$directory' && npm run package:bundle -- --node 18.10"
+        step "cli: bundle" expect "^Hello, bundle!$" bash -c "cd / && node '$directory/dist/$name.cjs' greet --name bundle"
     fi
 done
 echo "Done"
