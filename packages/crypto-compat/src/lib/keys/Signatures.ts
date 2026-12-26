@@ -1,6 +1,6 @@
 /**
  * The signatures of the keys the runtime lacks, as node:crypto makes and checks them with OpenSSL: Ed448 (RFC 8032,
- * with a context), ECDSA on secp256k1 and brainpool r1 (DER or IEEE P1363), RSASSA-PSS (EMSA-PSS of RFC 8017 in
+ * with a context), ECDSA on secp256k1 and the brainpool curves (DER or IEEE P1363), RSASSA-PSS (EMSA-PSS of RFC 8017 in
  * JavaScript on the native RSA operation, with the restrictions of the key)
  */
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'

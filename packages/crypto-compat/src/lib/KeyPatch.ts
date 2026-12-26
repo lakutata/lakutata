@@ -1,5 +1,5 @@
 /**
- * The patch of node:crypto with the keys the runtime lacks (Ed448, X448, EC on secp256k1 and brainpool r1, RSA-PSS):
+ * The patch of node:crypto with the keys the runtime lacks (Ed448, X448, EC on secp256k1 and the brainpool curves, RSA-PSS):
  * their key objects, their generation, their signatures, their key agreements, and the WebCrypto of Ed448 and X448.
  * The inputs which cannot be such keys go to the runtime at once; the implementations are loaded when an input may be
  * one. Their key objects and CryptoKeys are made from the prototypes of the runtime's, whose accessors and methods are

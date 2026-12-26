@@ -1,6 +1,6 @@
 /**
  * The key agreements of the keys the runtime lacks, as node:crypto makes them with OpenSSL: X448 (RFC 7748) and ECDH on
- * secp256k1 and brainpool r1, for `crypto.diffieHellman()`, the ECDH objects of `crypto.createECDH()` and
+ * secp256k1 and the brainpool curves, for `crypto.diffieHellman()`, the ECDH objects of `crypto.createECDH()` and
  * `ECDH.convertKey()`. The checks of diffieHellman are ported from lib/internal/crypto/diffiehellman.js of Node.js
  * 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md).
  */

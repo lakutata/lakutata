@@ -7,13 +7,17 @@
 /**
  * The curves implemented in JavaScript
  */
-export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1', 'SM2'])
+export const JS_CURVES: ReadonlySet<string> = new Set(['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1', 'SM2'])
 
 /**
  * The DER of the object identifiers of the types and the curves implemented in JavaScript: Ed448, X448, RSASSA-PSS,
- * secp256k1, brainpoolP256r1, brainpoolP384r1, brainpoolP512r1, SM2
+ * secp256k1, the brainpool curves (1.3.36.3.3.2.8.1.1.5 to 1.3.36.3.3.2.8.1.1.14), SM2
  */
-const IDENTIFIERS: Buffer[] = ['06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a', '06092b2403030208010107', '06092b240303020801010b', '06092b240303020801010d', '06082a811ccf5501822d'].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
+const IDENTIFIERS: Buffer[] = [
+    '06032b6571', '06032b656f', '06092a864886f70d01010a', '06052b8104000a',
+    ...['05', '06', '07', '08', '09', '0a', '0b', '0c', '0d', '0e'].map((arc: string): string => `06092b24030302080101${arc}`),
+    '06082a811ccf5501822d'
+].map((hex: string): Buffer => Buffer.from(hex, 'hex'))
 
 /**
  * The DER of the object identifier of PBES2: an encrypted key, whose type is known once decrypted

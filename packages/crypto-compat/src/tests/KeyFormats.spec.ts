@@ -13,7 +13,7 @@ function pairs(): { name: string, pair: crypto.KeyPairKeyObjectResult, ec: boole
     return [
         {name: 'ed448', pair: crypto.generateKeyPairSync('ed448'), ec: false},
         {name: 'x448', pair: crypto.generateKeyPairSync('x448'), ec: false},
-        ...['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'].map((curve: string) => ({name: curve, pair: ec(curve), ec: true})),
+        ...['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1'].map((curve: string) => ({name: curve, pair: ec(curve), ec: true})),
         {name: 'rsa-pss', pair: crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024}), ec: false},
         //saltLength is a number, which the typings of Node.js declare a string
         {name: 'rsa-pss sha256', pair: crypto.generateKeyPairSync('rsa-pss', {modulusLength: 1024, hashAlgorithm: 'sha256', mgf1HashAlgorithm: 'sha512', saltLength: 32} as unknown as crypto.RSAPSSKeyPairKeyObjectOptions), ec: false},

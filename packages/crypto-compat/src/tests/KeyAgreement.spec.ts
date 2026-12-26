@@ -32,7 +32,7 @@ describe('the key agreements implemented in JavaScript', (): void => {
 
     it('give the shared secrets of Node.js, with its errors', (): void => {
         const generate = (type: string, curve?: string): crypto.KeyPairKeyObjectResult => curve ? crypto.generateKeyPairSync('ec', {namedCurve: curve}) : crypto.generateKeyPairSync(type as 'x448')
-        const pairs: crypto.KeyPairKeyObjectResult[] = [generate('x448'), generate('x448'), ...['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'].flatMap((curve: string) => [generate('ec', curve), generate('ec', curve)]), generate('ed448')]
+        const pairs: crypto.KeyPairKeyObjectResult[] = [generate('x448'), generate('x448'), ...['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1'].flatMap((curve: string) => [generate('ec', curve), generate('ec', curve)]), generate('ed448')]
         for (const a of pairs) {
             for (const b of pairs) {
                 const expected = outcome((): unknown => crypto.diffieHellman({privateKey: a.privateKey, publicKey: b.publicKey}))
@@ -52,7 +52,7 @@ describe('the key agreements implemented in JavaScript', (): void => {
     })
 
     it('are the ECDH objects of Node.js: their keys in every format, their secrets, their errors', (): void => {
-        for (const curve of ['secp256k1', 'brainpoolP256r1', 'brainpoolP384r1', 'brainpoolP512r1'] as const) {
+        for (const curve of ['secp256k1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1', 'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1'] as const) {
             const node: crypto.ECDH = crypto.createECDH(curve)
             node.generateKeys()
             const peer: crypto.ECDH = crypto.createECDH(curve)

@@ -1,5 +1,5 @@
 /**
- * The keys of the types the runtime lacks (Ed448, X448, EC on secp256k1 and brainpool r1, RSA-PSS), read, written and
+ * The keys of the types the runtime lacks (Ed448, X448, EC on secp256k1 and the brainpool curves, RSA-PSS), read, written and
  * compared as node:crypto does: the reading of the inputs is ported from prepareAsymmetricKey and
  * getKeyObjectHandleFromJwk, the export from PublicKeyObject and PrivateKeyObject, of lib/internal/crypto/keys.js of
  * Node.js 24.11.1 (MIT, see THIRD_PARTY_NOTICES.md), the bytes from OpenSSL's encodings (KeyFormats)

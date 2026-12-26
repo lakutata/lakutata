@@ -8,7 +8,7 @@ export type JsKeyKind = 'ed448' | 'x448' | 'ec' | 'rsa-pss'
 /**
  * The curves implemented in JavaScript
  */
-export type JsCurve = 'secp256k1' | 'brainpoolP256r1' | 'brainpoolP384r1' | 'brainpoolP512r1' | 'SM2'
+export type JsCurve = 'secp256k1' | 'brainpoolP224r1' | 'brainpoolP224t1' | 'brainpoolP256r1' | 'brainpoolP256t1' | 'brainpoolP320r1' | 'brainpoolP320t1' | 'brainpoolP384r1' | 'brainpoolP384t1' | 'brainpoolP512r1' | 'brainpoolP512t1' | 'SM2'
 
 /**
  * The restrictions of an RSASSA-PSS key (RFC 4055), as Node.js gives them in `asymmetricKeyDetails`
@@ -71,9 +71,16 @@ export const OID = {
  */
 export const CURVES: Record<JsCurve, { oid: string, size: number }> = {
     secp256k1: {oid: '1.3.132.0.10', size: 32},
+    brainpoolP224r1: {oid: '1.3.36.3.3.2.8.1.1.5', size: 28},
+    brainpoolP224t1: {oid: '1.3.36.3.3.2.8.1.1.6', size: 28},
     brainpoolP256r1: {oid: '1.3.36.3.3.2.8.1.1.7', size: 32},
+    brainpoolP256t1: {oid: '1.3.36.3.3.2.8.1.1.8', size: 32},
+    brainpoolP320r1: {oid: '1.3.36.3.3.2.8.1.1.9', size: 40},
+    brainpoolP320t1: {oid: '1.3.36.3.3.2.8.1.1.10', size: 40},
     brainpoolP384r1: {oid: '1.3.36.3.3.2.8.1.1.11', size: 48},
+    brainpoolP384t1: {oid: '1.3.36.3.3.2.8.1.1.12', size: 48},
     brainpoolP512r1: {oid: '1.3.36.3.3.2.8.1.1.13', size: 64},
+    brainpoolP512t1: {oid: '1.3.36.3.3.2.8.1.1.14', size: 64},
     SM2: {oid: '1.2.156.10197.1.301', size: 32}
 }
 
