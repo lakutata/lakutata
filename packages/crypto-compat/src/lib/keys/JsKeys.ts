@@ -327,7 +327,8 @@ function exportJwk(material: KeyMaterial): Record<string, string> {
     const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url')
     if (material.kind === 'ed448' || material.kind === 'x448') {
         const crv: string = material.kind === 'ed448' ? 'Ed448' : 'X448'
-        return material.type === 'private' ? {crv: crv, d: base64url(material.privateKey!), x: base64url(material.publicKey), kty: 'OKP'} : {crv: crv, x: base64url(material.publicKey), kty: 'OKP'}
+        //kty first (Node.js 24.24), as the OKP keys of the runtime
+        return material.type === 'private' ? {kty: 'OKP', crv: crv, x: base64url(material.publicKey), d: base64url(material.privateKey!)} : {kty: 'OKP', crv: crv, x: base64url(material.publicKey)}
     }
     if (material.kind === 'ec' && !material.sm2) {
         if (material.curve !== 'secp256k1') throw nodeError(Error, 'ERR_CRYPTO_JWK_UNSUPPORTED_CURVE', `Unsupported JWK EC curve: ${material.curve}.`)

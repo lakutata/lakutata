@@ -172,6 +172,10 @@ export const REFERENCE = {
         return crypto.verify('sha256', Buffer.from('m'), {key: publicKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 128 - 32 - 2}, signature)
     })(),
     /**
+     * The JWK of an OKP key (Ed25519, Ed448, X25519, X448) has its kty first (Node.js 24.24; its last before)
+     */
+    okpJwkKtyFirst: Object.keys(crypto.generateKeyPairSync('ed25519').publicKey.export({format: 'jwk'}))[0] === 'kty',
+    /**
      * crypto.verify() takes a signature given as a string or an ArrayBuffer (Node.js 24.24)
      */
     verifyTakesStrings: ((): boolean => {
@@ -286,6 +290,16 @@ export function cipherBehaviour(scenario: { algorithm: unknown, decrypt: boolean
  * wraps, SM4-GCM, SM4-CCM and SM4-XTS
  */
 export const NEW_CIPHERS: RegExp = /-(siv|cts)$|-wrap(-pad)?-inv$|^sm4-(gcm|ccm|xts)$/i
+
+/**
+ * The behaviour of a scenario encrypting a key with one of the ciphers the package does not implement yet
+ * (NEW_CIPHERS), where the reference has it; undefined otherwise (the reference refuses the cipher as the package does)
+ * @param scenario
+ */
+export function keyCipherBehaviour(scenario: { encoding?: { cipher?: unknown } }): string | undefined {
+    const cipher: unknown = scenario.encoding?.cipher
+    return typeof cipher === 'string' && NEW_CIPHERS.test(cipher) && crypto.getCipherInfo(cipher) !== undefined ? 'not followed yet: the keys encrypted with the ciphers new in Node.js 24.24' : undefined
+}
 
 /**
  * The digests of Node.js 24.24 the package does not implement yet: Keccak, the Keccak of KMAC, SHA-256/192

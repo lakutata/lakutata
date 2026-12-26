@@ -10,6 +10,8 @@ import {readPem, type PemBlock} from '../lib/keys/Pem.js'
 import {decryptLegacy, type KeyEncryptionNatives, legacyEncryption} from '../lib/keys/KeyEncryption.js'
 import {patchKeys, type PatchedKeyCrypto, type PatchedKeyUtil} from '../lib/KeyPatch.js'
 import * as implementations from '../lib/keys/KeyImplementations.js'
+import {exportKey, materialOf} from '../lib/keys/JsKeys.js'
+import {REFERENCE} from './support/Reference.js'
 
 /**
  * The behaviours of node:crypto in Node.js 24.24 the package follows, by their fixed expectations, which hold on any
@@ -161,6 +163,23 @@ describe('the behaviours of node:crypto in Node.js 24.24', (): void => {
         const text: string = 'not a signature of 64 bytes, but a text of sixty-four characters'
         assert.strictEqual(contained.verify(null, data, publicKey, text as unknown as Buffer), crypto.verify(null, data, publicKey, Buffer.from(text, 'utf8')))
         assert.throws((): unknown => contained.verify(null, data, publicKey, 5 as unknown as Buffer), {code: 'ERR_INVALID_ARG_TYPE'})
+    })
+
+    it('export the JWK of Ed448 and X448 with its kty first, as the OKP keys of the runtime', (): void => {
+        const natives: KeyEncryptionNatives = crypto as unknown as KeyEncryptionNatives
+        for (const type of ['ed448', 'x448'] as const) {
+            const {privateKey, publicKey} = crypto.generateKeyPairSync(type as 'ed448')
+            for (const [key, context, members] of [[privateKey, 'createPrivate', ['kty', 'crv', 'x', 'd']], [publicKey, 'createPublic', ['kty', 'crv', 'x']]] as const) {
+                const pem: string = key.export({type: key.type === 'private' ? 'pkcs8' : 'spki', format: 'pem'}) as string
+                const material = materialOf(pem, context, natives, (): undefined => undefined, (value: unknown): boolean => value instanceof crypto.KeyObject)
+                assert.ok(material, type)
+                const jwk: Record<string, string> = exportKey(material, {format: 'jwk'}, natives) as Record<string, string>
+                assert.deepStrictEqual(Object.keys(jwk), members, `${type} ${key.type}`)
+                assert.deepStrictEqual(jwk, key.export({format: 'jwk'}), `${type} ${key.type}`)
+                //The order of the Node.js of the tests, where it is the one of Node.js 24.24
+                if (REFERENCE.okpJwkKtyFirst) assert.deepStrictEqual(Object.keys(jwk), Object.keys(key.export({format: 'jwk'})), `${type} ${key.type}`)
+            }
+        }
     })
 
     it('read the PEM blocks of the legacy encryption whose DEK-Info names the cipher as the provider of OpenSSL does', (): void => {
