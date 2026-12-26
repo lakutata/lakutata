@@ -159,7 +159,8 @@ for (const algorithm of ${JSON.stringify(ALGORITHMS)}) {
 results.encrypted = Object.fromEntries(${JSON.stringify(ALGORITHMS)}.map((algorithm) => [algorithm, encryptByKey('from the runtime', 'a key of the test', {algorithm})]))
 results.password = await encryptByPassword('from the runtime', 'a passphrase', {algorithm: 'sm4'})
 console.log(JSON.stringify(results))
-process.exit(0)
+//Exits once the output is written: a pipe takes it by parts
+process.stdout.write('', () => process.exit(0))
 `)
             for (const runtime of runtimes()) {
                 const child = spawnSync(runtime.command, [script], {env: runtime.env, encoding: 'utf8', timeout: 120000})

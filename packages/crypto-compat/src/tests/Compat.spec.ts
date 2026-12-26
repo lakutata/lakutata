@@ -108,7 +108,8 @@ const compat = compatCrypto()
 const results = uses(compat, crypto)
 await new Promise((resolve) => setTimeout(resolve, 20))
 console.log(JSON.stringify({warnings, results, differences: compare(before, snapshot(crypto, util, threads)), contained: compat.createHash !== crypto.createHash && Object.getPrototypeOf(compat.generateKeyPairSync('ed448').privateKey) !== Object.getPrototypeOf(crypto.generateKeyPairSync('ed25519').privateKey)}))
-process.exit(0)
+//Exits once the output is written: a pipe takes it by parts
+process.stdout.write('', () => process.exit(0))
 `)
             for (const runtime of runtimes()) {
                 const child = spawnSync(runtime.command, [script], {env: runtime.env, encoding: 'utf8', timeout: 120000})

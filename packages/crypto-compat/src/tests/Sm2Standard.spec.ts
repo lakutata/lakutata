@@ -227,7 +227,8 @@ console.log(JSON.stringify({
     ciphertext: sm2Encrypt('from the runtime', keys.own.public, {format: 'c1c3c2'}).toString('hex'),
     exchange: sm2KeyExchange({privateKey: keys.peer.private, ephemeralPrivateKey: keys.peerEphemeral.private, peerPublicKey: keys.own.public, peerEphemeralPublicKey: keys.ownEphemeral.public, initiator: false})
 }))
-process.exit(0)
+//Exits once the output is written: a pipe takes it by parts
+process.stdout.write('', () => process.exit(0))
 `)
             const ofNode = sm2KeyExchange({privateKey: keys.own.private, ephemeralPrivateKey: keys.ownEphemeral.private, peerPublicKey: keys.peer.public, peerEphemeralPublicKey: keys.peerEphemeral.public, initiator: true})
             for (const runtime of runtimes()) {
