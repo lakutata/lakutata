@@ -86,7 +86,7 @@ Application.run(() => ({
 | [`@lakutata/mutex`](packages/mutex) | Locks shared between processes and instances | yes |
 | [`@lakutata/queue`](packages/queue) | Message queues over memory, Redis, NATS, RabbitMQ or Kafka | yes |
 | [`@lakutata/i18n`](packages/i18n) | Messages in several languages (ICU MessageFormat) | yes |
-| [`@lakutata/security`](packages/security) | Password hashing, signatures, encryption, CSRF tokens and cookies | yes |
+| [`@lakutata/security`](packages/security) | Password hashing, HMAC, encryption (AES-GCM, ChaCha20-Poly1305, SM4), digests, signatures, key agreement and SM2 in every runtime, CSRF tokens and cookies | yes |
 | [`@lakutata/monitor`](packages/monitor) | CPU, memory, event loop and HTTP request monitors | yes |
 | [`@lakutata/docker`](packages/docker) | Docker images, containers and networks | yes |
 | [`@lakutata/containerd`](packages/containerd) | containerd without Docker, for embedded Linux devices | yes |
@@ -107,7 +107,7 @@ Application.run(() => ({
 | [`@lakutata/ldap-engine`](packages/ldap-engine) | LDAP without an application: the protocol, a client, and a server whose backends store the entries | no |
 | [`@lakutata/cli`](packages/cli) | The `lakutata` command: projects, workspaces, migrations, packaging | no |
 | [`@lakutata/builder`](packages/builder) | Bundles, executables and installers, used by `lakutata package` | no |
-| [`@lakutata/crypto-compat`](packages/crypto-compat) | The `node:crypto` algorithms some runtimes lack (Argon2, ChaCha20-Poly1305, AES-CCM, AES-OCB, AES-XTS, AES key wrap, SM4, ARIA, Camellia) in JavaScript, with the interface of `node:crypto`; added to the executables by `@lakutata/builder`, with SM3, DSA signatures and the key types Bun lacks (SM2, Ed448, X448…) | no |
+| [`@lakutata/crypto-compat`](packages/crypto-compat) | The `node:crypto` algorithms some runtimes lack (Argon2, ChaCha20-Poly1305, AES-CCM, AES-OCB, AES-XTS, AES key wrap, SM4, ARIA, Camellia, SM3, SHA-3, BLAKE2) in JavaScript, with the interface of `node:crypto`; added to the executables by `@lakutata/builder`, with DSA signatures and the key types Bun lacks (SM2, Ed448, X448…); `compatCrypto()` for libraries, and SM2 of GB/T 32918 | no |
 
 The `lakutata create` templates are the `@lakutata/template-*` packages, listed by `@lakutata/templates`.
 

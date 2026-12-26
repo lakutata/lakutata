@@ -110,6 +110,7 @@ installed guide it names describes the feature: an older release may not have it
 | A database, SQLite included | `buildDatabaseOptions()` with the entities and repositories of `lakutata/orm` (`Database.md`) | `better-sqlite3`, `pg` or `mysql2` imported in a component |
 | Password hashes (bcrypt or Argon2id) | `PasswordHash` from `lakutata/provider/passwordHash` (`Security.md`) | `bcrypt`, `argon2`, `crypto.scrypt` |
 | CSRF tokens; cookies | `generateCSRFToken()`/`verifyCSRFToken()`; `parseCookie()`/`serializeCookie()` from `lakutata/security` (`Security.md`) | `csurf`, `csrf-csrf`; `cookie` |
+| Signatures with key pairs, key agreement, SM2/SM3/SM4, ChaCha20-Poly1305 | `sign()`/`verifySignature()`, `deriveSharedKey()`, `encryptBySM2()`, `hash()`, `encryptByKey(data, key, {algorithm})` from `lakutata/security` (`Security.md`), which work in Bun and Electron too | `sm-crypto`, `elliptic`, `tweetnacl`; `node:crypto` for an algorithm Bun or Electron lacks |
 | Comparing versions and testing ranges; parsing JSON5, JSONC and JSON Lines; zstd; UUID v7 | `SemVer`; `JSON5`, `JSONC`, `JSONL`; `zstdCompress()`/`zstdDecompress()`; `UUID.v7()` from `lakutata/utils` (`HelperFunctions.md`) | `semver`; `json5`, `jsonc-parser`; another package; `uuid` |
 | Jobs; locks; caches; queues | `@Schedule`; `lakutata/com/mutex`; `lakutata/com/cacher`; `lakutata/com/queue` | `setInterval`, another package |
 | Logs; HTTP errors | `@Inject('log')`; an `Exception` subclass | `console.log`; a status set by hand |

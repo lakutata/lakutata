@@ -1,10 +1,12 @@
 # Lakutata Security
 
 `lakutata/security` (package `@lakutata/security`) provides password hashing with bcrypt or Argon2id (`PasswordHash`),
-message signatures with HMAC (`Mac`) and authenticated encryption with AES-256-GCM (`Crypt`), the last two with key
-rotation, the functions they are built on, and CSRF tokens and cookies for web applications. It uses `node:crypto` and
-has no optional dependencies; both password algorithms are available on every runtime lakutata supports.
-`lakutata/provider/passwordHash` exports only `PasswordHash`. The `@lakutata/security` README provides the details.
+message signatures with HMAC (`Mac`) and authenticated encryption (`Crypt`: AES-256-GCM by default, ChaCha20-Poly1305 or
+SM4), the last two with key rotation, the functions they are built on, and CSRF tokens and cookies for web applications.
+It also provides digests, signatures with key pairs, key agreement and SM2. Every algorithm works in every runtime the
+framework runs on (Node.js, Bun, Electron, the executables of `@lakutata/builder`): the ones a runtime lacks come from
+`@lakutata/crypto-compat`, installed with it. `lakutata/provider/passwordHash` exports only `PasswordHash`. The
+`@lakutata/security` README provides the details.
 
 ## 1. The providers
 
@@ -70,7 +72,12 @@ Application
 | Store a user password, check it at login | `PasswordHash` (bcrypt or Argon2id: slow and salted) |
 | Detect tampering (cookies, links, webhooks) | `Mac`, `hmac()` / `verifyHMAC()` |
 | Hide data and read it back | `Crypt`, `encryptByKey()` / `decryptByKey()` |
-| Encrypt with a passphrase typed by a person | `encryptByPassword()` / `decryptByPassword()` (scrypt) |
+| Encrypt with a passphrase typed by a person | `encryptByPassword()` / `decryptByPassword()` (scrypt; PBKDF2-HMAC-SM3 for SM4) |
+| Sign data that anyone with the public key can check | `generateSigningKeys()`, `sign()` / `verifySignature()` |
+| Agree on a key with a peer | `generateAgreementKeys()`, `deriveSharedKey()` |
+| Encrypt for the holder of an SM2 key; agree on a key with SM2 | `encryptBySM2()` / `decryptBySM2()`; `exchangeKeysBySM2()` |
+| Compute a digest of data | `hash()` |
+| Convert a key between PEM, DER and JWK | `exportKey()` |
 | Generate a key or a token | `generateSecret()` |
 | Compare a received secret with the expected one | `constantTimeEqual()` |
 | Protect the requests of a session against cross-site request forgery | `generateCSRFToken()` / `verifyCSRFToken()` |
@@ -109,6 +116,10 @@ console.log((await decryptByPassword(backup, 'a long passphrase')).toString('utf
 console.log(constantTimeEqual('presented-token', process.env.API_TOKEN ?? ''))
 ```
 
+`encryptByKey()`, `encryptByPassword()` and `Crypt` take `algorithm`: `'aes-256-gcm'` (the default),
+`'chacha20-poly1305'` or `'sm4'` (SM4 in CBC, authenticated by HMAC-SM3). The decryption reads the algorithm from the
+data.
+
 `generateCSRFToken()` generates tokens for the signed double-submit cookie pattern recommended by OWASP: a random value
 and its HMAC, bound to the session of the user. The client sends the token back in a header or a form field of each
 state-changing request, and `verifyCSRFToken()` checks it against the session of that request. A token has no
@@ -130,16 +141,55 @@ const cookies: Record<string, string | undefined> = parseCookie(`session=${sessi
 console.log(verifyCSRFToken(token, csrfSecret, cookies.session))
 ```
 
-## 4. Errors
+## 4. Signatures, key agreement, digests and SM2
+
+The key pairs are generated off the main thread and returned in PEM; the functions take keys in PEM, DER, JWK or as key
+objects. `sign()` uses the algorithm of the key, and `verifySignature()` returns `false` for a signature of other data,
+of another key, or for a value that is not a signature. `deriveSharedKey()` derives a key from the agreement of two keys
+with HKDF-SHA256. SM2 signs with the identifier of the signer (`1234567812345678` by default), encrypts and exchanges
+keys as GB/T 32918 specifies; in DER, its signatures and ciphertexts are in the format of OpenSSL, and each verifies and
+decrypts what the other produces.
+
+```typescript
+import {
+    decryptBySM2,
+    deriveSharedKey,
+    encryptBySM2,
+    generateAgreementKeys,
+    generateSigningKeys,
+    hash,
+    sign,
+    verifySignature
+} from 'lakutata/security'
+
+//'ed25519' by default; 'ed448', 'ecdsa-p256', 'ecdsa-secp256k1', 'ecdsa-brainpoolP256r1', 'rsa-pss', 'sm2'…
+const {publicKey, privateKey} = await generateSigningKeys('ed25519')
+console.log(verifySignature('an order', sign('an order', privateKey), publicKey))
+
+//'x25519' by default; 'x448', 'ecdh-p256'…: both sides derive the same key
+const alice = await generateAgreementKeys()
+const bob = await generateAgreementKeys()
+console.log(deriveSharedKey(alice.privateKey, bob.publicKey, {info: 'chat'}).equals(deriveSharedKey(bob.privateKey, alice.publicKey, {info: 'chat'})))
+
+//SM2 with the identifier of the signer; SM2 encryption
+const sm2 = await generateSigningKeys('sm2')
+console.log(verifySignature('an order', sign('an order', sm2.privateKey, {userId: 'alice'}), sm2.publicKey, {userId: 'alice'}))
+console.log(decryptBySM2(encryptBySM2('a secret', sm2.publicKey), sm2.privateKey).toString('utf8'))
+
+//'sha256' by default; 'sha3-256', 'blake2b512', 'sm3'…
+console.log(hash('abc', 'sm3'))
+```
+
+## 5. Errors
 
 | Exception | When |
 |---|---|
 | `PasswordTooLongException` | `PasswordHash.hash()` with bcrypt and a password longer than 72 bytes in UTF-8 |
 | `InvalidSignatureException` | `Mac.unsignMessage()` with a message that was changed, that has no signature, or that an unknown key signed |
-| `DecryptionFailedException` | `Crypt.decrypt()`, `decryptString()`, `decryptByKey()`, `decryptByPassword()`: a wrong key or password, changed or truncated data |
+| `DecryptionFailedException` | `Crypt.decrypt()`, `decryptString()`, `decryptByKey()`, `decryptByPassword()`, `decryptBySM2()`: a wrong key or password, changed or truncated data |
 | `InvalidObjectOptionsException` (from `lakutata`) | The application launches with invalid provider options: no key, a key shorter than 16 characters, an unknown algorithm, `saltRounds` outside 4 to 31, `memoryCost`, `timeCost` or `parallelism` outside their bounds |
 
-`verify()`, `verifyHMAC()`, `validate()`, `constantTimeEqual()` and `verifyCSRFToken()` return `false` for a wrong or
-malformed signature, hash, secret or token, and `verifyCSRFToken()` also for a request without a session, instead of
-throwing. `generateCSRFToken()` and `verifyCSRFToken()` throw a `RangeError` for a secret shorter than 16 bytes, and
-`serializeCookie()` throws a `TypeError` for an invalid name, value or attribute.
+`verify()`, `verifyHMAC()`, `verifySignature()`, `validate()`, `constantTimeEqual()` and `verifyCSRFToken()` return
+`false` for a wrong or malformed signature, hash, secret or token, and `verifyCSRFToken()` also for a request without a
+session, instead of throwing. `generateCSRFToken()` and `verifyCSRFToken()` throw a `RangeError` for a secret shorter
+than 16 bytes, and `serializeCookie()` throws a `TypeError` for an invalid name, value or attribute.

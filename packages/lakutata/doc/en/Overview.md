@@ -44,7 +44,7 @@ services, background jobs, an MCP server and a service on a device.
 | `lakutata/com/docker` | The `Docker` component |
 | `lakutata/com/containerd` | The `Containerd` component |
 | `lakutata/com/monitor` | CPU, memory, event loop and HTTP monitors |
-| `lakutata/security`, `lakutata/provider/passwordHash` | Hashing, ciphers, signatures, CSRF tokens and cookies, the `PasswordHash` provider |
+| `lakutata/security`, `lakutata/provider/passwordHash` | Hashing, ciphers, signatures, key agreement, SM2, CSRF tokens and cookies, the `PasswordHash` provider |
 | `lakutata/utils` | Helper functions |
 
 The following packages are not part of `lakutata`: `@lakutata/cli` (the `lakutata` command for creating projects,
@@ -102,7 +102,7 @@ LDAP directory server).
 | [Docker Integration](DockerIntegration.md) | The `Docker` component |
 | [Containerd Integration](ContainerdIntegration.md) | The `Containerd` component |
 | [Monitors](Monitor.md) | The CPU, memory, event loop and HTTP request monitors |
-| [Security](Security.md) | Hashing, ciphers, signatures, passwords |
+| [Security](Security.md) | Hashing, ciphers, signatures, key agreement, SM2, passwords |
 | [D-Bus](DBus.md) | A D-Bus service and client (`@lakutata/dbus`): methods, objects, properties, signals |
 | [MCP](MCP.md) | Model Context Protocol tools, resources and prompts (`@lakutata/mcp`), over stdio and HTTP |
 | [WebRTC](WebRTC.md) | Peer-to-peer connections and a media server (`@lakutata/webrtc`): signaling, the TURN server, browsers and applications, an application's actions called through data channels, WHIP and WHEP |

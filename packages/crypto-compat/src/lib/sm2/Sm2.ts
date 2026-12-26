@@ -392,8 +392,8 @@ export interface Sm2SignatureOptions {
 
 /**
  * Sign data with a private key of SM2 (GB/T 32918.2-2016): SM3 of the identity of the signer (its identifier and key)
- * and the data, signed as the standard signs it. It interoperates with GmSSL, BouncyCastle and the `pkeyutl` of
- * OpenSSL with `-pkeyopt distid:`; `crypto.sign('sm3', …)` of Node.js signs with an empty identifier instead.
+ * and the data, signed as the standard signs it. In DER, the signatures are in the format of the `pkeyutl` of OpenSSL
+ * with `-pkeyopt distid:`; `crypto.sign('sm3', …)` of Node.js signs with an empty identifier instead.
  * @param data The data: a string (its UTF-8 bytes) or bytes.
  * @param privateKey A private key of SM2 (an EC key on the curve SM2, or a key of the type SM2 of OpenSSL): a key
  * object, PEM, DER or JWK, as `crypto.createPrivateKey()` takes it.
@@ -402,10 +402,10 @@ export interface Sm2SignatureOptions {
  * @throws {TypeError} When the key is not a private key of SM2, or the data are not bytes or a string.
  * @example
  * ```typescript
- * import {generateKeyPairSync} from 'node:crypto'
+ * import {compatCrypto} from '@lakutata/crypto-compat/compat'
  * import {sm2Sign, sm2Verify} from '@lakutata/crypto-compat'
  *
- * const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const {privateKey, publicKey} = compatCrypto().generateKeyPairSync('ec', {namedCurve: 'SM2'})
  * const signature: Buffer = sm2Sign('an order', privateKey, {userId: 'alice@example.com'})
  * console.log(sm2Verify('an order', signature, publicKey, {userId: 'alice@example.com'}))
  * //true
@@ -451,10 +451,10 @@ function signatureNumbers(signature: Buffer, encoding: 'der' | 'ieee-p1363' | un
  * @throws {TypeError} When the key is not a key of SM2, or the data or the signature are not bytes.
  * @example
  * ```typescript
- * import {generateKeyPairSync} from 'node:crypto'
+ * import {compatCrypto} from '@lakutata/crypto-compat/compat'
  * import {sm2Sign, sm2Verify} from '@lakutata/crypto-compat'
  *
- * const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const {privateKey, publicKey} = compatCrypto().generateKeyPairSync('ec', {namedCurve: 'SM2'})
  * const signature: Buffer = sm2Sign('an order', privateKey)
  * console.log(sm2Verify('another order', signature, publicKey))
  * //false
@@ -479,8 +479,8 @@ export interface Sm2EncryptionOptions {
      */
     format?: 'der' | 'c1c3c2' | 'c1c2c3'
     /**
-     * Whether C1 of the raw formats starts with 04, the byte of an uncompressed point: true by default (GmSSL,
-     * BouncyCastle); false for the libraries which leave it out.
+     * Whether C1 of the raw formats starts with 04, the byte of an uncompressed point: true by default; false for the
+     * libraries which leave it out.
      */
     pointPrefix?: boolean
 }
@@ -497,7 +497,7 @@ function formatOf(options: Sm2EncryptionOptions | undefined): { format: 'der' | 
 
 /**
  * Encrypt data for a public key of SM2 (GB/T 32918.4-2016): a random point C1, the hash C3 and the data masked C2.
- * The ciphertext interoperates with the `pkeyutl -encrypt` of OpenSSL (DER), GmSSL and BouncyCastle (the raw formats).
+ * In DER, the ciphertext is in the format of the `pkeyutl -encrypt` of OpenSSL.
  * @param data The data: a string (its UTF-8 bytes) or bytes, one byte at least.
  * @param publicKey A key of SM2 (public, or private), as `crypto.createPublicKey()` takes it.
  * @param options `format` (`'der'` by default, `'c1c3c2'`, `'c1c2c3'`) and `pointPrefix` (true by default).
@@ -506,10 +506,10 @@ function formatOf(options: Sm2EncryptionOptions | undefined): { format: 'der' | 
  * @throws {RangeError} When the data are empty.
  * @example
  * ```typescript
- * import {generateKeyPairSync} from 'node:crypto'
+ * import {compatCrypto} from '@lakutata/crypto-compat/compat'
  * import {sm2Decrypt, sm2Encrypt} from '@lakutata/crypto-compat'
  *
- * const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const {privateKey, publicKey} = compatCrypto().generateKeyPairSync('ec', {namedCurve: 'SM2'})
  * const ciphertext: Buffer = sm2Encrypt('a secret', publicKey)
  * console.log(sm2Decrypt(ciphertext, privateKey).toString())
  * //a secret
@@ -539,10 +539,10 @@ export function sm2Encrypt(data: string | NodeJS.ArrayBufferView, publicKey: Sm2
  * @throws {TypeError} When the key is not a private key of SM2.
  * @example
  * ```typescript
- * import {generateKeyPairSync} from 'node:crypto'
+ * import {compatCrypto} from '@lakutata/crypto-compat/compat'
  * import {sm2Decrypt, sm2Encrypt} from '@lakutata/crypto-compat'
  *
- * const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const {privateKey, publicKey} = compatCrypto().generateKeyPairSync('ec', {namedCurve: 'SM2'})
  * const raw: Buffer = sm2Encrypt('a secret', publicKey, {format: 'c1c3c2'})
  * console.log(sm2Decrypt(raw, privateKey, {format: 'c1c3c2'}).toString())
  * //a secret
@@ -642,11 +642,12 @@ export interface Sm2KeyExchangeResult {
  * @throws {RangeError} When the length is not an integer from 1 to 1024.
  * @example
  * ```typescript
- * import {generateKeyPairSync, timingSafeEqual} from 'node:crypto'
+ * import {timingSafeEqual} from 'node:crypto'
+ * import {compatCrypto} from '@lakutata/crypto-compat/compat'
  * import {sm2KeyExchange} from '@lakutata/crypto-compat'
  *
- * const alice = generateKeyPairSync('ec', {namedCurve: 'SM2'}), aliceEphemeral = generateKeyPairSync('ec', {namedCurve: 'SM2'})
- * const bob = generateKeyPairSync('ec', {namedCurve: 'SM2'}), bobEphemeral = generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const pair = () => compatCrypto().generateKeyPairSync('ec', {namedCurve: 'SM2'})
+ * const alice = pair(), aliceEphemeral = pair(), bob = pair(), bobEphemeral = pair()
  * const ofAlice = sm2KeyExchange({privateKey: alice.privateKey, ephemeralPrivateKey: aliceEphemeral.privateKey, peerPublicKey: bob.publicKey, peerEphemeralPublicKey: bobEphemeral.publicKey, initiator: true, userId: 'alice', peerUserId: 'bob'})
  * const ofBob = sm2KeyExchange({privateKey: bob.privateKey, ephemeralPrivateKey: bobEphemeral.privateKey, peerPublicKey: alice.publicKey, peerEphemeralPublicKey: aliceEphemeral.publicKey, initiator: false, userId: 'bob', peerUserId: 'alice'})
  * console.log(ofAlice.key.equals(ofBob.key), timingSafeEqual(ofBob.confirmation, ofAlice.peerConfirmation))

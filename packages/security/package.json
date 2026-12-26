@@ -1,7 +1,7 @@
 {
   "name": "@lakutata/security",
   "version": "3.3.2",
-  "description": "Security providers and functions of the lakutata framework (password hashing with bcrypt or Argon2id, signatures, encryption, CSRF tokens, cookies).",
+  "description": "Security providers and functions of the lakutata framework (password hashing with bcrypt or Argon2id, HMAC, encryption with AES-GCM, ChaCha20-Poly1305 or SM4, digests, signatures with Ed25519, ECDSA, RSA-PSS or SM2, key agreement, SM2 encryption and key exchange, CSRF tokens, cookies), in Node.js, Bun and Electron.",
   "keywords": [
     "lakutata",
     "security",
@@ -12,7 +12,15 @@
     "cookie",
     "hmac",
     "aes-gcm",
+    "chacha20-poly1305",
     "encryption",
+    "signature",
+    "ed25519",
+    "ecdsa",
+    "x25519",
+    "sm2",
+    "sm3",
+    "sm4",
     "crypto",
     "typescript"
   ],

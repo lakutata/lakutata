@@ -37,7 +37,8 @@ THE SOFTWARE.
 
 ## @noble/hashes 2.5.1
 
-Argon2 and BLAKE2b, and the hashes the curves of @noble/curves use (SHA-2, SHA-3, HMAC, BLAKE-512, BLAKE2s):
+Argon2; the digests SHA-3, SHAKE, BLAKE2b and BLAKE2s of the package and HMAC on them (`src/lib/hashes/Hashes.ts`,
+`src/lib/hashes/Kdf.ts`); and the hashes the curves of @noble/curves use (SHA-2, SHA-3, HMAC, BLAKE-512, BLAKE2s):
 `src/vendor/noble-hashes` (`utils.ts`, `_u64.ts`, `_md.ts`, `_blake.ts`, `blake1.ts`, `blake2.ts`, `argon2.ts`,
 `sha2.ts`, `sha3.ts`, `hmac.ts`).
 
@@ -68,9 +69,11 @@ THE SOFTWARE.
 ## @noble/curves 2.5.2
 
 The elliptic curves Ed448, X448, secp256k1, brainpoolP256r1, brainpoolP384r1 and brainpoolP512r1; SM2 and the other
-brainpool curves are built on these files from their parameters: `src/vendor/noble-curves` (`utils.ts`, `abstract/modular.ts`, `abstract/curve.ts`, `abstract/edwards.ts`,
-`abstract/montgomery.ts`, `abstract/weierstrass.ts`, `abstract/der.ts`, `abstract/fft.ts`, `abstract/frost.ts`,
-`abstract/hash-to-curve.ts`, `abstract/oprf.ts`, `ed448.ts`, `secp256k1.ts`, `misc.ts`).
+brainpool curves are built on these files from their parameters, and the signatures, the encryption and the key exchange
+of SM2 (`src/lib/sm2/Sm2.ts`) compute on them: `src/vendor/noble-curves` (`utils.ts`, `abstract/modular.ts`,
+`abstract/curve.ts`, `abstract/edwards.ts`, `abstract/montgomery.ts`, `abstract/weierstrass.ts`, `abstract/der.ts`,
+`abstract/fft.ts`, `abstract/frost.ts`, `abstract/hash-to-curve.ts`, `abstract/oprf.ts`, `ed448.ts`, `secp256k1.ts`,
+`misc.ts`).
 
 ```
 The MIT License (MIT)
@@ -128,17 +131,17 @@ and `src/lib/ciphers/Gcm.ts`, the states of `src/crypto/crypto_cipher.cc` (`Ciph
 the arguments of `sign`, `verify`, the Sign and Verify objects, `diffieHellman` and the RSA encryption in
 `src/lib/KeyPatch.ts` and `src/lib/keys/KeyAgreement.ts`, from `lib/internal/crypto/sig.js` (`signOneShot`,
 `verifyOneShot`, `Sign.prototype.sign`, `Verify.prototype.verify`), `lib/internal/crypto/diffiehellman.js` and
-`lib/internal/crypto/cipher.js` (`rsaFunctionFor`). The hash objects of SM3 and PBKDF2 and HKDF on it:
-`src/lib/hashes/Hashes.ts`, from `lib/internal/crypto/hash.js` (`Hash`, `Hmac`, `hash`), `lib/internal/crypto/pbkdf2.js`
-and `lib/internal/crypto/hkdf.js`. Ed448, X448 and AES-OCB in `crypto.subtle`: `src/lib/keys/WebCrypto.ts`, from
-`lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`, `SubtleCrypto.supports`),
-`lib/internal/crypto/cfrg.js`, `lib/internal/crypto/aes.js`, `ecdhDeriveBits` of `lib/internal/crypto/diffiehellman.js`,
-the `toCryptoKey()` of the key objects of `lib/internal/crypto/keys.js` and the checks of the usages of
-`lib/internal/crypto/ec.js`, `rsa.js`, `ml_dsa.js` and `ml_kem.js`; `src/lib/keys/WebIdl.ts`, from
-`lib/internal/crypto/webidl.js` (with the dictionaries `AesKeyGenParams` and `AeadParams`), `lib/internal/webidl.js` and
-`lib/internal/crypto/util.js` (`normalizeAlgorithm`, the definitions of the algorithms, `getKeyLength`). Node.js adapted
-those conversions from webidl-conversions and Deno, and `normalizeAlgorithm` from Deno (`ext/crypto/00_crypto.js`):
-their notices follow.
+`lib/internal/crypto/cipher.js` (`rsaFunctionFor`). The hash objects of the digests of the package (SM3, SHA-3, SHAKE,
+BLAKE2) and PBKDF2 and HKDF on them: `src/lib/hashes/Hashes.ts`, from `lib/internal/crypto/hash.js` (`Hash`, `Hmac`,
+`hash`), `lib/internal/crypto/pbkdf2.js` and `lib/internal/crypto/hkdf.js`. Ed448, X448 and AES-OCB in `crypto.subtle`:
+`src/lib/keys/WebCrypto.ts`, from `lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`,
+`SubtleCrypto.supports`), `lib/internal/crypto/cfrg.js`, `lib/internal/crypto/aes.js`, `ecdhDeriveBits` of
+`lib/internal/crypto/diffiehellman.js`, the `toCryptoKey()` of the key objects of `lib/internal/crypto/keys.js` and the
+checks of the usages of `lib/internal/crypto/ec.js`, `rsa.js`, `ml_dsa.js` and `ml_kem.js`; `src/lib/keys/WebIdl.ts`,
+from `lib/internal/crypto/webidl.js` (with the dictionaries `AesKeyGenParams` and `AeadParams`),
+`lib/internal/webidl.js` and `lib/internal/crypto/util.js` (`normalizeAlgorithm`, the definitions of the algorithms,
+`getKeyLength`). Node.js adapted those conversions from webidl-conversions and Deno, and `normalizeAlgorithm` from Deno
+(`ext/crypto/00_crypto.js`): their notices follow.
 
 Modifications: rewritten in TypeScript, on implementations of the ciphers and the keys in JavaScript instead of OpenSSL.
 

@@ -32,7 +32,7 @@
 | `lakutata/com/docker` | `Docker` 组件 |
 | `lakutata/com/containerd` | `Containerd` 组件 |
 | `lakutata/com/monitor` | CPU、内存、事件循环和 HTTP 监控 |
-| `lakutata/security`、`lakutata/provider/passwordHash` | 哈希、加解密、签名、CSRF 令牌和 Cookie、`PasswordHash` 提供者 |
+| `lakutata/security`、`lakutata/provider/passwordHash` | 哈希、加解密、签名、密钥协商、SM2、CSRF 令牌和 Cookie、`PasswordHash` 提供者 |
 | `lakutata/utils` | 辅助函数 |
 
 以下包不包含在 `lakutata` 中，需要单独安装：`@lakutata/cli`（`lakutata` 命令，用于创建项目、执行迁移和打包应用，见[命令行工具](Command.md)）；`@lakutata/grpc`（gRPC 客户端、服务端和服务适配器）；`@lakutata/nats`（NATS 组件和服务适配器）；`@lakutata/dbus`（D-Bus）；`@lakutata/mcp`（Model Context Protocol）；`@lakutata/webrtc`（WebRTC 信令、TURN 服务器、媒体服务器、对等连接）；`@lakutata/ffi`（调用动态库中的 C 函数）；`@lakutata/math`（符号计算和数值计算，直接作为函数使用，无需 Lakutata 应用）；`@lakutata/barcode`（条形码和二维码的生成与识别，由原生插件实现）；`@lakutata/netif`（服务器和 UDP 套接字按网口监听，无论网口的地址如何变化；本机的网口及其变化）；`@lakutata/mongo-embedded`（`mongo-embedded` 数据库所用的嵌入式 MongoDB，由原生插件实现）；`@lakutata/thermal` 和 `@lakutata/thermal-printer`（热敏打印机，包括用 HTML 编排的小票和标签，以及管理器组件）；`@lakutata/serial`（串口和蓝牙设备）；`@lakutata/ldap` 和 `@lakutata/ldap-engine`（用 LDAP 目录验证用户登录，以及由应用自身提供的 LDAP 目录服务）。
@@ -79,7 +79,7 @@
 | [Docker 集成](DockerIntegration.md) | `Docker` 组件 |
 | [Containerd 集成](ContainerdIntegration.md) | `Containerd` 组件 |
 | [监控](Monitor.md) | CPU、内存、事件循环和 HTTP 请求的监控器 |
-| [安全](Security.md) | 哈希、加解密、签名、密码 |
+| [安全](Security.md) | 哈希、加解密、签名、密钥协商、SM2、密码 |
 | [D-Bus](DBus.md) | D-Bus 服务和客户端（`@lakutata/dbus`）：方法、对象、属性、信号 |
 | [MCP](MCP.md) | 模型上下文协议（`@lakutata/mcp`）的工具、资源和提示词，基于 stdio 和 HTTP |
 | [WebRTC](WebRTC.md) | 点对点连接和媒体服务器（`@lakutata/webrtc`）：信令、TURN 服务器、浏览器和应用、通过数据通道调用应用的动作、WHIP 和 WHEP |

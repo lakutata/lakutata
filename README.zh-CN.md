@@ -78,7 +78,7 @@ Application.run(() => ({
 | [`@lakutata/mutex`](packages/mutex) | 在进程和实例之间共享的锁 | 是 |
 | [`@lakutata/queue`](packages/queue) | 消息队列，基于内存、Redis、NATS、RabbitMQ 或 Kafka | 是 |
 | [`@lakutata/i18n`](packages/i18n) | 多语言消息（ICU MessageFormat） | 是 |
-| [`@lakutata/security`](packages/security) | 密码哈希、签名、加密、CSRF 令牌和 Cookie | 是 |
+| [`@lakutata/security`](packages/security) | 在各运行时上可用的密码哈希、HMAC、加密（AES-GCM、ChaCha20-Poly1305、SM4）、摘要、签名、密钥协商和 SM2，以及 CSRF 令牌和 Cookie | 是 |
 | [`@lakutata/monitor`](packages/monitor) | CPU、内存、事件循环和 HTTP 请求的监控 | 是 |
 | [`@lakutata/docker`](packages/docker) | Docker 的镜像、容器和网络 | 是 |
 | [`@lakutata/containerd`](packages/containerd) | 不依赖 Docker 的 containerd，用于嵌入式 Linux 设备 | 是 |
@@ -99,7 +99,7 @@ Application.run(() => ({
 | [`@lakutata/ldap-engine`](packages/ldap-engine) | 不依赖应用的 LDAP：协议、客户端，以及由后端存放条目的服务器 | 否 |
 | [`@lakutata/cli`](packages/cli) | `lakutata` 命令：项目、工作区、迁移、打包 | 否 |
 | [`@lakutata/builder`](packages/builder) | 单文件包、可执行文件和安装包，由 `lakutata package` 使用 | 否 |
-| [`@lakutata/crypto-compat`](packages/crypto-compat) | 用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法（Argon2、ChaCha20-Poly1305、AES-CCM、AES-OCB、AES-XTS、AES 密钥包装、SM4、ARIA、Camellia），接口与 `node:crypto` 相同；由 `@lakutata/builder` 连同 SM3、DSA 签名和 Bun 缺少的密钥类型（SM2、Ed448、X448 等）一起加入可执行文件 | 否 |
+| [`@lakutata/crypto-compat`](packages/crypto-compat) | 用 JavaScript 实现部分运行时缺少的 `node:crypto` 算法（Argon2、ChaCha20-Poly1305、AES-CCM、AES-OCB、AES-XTS、AES 密钥包装、SM4、ARIA、Camellia、SM3、SHA-3、BLAKE2），接口与 `node:crypto` 相同；由 `@lakutata/builder` 连同 DSA 签名和 Bun 缺少的密钥类型（SM2、Ed448、X448 等）一起加入可执行文件；另有供各库使用的 `compatCrypto()` 和 GB/T 32918 的 SM2 | 否 |
 
 `lakutata create` 使用的模板是各个 `@lakutata/template-*` 包，由 `@lakutata/templates` 列出。
 
