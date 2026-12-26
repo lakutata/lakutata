@@ -161,7 +161,7 @@ return Object.fromEntries(paths.map(path => {
  * The features core-js has no module for: the packages implementing them, the properties they add
  */
 const OTHERS = {
-    'temporal': {module: 'temporal-polyfill/global', paths: ['globalThis.Temporal']},
+    'temporal': {module: 'temporal-polyfill', paths: ['globalThis.Temporal']},
     'float16-array': {module: '@petamoriken/float16', paths: ['globalThis.Float16Array']}
 }
 

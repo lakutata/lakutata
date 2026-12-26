@@ -400,7 +400,7 @@ export const FEATURES: Record<string, Feature> = {
         added: ['24.0.0']
     },
     'temporal': {
-        module: 'temporal-polyfill/global',
+        module: 'temporal-polyfill',
         context: [],
         paths: ['globalThis.Temporal'],
         added: ['26.0.0']

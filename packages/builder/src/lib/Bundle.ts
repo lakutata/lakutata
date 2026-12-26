@@ -389,10 +389,19 @@ export async function bundleApplication(options: BundleOptions, provided: string
             unread.push(`${path.relative(project, file)} cannot be read for the built-in objects it uses: the bundle gets the polyfills of all those its runtime lacks`)
         }
     }
-    read(application.code, outfile)
-    for (const [at, script] of scripts) read(script, files.scripts.get(at) ?? at)
-    for (const file of native?.files ?? []) if (/\.[cm]?js$/.test(file.path) && !file.content) read(await readFile(file.source, 'utf8'), file.source)
     const target: PolyfillTarget = options.runtime ? {lacking: options.runtime.lacking} : {node: options.node?.replace(/^v/, '') ?? process.versions.node}
+    //A runtime found to lack nothing needs no reading (the Bun of the executables)
+    if (!('lacking' in target) || target.lacking.size) {
+        read(application.code, outfile)
+        for (const [at, script] of scripts) read(script, files.scripts.get(at) ?? at)
+        for (const file of native?.files ?? []) if (/\.[cm]?js$/.test(file.path) && !file.content) read(await readFile(file.source, 'utf8'), file.source)
+        //The directories of the resources declared as code, run by the process of the bundle (on Node.js: not compiled
+        //with it)
+        const codeSources: string[] = resources.code.map(({source}): string => source)
+        if (!compile) for (const file of resources.files) {
+            if (/\.[cm]?js$/.test(file.path) && codeSources.some((source: string): boolean => !path.relative(source, file.source).startsWith('..'))) read(await readFile(file.source, 'utf8'), file.source)
+        }
+    }
     const polyfills: string[] = neededFeatures(usage, target)
     const polyfillCode: string = await polyfillPrelude(build, polyfills, compile ? 'esnext' : `node${options.runtime?.node ?? options.node?.replace(/^v/, '') ?? process.versions.node}`)
     if (compile) {

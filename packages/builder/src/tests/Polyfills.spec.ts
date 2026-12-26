@@ -71,6 +71,39 @@ const EXPECTED: Record<string, unknown> = {
     temporal: '2027-01-01', canParse: true, parse: '/a', size: 2
 }
 
+/**
+ * Run by node -e: the bundle read from the standard input run as a module, the own properties of the globals, of their
+ * static members and of their prototypes (and of the intrinsics of the iterators and of the typed arrays) compared before
+ * and after it starts; the ones replaced printed first
+ */
+const SNAPSHOT_RUN: string = `const objects = () => {
+    const typed = Object.getPrototypeOf(Uint8Array)
+    const all = {globalThis: globalThis, typedArray: typed, typedArrayPrototype: typed.prototype, iterator: Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))}
+    for (const name of Object.getOwnPropertyNames(globalThis)) {
+        const value = globalThis[name]
+        if ((typeof value === 'function' || (typeof value === 'object' && value)) && value !== globalThis) {
+            all[name] = value
+            if (typeof value === 'function' && value.prototype && typeof value.prototype === 'object') all[name + '.prototype'] = value.prototype
+        }
+    }
+    return all
+}
+const snapshot = () => {
+    const result = new Map()
+    for (const [name, object] of Object.entries(objects())) for (const key of Reflect.ownKeys(object)) {
+        const descriptor = Object.getOwnPropertyDescriptor(object, key)
+        result.set(name + '.' + String(key), descriptor && ('value' in descriptor ? descriptor.value : descriptor.get))
+    }
+    return result
+}
+const before = snapshot()
+const Module = require('node:module')
+const application = new Module('/application/main.cjs')
+application.filename = '/application/main.cjs'
+application._compile(require('node:fs').readFileSync(0, 'utf8'), '/application/main.cjs')
+const after = snapshot()
+console.log(JSON.stringify([...before].filter(([key, value]) => !Object.is(after.get(key), value)).map(([key]) => key)))`
+
 describe('The polyfills of the built-in objects the runtime lacks', (): void => {
     let project: string
     const write = (file: string, content: string): void => {
@@ -114,6 +147,13 @@ for (const {groupBy} of []) groupBy`, 'code.js')
         assert.ok(old.indexOf('es.iterator.constructor') < old.indexOf('es.iterator.map') && old.includes('es.iterator.constructor'))
         assert.deepStrictEqual(neededFeatures(usage, {node: '26.0.0'}), [])
         assert.deepStrictEqual(neededFeatures(usage, {lacking: new Set(['es.iterator.map'])}), ['es.iterator.map'])
+        //The globals and the statics read through another object
+        for (const [code, feature] of [['global.Temporal.Now', 'temporal'], ['const {Temporal} = globalThis', 'temporal'], ['window.Float16Array', 'float16-array'],
+            ['const P = Promise\nP.withResolvers()', 'es.promise.with-resolvers'], ['const {escape} = RegExp', 'es.regexp.escape']]) {
+            const other: BuiltinUsage = new BuiltinUsage()
+            other.add(code, 'code.js')
+            assert.ok(neededFeatures(other, {node: '18.10.0'}).includes(feature), code)
+        }
         //A feature added to an older release line later: in its version and after, not before
         assert.ok(nodeHas(FEATURES['web.url.can-parse'].added, '18.17.0') && !nodeHas(FEATURES['web.url.can-parse'].added, '18.16.1') && nodeHas(FEATURES['web.url.can-parse'].added, '20.0.0'))
         for (const [name, feature] of Object.entries(FEATURES)) {
@@ -139,6 +179,16 @@ for (const {groupBy} of []) groupBy`, 'code.js')
         const old = await bundleProject({project: project, outfile: path.join(project, 'dist', 'docker.cjs'), node: '18.10'})
         const output: string = execFileSync('docker', ['run', '--rm', '-i', 'node:18.10.0-slim', 'node', '-'], {input: readFileSync(old.outfile)}).toString()
         assert.deepStrictEqual(JSON.parse(output), EXPECTED)
+    })
+
+    it('replaces no native implementation of the versions having part of the features (Node.js 20.0, 22.0)', {skip: !DOCKER && 'LAKUTATA_DOCKER=1 runs it in containers'}, async (): Promise<void> => {
+        const old = await bundleProject({project: project, outfile: path.join(project, 'dist', 'mixed.cjs'), node: '18.10'})
+        for (const image of ['node:20.0.0-slim', 'node:22.0.0-slim']) {
+            const output: string = execFileSync('docker', ['run', '--rm', '-i', image, 'node', '-e', SNAPSHOT_RUN], {input: readFileSync(old.outfile)}).toString()
+            const [replaced, printed] = output.trim().split('\n')
+            assert.deepStrictEqual(JSON.parse(replaced), [], image)
+            assert.deepStrictEqual(JSON.parse(printed), EXPECTED, image)
+        }
     })
 
     it('leaves the native implementations of the runtime as they are', async (): Promise<void> => {

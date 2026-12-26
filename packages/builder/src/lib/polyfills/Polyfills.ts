@@ -1,6 +1,5 @@
 import {execFile} from 'node:child_process'
 import {existsSync, readFileSync} from 'node:fs'
-import {createRequire} from 'node:module'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
@@ -50,11 +49,12 @@ function splitPath(at: string): [string, string] {
 function used(feature: Feature, usage: BuiltinUsage): boolean {
     return feature.paths.some((at: string): boolean => {
         const [owner, key] = splitPath(at)
-        if (owner === 'globalThis') return usage.globals.has(key)
+        //A property of that name read of any object counts too: global.Temporal, const {Temporal} = globalThis,
+        //const P = Promise; P.withResolvers(), whose objects the tree does not tell
+        if (owner === 'globalThis') return usage.globals.has(key) || usage.properties.has(key)
         //Symbol.dispose read, or the property keyed by it
         if (key.startsWith('[')) return usage.properties.has(key) || usage.statics.has(key.slice(1, -1))
-        if (owner.endsWith('.prototype') || owner === '%IteratorPrototype%' || owner === '%AsyncIteratorPrototype%') return usage.properties.has(key)
-        return usage.statics.has(`${owner}.${key}`)
+        return usage.properties.has(key)
     })
 }
 
@@ -102,8 +102,10 @@ function presentCode(feature: Feature): string {
 function loadCode(name: string): string {
     const feature: Feature = FEATURES[name]
     const condition: string = `!(${presentCode(feature)})`
-    //temporal-polyfill reads Intl when it loads: a runtime without Intl keeps its lack of Temporal
-    if (feature.module === 'temporal-polyfill/global') return `if(${condition}&&typeof Intl==='object')require(${JSON.stringify(feature.module)});`
+    //Temporal and Date.prototype.toTemporalInstant, not the Intl.DateTimeFormat of temporal-polyfill/global, which would
+    //replace the runtime's; temporal-polyfill reads Intl when it loads: a runtime without Intl keeps its lack of Temporal
+    if (feature.module === 'temporal-polyfill') return `if(${condition}&&typeof Intl==='object'){var temporal=require('temporal-polyfill');Object.defineProperty(globalThis,'Temporal',{value:temporal.Temporal,writable:true,configurable:true});` +
+        'if(!has(Date.prototype,\'toTemporalInstant\'))Object.defineProperty(Date.prototype,\'toTemporalInstant\',{value:temporal.toTemporalInstant,writable:true,configurable:true})}'
     if (feature.module === '@petamoriken/float16') return `if(${condition})Object.defineProperty(globalThis,'Float16Array',{value:require('@petamoriken/float16').Float16Array,writable:true,configurable:true});`
     return `if(${condition})require(${JSON.stringify(feature.module)});`
 }
@@ -127,26 +129,28 @@ export async function polyfillPrelude(build: typeof import('esbuild').build, fea
         target: syntax,
         minify: true,
         legalComments: 'none',
+        metafile: true,
         logLevel: 'silent'
     })
-    return `${result.outputFiles[0].text.trimEnd()}\n${licenseComment(features)}\n`
+    return `${result.outputFiles[0].text.trimEnd()}\n${licenseComment(Object.keys(result.metafile.inputs))}\n`
 }
 
 /**
  * The licenses of the packages whose code the polyfills hold
- * @param features
+ * @param inputs The files of the polyfills, as esbuild gives them (from the working directory).
  */
-function licenseComment(features: string[]): string {
-    const require: NodeJS.Require = createRequire(import.meta.url)
-    const packages: string[] = [...new Set(features.map((name: string): string => FEATURES[name].module.startsWith('core-js/') ? 'core-js' : FEATURES[name].module.replace(/\/global$/, '')))]
-    const texts: string[] = packages.map((name: string): string => {
-        //The directory of the package: above the file it resolves to (its exports may not give its package.json)
-        let directory: string = path.dirname(require.resolve(name))
-        while (!existsSync(path.join(directory, 'package.json')) || JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8')).name !== name) {
-            if (path.dirname(directory) === directory) throw new Error(`The directory of ${name} is not found`)
-            directory = path.dirname(directory)
-        }
-        return `${name}:\n${readFileSync(path.join(directory, 'LICENSE'), 'utf8').trim()}`
+function licenseComment(inputs: string[]): string {
+    const packages: Map<string, string> = new Map()
+    for (const input of inputs) {
+        //Its package: the last directory of node_modules holding it ("/" separated on every system)
+        const file: string = path.resolve(input).split(path.sep).join('/')
+        const match: RegExpExecArray | null = /^(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(file)
+        if (match) packages.set(match[2], match[1])
+    }
+    const texts: string[] = [...packages].sort(([a], [b]): number => a.localeCompare(b)).map(([name, directory]): string => {
+        const file: string | undefined = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license'].map((base: string): string => path.join(directory, base)).find((at: string): boolean => existsSync(at))
+        const text: string = file ? readFileSync(file, 'utf8').trim() : `${JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8')).license ?? 'its license'} (the package has no license file)`
+        return `${name}:\n${text}`
     })
     return `/*! The polyfills of the built-in objects the runtime lacks, injected by @lakutata/builder.\n${texts.join('\n\n').replace(/\*\//g, '* /')}\n*/`
 }

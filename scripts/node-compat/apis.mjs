@@ -37,6 +37,8 @@ export function available(added, target) {
 
 const TURN_WORKERS_REASON = 'the TURN workers bind with reusePort once portsShareable() saw two sockets share a port; where the option is ignored the server relays in the main thread'
 
+const POLYFILL_TABLE_REASON = 'the table of the polyfills of the builder: the names of the properties they add, as strings'
+
 const ASYNC_DISPOSE_REASON = 'a method keyed by Symbol.asyncDispose: on Node.js 18.10 the key is "undefined", nothing fails, `await using` is not available'
 
 export const APIS = [
@@ -128,7 +130,8 @@ export const APIS = [
             {file: 'packages/orm/vendor/typeorm/query-runner/BaseQueryRunner.ts', reason: ASYNC_DISPOSE_REASON},
             {file: 'packages/orm/vendor/typeorm/query-runner/QueryRunner.ts', reason: 'a type: the method of the interface of BaseQueryRunner'},
             {file: 'packages/orm/vendor/typeorm/driver/mongodb/MongoQueryRunner.ts', reason: ASYNC_DISPOSE_REASON},
-            {file: 'packages/orm/vendor/typeorm/driver/mongodb/typings.ts', reason: 'types only: the typings of the mongodb package'}
+            {file: 'packages/orm/vendor/typeorm/driver/mongodb/typings.ts', reason: 'types only: the typings of the mongodb package'},
+            {file: 'packages/builder/src/lib/polyfills/Features.ts', reason: POLYFILL_TABLE_REASON}
         ]
     },
     //ECMAScript, the version of V8 of Node.js 18 (10.2) and 19.3 (10.8) lacking them
@@ -147,7 +150,9 @@ export const APIS = [
             {file: 'packages/crypto-compat/src/vendor/noble-ciphers/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'},
             {file: 'packages/crypto-compat/src/vendor/noble-hashes/utils.ts', reason: 'checks for Uint8Array.prototype.toHex (hasHexBuiltin), else falls back'},
             {file: 'packages/crypto-compat/src/vendor/noble-curves/abstract/edwards.ts', reason: 'toHex() of its points, a method of their own class'},
-            {file: 'packages/crypto-compat/src/vendor/noble-curves/abstract/weierstrass.ts', reason: 'toHex() of its points, a method of their own class'}
+            {file: 'packages/crypto-compat/src/vendor/noble-curves/abstract/weierstrass.ts', reason: 'toHex() of its points, a method of their own class'},
+            {file: 'packages/builder/src/lib/polyfills/Features.ts', reason: POLYFILL_TABLE_REASON},
+            {file: 'packages/builder/src/lib/polyfills/Polyfills.ts', reason: 'the code of the polyfills it writes, which defines Float16Array where the runtime has none'}
         ]
     }
 ]
