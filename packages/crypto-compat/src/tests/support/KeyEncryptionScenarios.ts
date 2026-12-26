@@ -87,8 +87,9 @@ function legacyType(key: string): 'pkcs1' | 'sec1' | undefined {
  * The scenarios of a seed
  * @param seed
  * @param count
+ * @param ciphers The ciphers they take (names, and invalid values), by default those of the test of the package
  */
-export function keyEncryptionScenarios(seed: number, count: number): KeyEncryptionScenario[] {
+export function keyEncryptionScenarios(seed: number, count: number, ciphers: unknown[] = CIPHERS): KeyEncryptionScenario[] {
     let state: number = seed >>> 0
     const random = (): number => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]
@@ -101,7 +102,7 @@ export function keyEncryptionScenarios(seed: number, count: number): KeyEncrypti
         const type: ScenarioEncoding['type'] = legacy && random() < 0.4 ? legacy : random() < 0.03 ? pick(['pkcs1', 'sec1'] as const) : 'pkcs8'
         const format: ScenarioEncoding['format'] = type === 'pkcs8' ? pick(['pem', 'der'] as const) : random() < 0.95 ? 'pem' : 'der'
         //Node.js 24 aborts exporting with a cipher OpenSSL does not know: its generations only take one
-        const encoding: ScenarioEncoding = {type: type, format: format, cipher: pick(op === 'export' ? CIPHERS.filter((cipher: unknown): boolean => cipher !== 'nope' && cipher !== 'sm4-gcm') : CIPHERS), passphrase: RIGHT}
+        const encoding: ScenarioEncoding = {type: type, format: format, cipher: pick(op === 'export' ? ciphers.filter((cipher: unknown): boolean => cipher !== 'nope' && cipher !== 'sm4-gcm') : ciphers), passphrase: RIGHT}
         //Node.js skips the checks of the encoding for the keys of OpenSSL's type SM2 (no asymmetricKeyType), and aborts
         //on the invalid ones: no invalid encoding for them
         if (op !== 'read' && key !== 'sm2' && random() < 0.08) encoding.passphrase = pick([undefined, '', 5, {hex: '00ff'}])
@@ -110,7 +111,7 @@ export function keyEncryptionScenarios(seed: number, count: number): KeyEncrypti
         const scenario: KeyEncryptionScenario = {op: op, key: key, encoding: encoding}
         if (op === 'read') {
             //A key read with the cipher of an export Node.js can make
-            encoding.cipher = pick(CIPHERS.filter((cipher: unknown): boolean => typeof cipher === 'string' && cipher !== 'nope' && cipher !== 'sm4-gcm' && (type === 'pkcs8' ? !['aes-128-ctr'].includes(cipher) : !cipher.endsWith('ecb'))))
+            encoding.cipher = pick(ciphers.filter((cipher: unknown): boolean => typeof cipher === 'string' && cipher !== 'nope' && cipher !== 'sm4-gcm' && (type === 'pkcs8' ? !['aes-128-ctr'].includes(cipher) : !cipher.endsWith('ecb'))))
             scenario.use = pick(['createPrivateKey', 'createPrivateKey', 'createPublicKey', 'sign', 'Sign', ...(key === 'rsa1024' ? ['privateDecrypt'] as const : [])] as const)
             scenario.form = format === 'der' ? pick(['der', 'derHex'] as const) : pick(['pemOptions', 'pemOptions', 'pem'] as const)
             scenario.passphrase = scenario.form === 'pem' ? 'none' : pick(['right', 'right', 'right', 'wrong', 'wrong', 'empty', 'none'] as const)

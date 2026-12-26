@@ -17,6 +17,7 @@ import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
 import {keysProgram} from './support/KeysProgram.js'
 import {compareKeyScenarios, EVALUATOR, type KeyScenarioResult, keyScenarios} from './support/KeyScenarios.js'
+import {smComparison} from './support/SmScenarios.js'
 
 /**
  * The scenarios of the WebCrypto of @lakutata/crypto-compat (its tests, built with it)
@@ -271,7 +272,16 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
                 instance: true, tag: '[object KeyObject]', isKeyObject: [true, true, false], equals: [true, false, false, true], type: ['private', 'public'],
                 native: true, curves: [true, true, true, true, true], shape: ['createPrivateKey', 1, false, 3]
             })
-            assert.match(out.errors.encrypt, /made in JavaScript in the executables compiled by Bun, which crypto\.publicEncrypt\(\) cannot use/)
+            //The RSA encryption refuses an RSA-PSS key as Node.js does
+            const pssKey: crypto.KeyObject = crypto.createPublicKey(keys['rsa-pss'].spki as string)
+            assert.strictEqual(out.errors.encrypt, ((): string => {
+                try {
+                    crypto.publicEncrypt(pssKey, Buffer.from('x'))
+                    return 'no error'
+                } catch (error) {
+                    return `error ${(error as { code?: string }).code} ${(error as Error).message}`
+                }
+            })())
             assert.match(out.errors.clone, /cannot be sent to another thread/)
             for (const guarded of ['workerData', 'port', 'parentPort']) assert.match(out.errors[guarded], /cannot be sent to another thread/, guarded)
             //The WebCrypto of Node.js: no CryptoKey of the curves it has not
@@ -299,6 +309,30 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             assert.deepStrictEqual(compareKeyScenarios(crypto, fixtures, scenarios, expected, actual), [])
             //Each kind of result compared, its errors and its values
             assert.ok(expected.filter((entry: KeyScenarioResult): boolean => entry.error !== undefined).length > 200 && expected.filter((entry: KeyScenarioResult): boolean => entry.error === undefined).length > 600)
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('gives the executables SM3, SM4 and SM2, and the keys of Bun with SM3 and SM4, with the results of Node.js, in their threads', {skip: NO_BUN || (Number(process.versions.node.split('.')[0]) < 24 && 'the OpenSSL of Node.js 24, which the patch follows')}, async (): Promise<void> => {
+        const comparison = await smComparison(20261226)
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-sm-'))
+        try {
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'sm', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), comparison.program)
+            writeFileSync(path.join(application, 'build', 'input.js'), comparison.inputModule)
+            const result = await buildExecutable({project: application})
+            const child = spawnSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 28})
+            const stdout: string = child.stdout.toString()
+            const line: string | undefined = stdout.split('\n').find((entry: string): boolean => entry.startsWith('RESULTS '))
+            assert.ok(line, stdout.slice(0, 2000) + child.stderr.toString().slice(0, 2000))
+            const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
+            assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+            //The differences of the runtime, each of a kind named (the errors of BoringSSL compared by their class and code)
+            const named: string[] = ['BoringSSL message', 'BoringSSL padding', 'BoringSSL key data', 'BoringSSL key type', 'engine message', 'Bun PKCS#1 decryption', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'Bun missing passphrase', 'BoringSSL Ed25519 digest']
+            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
+            assert.ok(compared.hashes > 1000 && compared.ciphers > 400 && compared.digests > 1500 && compared.encryption > 1000, JSON.stringify(compared))
         } finally {
             rmSync(application, {recursive: true, force: true})
         }
