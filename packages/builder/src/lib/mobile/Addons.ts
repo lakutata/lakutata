@@ -133,23 +133,62 @@ function addonPackages(files: NativeFile[]): AddonPackage[] {
 }
 
 /**
- * The NDK of Android: ANDROID_NDK_HOME, ANDROID_NDK_ROOT, else the latest one of the SDK (ANDROID_HOME, ANDROID_SDK_ROOT,
- * else the directory Android Studio installs it into)
- * @returns its directory, the directory of its compilers and its revision
+ * The NDK of Android the addons are built with: its directory, the directory of its compilers, its revision; on Windows
+ * its make and the directory of the POSIX tools its makefiles run
  */
-function androidNdk(): { root: string, bin: string, revision: string } {
+interface AndroidNdk {
+    root: string
+    bin: string
+    revision: string
+    make?: string
+    tools?: string
+}
+
+/**
+ * The directory of the POSIX tools the makefiles of node-gyp run on Windows (sh, printf, mkdir, rm, sed): a directory of
+ * the PATH holding them, else the usr\bin of the Git for Windows of the PATH (next to its git.exe), else the one of an
+ * installation of Git for Windows; undefined when there is none
+ * @param directories the directories of the PATH
+ * @param installations the directories Git for Windows is installed into
+ * @internal
+ */
+export function posixToolsDirectory(directories: string[], installations: string[]): string | undefined {
+    //Its sh and its tools together (the bin of Git has a sh launching the one of usr\bin, the bash of System32 is the one of WSL)
+    const holdsTools = (directory: string): boolean => existsSync(path.join(directory, 'sh.exe')) && existsSync(path.join(directory, 'printf.exe'))
+    const found: string | undefined = directories.find(holdsTools)
+    if (found) return found
+    //The git of the PATH: in <git>\cmd, <git>\bin or <git>\mingw64\bin
+    const roots: string[] = directories.filter((directory: string): boolean => existsSync(path.join(directory, 'git.exe'))).flatMap((directory: string): string[] => [path.dirname(directory), path.dirname(path.dirname(directory))])
+    return [...roots, ...installations].map((root: string): string => path.join(root, 'usr', 'bin')).find(holdsTools)
+}
+
+/**
+ * The NDK of Android: ANDROID_NDK_HOME, ANDROID_NDK_ROOT, else the latest one of the SDK (ANDROID_HOME, ANDROID_SDK_ROOT,
+ * else the directory Android Studio installs it into). On Windows, the make of the NDK runs the makefiles of node-gyp with
+ * the POSIX tools of Git for Windows
+ */
+function androidNdk(): AndroidNdk {
     let ndk: string | undefined = [process.env.ANDROID_NDK_HOME, process.env.ANDROID_NDK_ROOT].find((directory: string | undefined): boolean => !!directory && existsSync(path.join(directory, 'source.properties')))
     if (!ndk) {
-        const sdk: string = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? path.join(os.homedir(), ...process.platform === 'darwin' ? ['Library', 'Android', 'sdk'] : ['Android', 'Sdk'])
+        const studio: string = process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Android', 'sdk') : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'Android', 'Sdk') : path.join(os.homedir(), 'Android', 'Sdk')
+        const sdk: string = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? studio
         const root: string = path.join(sdk, 'ndk')
         const latest: string | undefined = existsSync(root) ? readdirSync(root).filter((version: string): boolean => existsSync(path.join(root, version, 'source.properties'))).sort(compareVersions).at(-1) : undefined
         if (latest) ndk = path.join(root, latest)
     }
     if (!ndk) throw new Error('The NDK of Android builds the native addons for Android: install it (the SDK Manager of Android Studio, or sdkmanager "ndk;27.0.12077973"), or give its directory (ANDROID_NDK_HOME)')
-    const bin: string = path.join(ndk, 'toolchains', 'llvm', 'prebuilt', `${process.platform === 'darwin' ? 'darwin' : 'linux'}-x86_64`, 'bin')
+    //The NDK runs on the x64 systems (on Windows on Arm too, emulated)
+    const host: string = process.platform === 'darwin' ? 'darwin-x86_64' : process.platform === 'win32' ? 'windows-x86_64' : 'linux-x86_64'
+    const bin: string = path.join(ndk, 'toolchains', 'llvm', 'prebuilt', host, 'bin')
     if (!existsSync(bin)) throw new Error(`The NDK ${ndk} has no compilers for this system (${bin})`)
     const revision: string = /Pkg\.Revision\s*=\s*(\S+)/.exec(readFileSync(path.join(ndk, 'source.properties'), 'utf8'))?.[1] ?? 'unknown'
-    return {root: ndk, bin: bin, revision: revision}
+    if (process.platform !== 'win32') return {root: ndk, bin: bin, revision: revision}
+    const make: string = path.join(ndk, 'prebuilt', host, 'bin', 'make.exe')
+    if (!existsSync(make)) throw new Error(`The NDK ${ndk} has no make for this system (${make})`)
+    const installations: string[] = [process.env.ProgramW6432, process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter((directory: string | undefined): directory is string => !!directory).map((directory: string): string => path.join(directory, 'Git'))
+    const tools: string | undefined = posixToolsDirectory((process.env.PATH ?? '').split(path.delimiter).filter(Boolean), installations)
+    if (!tools) throw new Error('The makefiles of node-gyp building the addons for Android on Windows run the POSIX tools of Git for Windows (sh, printf, sed): install Git for Windows (https://git-scm.com)')
+    return {root: ndk, bin: bin, revision: revision, make: make, tools: tools}
 }
 
 /**
@@ -238,29 +277,38 @@ function buildModules(source: string): string {
  * @param work a directory of the build
  * @returns the addons built (in build/Release of the copy)
  */
-async function buildAndroid(project: string, item: AddonPackage, abi: AndroidAbi, node: string, ndk: { root: string, bin: string }, work: string): Promise<string[]> {
+async function buildAndroid(project: string, item: AddonPackage, abi: AndroidAbi, node: string, ndk: AndroidNdk, work: string): Promise<string[]> {
     const bin: string = ndk.bin
     const copy: string = path.join(work, path.basename(item.source))
     await cp(item.source, copy, {recursive: true, filter: (file: string): boolean => path.relative(item.source, file) !== 'build'})
+    //The compilers of the target: scripts of the shell, .cmd scripts on Windows
     const compiler: string = path.join(bin, `${ANDROID_ABIS[abi].target}${ANDROID_API}-clang`)
+    const windows: boolean = process.platform === 'win32'
+    const [cc, cxx, ar]: string[] = windows ? [`${compiler}.cmd`, `${compiler}++.cmd`, path.join(bin, 'llvm-ar.exe')] : [compiler, `${compiler}++`, path.join(bin, 'llvm-ar')]
     const env: NodeJS.ProcessEnv = {
         ...process.env,
         NODE_PATH: buildModules(item.source),
         GYP_CROSSCOMPILE: '1',
-        CC: compiler,
-        CXX: `${compiler}++`,
-        LINK: `${compiler}++`,
-        AR: path.join(bin, 'llvm-ar'),
-        CC_target: compiler,
-        CXX_target: `${compiler}++`,
-        LINK_target: `${compiler}++`,
-        AR_target: path.join(bin, 'llvm-ar'),
+        CC: cc,
+        CXX: cxx,
+        LINK: cxx,
+        AR: ar,
+        CC_target: cc,
+        CXX_target: cxx,
+        LINK_target: cxx,
+        AR_target: ar,
         CC_host: process.env.CC_host ?? 'cc',
         CXX_host: process.env.CXX_host ?? 'c++',
         LINK_host: process.env.LINK_host ?? 'c++',
         AR_host: process.env.AR_host ?? 'ar',
         //The addons load the Node.js of the application (libnode.so); the pages of 16 KB of Android 15
         LDFLAGS: `-L${path.join(node, 'libs', abi)} -lnode -Wl,-z,max-page-size=16384`
+    }
+    //Windows: node-gyp runs the make of the NDK (MAKE), whose makefiles run the POSIX tools, first in the PATH
+    if (ndk.make) env.MAKE = ndk.make
+    if (ndk.tools) {
+        const key: string = Object.keys(env).find((name: string): boolean => name.toUpperCase() === 'PATH') ?? 'PATH'
+        env[key] = [ndk.tools, env[key]].filter(Boolean).join(path.delimiter)
     }
     //The common.gypi of Node.js 24 reads the NDK (its cpufeatures) when OS is android
     const args: string[] = [nodeGyp(project), 'rebuild', `--arch=${ANDROID_ABIS[abi].arch}`, `--nodedir=${await addonNodeHeaders(node, work)}`, '--jobs=max', '--', '-f', 'make-android', '-DOS=android', `-Dandroid_ndk_path=${ndk.root}`]
@@ -305,8 +353,8 @@ async function giveAddons(tree: string, item: AddonPackage, built: string[], kep
  * Build the native addons of a mobile application of Android: a native tree per architecture (<directory>-<arch>, the
  * one of process.arch loaded by the bundle), each package of addons built for it from its sources (node-gyp, the NDK,
  * the headers and the library of libnode), or keeping its prebuilt addons of the architecture
- * (prebuilds/android-<arch>, node-gyp-build). The tree of the build is removed once they are made. The addons are built
- * on macOS and on Linux; the prebuilt ones are kept on every system
+ * (prebuilds/android-<arch>, node-gyp-build). The tree of the build is removed once they are made. On Windows, the make of
+ * the NDK builds them with the POSIX tools of Git for Windows
  * @param project
  * @param directory the native tree
  * @param files the files of the tree
@@ -324,7 +372,7 @@ export async function prepareAndroidAddons(project: string, directory: string, f
     const trees: string[] = []
     try {
         //The NDK, once a package is built
-        let ndk: { root: string, bin: string, revision: string } | undefined
+        let ndk: AndroidNdk | undefined
         for (const abi of abis) {
             const arch: string = ANDROID_ABIS[abi].arch
             const tree: string = `${directory}-${arch}`
@@ -340,9 +388,8 @@ export async function prepareAndroidAddons(project: string, directory: string, f
                     continue
                 }
                 if (!existsSync(path.join(item.source, 'binding.gyp'))) throw new Error(`${item.name} has no sources to build its addons for Android (binding.gyp), and no prebuilt addons of Android (prebuilds/android-${arch})`)
-                if (process.platform === 'win32') throw new Error(`The addons of ${item.name} are built for Android on macOS and on Linux (node-gyp, make and the NDK): on Windows, the packages giving prebuilt addons of Android (prebuilds/android-${arch}) only`)
                 ndk ??= androidNdk()
-                const toolchain: { root: string, bin: string, revision: string } = ndk
+                const toolchain: AndroidNdk = ndk
                 const addons: string[] = await cachedBuild(item, abi, `ndk ${toolchain.revision}`, node, async (): Promise<string[]> => {
                     options.progress?.(`The addons of ${item.name} built for Android (${abi})`)
                     const build: string = path.join(work, `${result.built.length}`)

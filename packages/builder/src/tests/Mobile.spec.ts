@@ -10,7 +10,7 @@ import path from 'node:path'
 import {type AndroidAbi, downloadMobileNode, MOBILE_NODE_RELEASE, MOBILE_NODE_VERSION, stageMobileApp, type MobileStage} from '../index.js'
 import {nativeBanner} from '../lib/NativeRuntime.js'
 import {downloadFile} from '../lib/Tools.js'
-import {addonNodeHeaders, frameworkInfo, frameworkName, harmonyLibraryName} from '../lib/mobile/Addons.js'
+import {addonNodeHeaders, frameworkInfo, frameworkName, harmonyLibraryName, posixToolsDirectory} from '../lib/mobile/Addons.js'
 import {mobileNodeVersion} from '../lib/mobile/Node.js'
 import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
 
@@ -18,11 +18,20 @@ import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
  * The NDK of Android of the machine, which the builds of the addons for Android need: the directory of its compilers
  */
 function androidNdk(): string | undefined {
-    if (process.platform === 'win32') return undefined
-    const sdk: string = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? path.join(homedir(), ...process.platform === 'darwin' ? ['Library', 'Android', 'sdk'] : ['Android', 'Sdk'])
+    const studio: string = process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Android', 'sdk') : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA ?? path.join(homedir(), 'AppData', 'Local'), 'Android', 'Sdk') : path.join(homedir(), 'Android', 'Sdk')
+    const sdk: string = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? studio
     const ndk: string | undefined = process.env.ANDROID_NDK_HOME ?? process.env.ANDROID_NDK_ROOT ?? (existsSync(path.join(sdk, 'ndk')) ? readdirSync(path.join(sdk, 'ndk')).sort().map((version: string): string => path.join(sdk, 'ndk', version)).at(-1) : undefined)
-    const bin: string | undefined = ndk && path.join(ndk, 'toolchains', 'llvm', 'prebuilt', `${process.platform === 'darwin' ? 'darwin' : 'linux'}-x86_64`, 'bin')
+    const bin: string | undefined = ndk && path.join(ndk, 'toolchains', 'llvm', 'prebuilt', process.platform === 'darwin' ? 'darwin-x86_64' : process.platform === 'win32' ? 'windows-x86_64' : 'linux-x86_64', 'bin')
     return bin && existsSync(bin) ? bin : undefined
+}
+
+/**
+ * The compiler of the NDK of a target, with its arguments: its script, or on Windows its clang given the target (its .cmd
+ * scripts run by a shell only)
+ * @param target
+ */
+function androidCompiler(target: string): [string, ...string[]] {
+    return process.platform === 'win32' ? [path.join(androidNdk()!, 'clang.exe'), `--target=${target}`] : [path.join(androidNdk()!, `${target}-clang`)]
 }
 
 /**
@@ -38,7 +47,7 @@ function harmonyNdk(): string | undefined {
  * The headers of the Node.js of the machine node-gyp downloaded (the addons of the tests are built against them)
  */
 function nodeHeaders(): string | undefined {
-    const cache: string = process.env.npm_config_devdir ?? path.join(homedir(), ...process.platform === 'darwin' ? ['Library', 'Caches', 'node-gyp'] : ['.cache', 'node-gyp'])
+    const cache: string = process.env.npm_config_devdir ?? (process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Caches', 'node-gyp') : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA ?? path.join(homedir(), 'AppData', 'Local'), 'node-gyp', 'Cache') : path.join(homedir(), '.cache', 'node-gyp'))
     const headers: string = path.join(cache, process.versions.node, 'include', 'node')
     return existsSync(path.join(headers, 'common.gypi')) ? headers : undefined
 }
@@ -176,8 +185,6 @@ describe('The Node.js projects of the mobile applications', (): void => {
             await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir}), /The native addons of the application are built against the libnode of android: give the directory of its export to the stage \(node; hello-addon, prebuilt-addon\)$/)
             assert.ok(!existsSync(outdir))
             const android: string = fakeNode(path.join(work, 'node-android'), {'arm64-v8a': ''})
-            //Windows builds none: a package of sources refused there, the prebuilt addons kept
-            if (process.platform === 'win32') await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android}), /^Error: The addons of hello-addon are built for Android on macOS and on Linux \(node-gyp, make and the NDK\): on Windows, the packages giving prebuilt addons of Android \(prebuilds\/android-arm64\) only$/)
             rmSync(path.join(project, 'node_modules', 'hello-addon', 'binding.gyp'))
             await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android, abis: ['x86_64']}), /is not built for the architecture x86_64 of Android \(arm64-v8a\)/)
             await assert.rejects(stageMobileApp({platform: 'android', project: project, outdir: outdir, node: android}), /hello-addon has no sources to build its addons for Android \(binding\.gyp\), and no prebuilt addons of Android \(prebuilds\/android-arm64\)/)
@@ -191,6 +198,34 @@ describe('The Node.js projects of the mobile applications', (): void => {
             await assert.rejects(stageMobileApp({platform: 'harmony', project: project, outdir: outdir, node: harmony}), /The native addons of the application are built for HarmonyOS into the libraries of the HAP: give their directory \(libraries\) to the stage \(hello-addon, prebuilt-addon\)$/)
             await assert.rejects(stageMobileApp({platform: 'harmony', project: project, outdir: outdir, node: harmony, libraries: path.join(work, 'libs')}), process.platform === 'win32' ? /The native addons are built for HarmonyOS on macOS and on Linux/ : /hello-addon has no sources to build its addons for HarmonyOS \(binding\.gyp\)/)
             assert.ok(!existsSync(outdir))
+        } finally {
+            rmSync(work, {recursive: true, force: true})
+        }
+    })
+
+    it('find the POSIX tools the makefiles run on Windows: in the PATH, next to its git, where Git for Windows is installed', (): void => {
+        const work: string = mkdtempSync(path.join(tmpdir(), 'lakutata-mobile-'))
+        try {
+            //A directory holding files of these names
+            const holding = (parts: string[], ...names: string[]): string => {
+                const directory: string = path.join(work, ...parts)
+                mkdirSync(directory, {recursive: true})
+                for (const name of names) writeFileSync(path.join(directory, name), '')
+                return directory
+            }
+            const msys: string = holding(['msys', 'usr', 'bin'], 'sh.exe', 'printf.exe')
+            const usr: string = holding(['Git', 'usr', 'bin'], 'sh.exe', 'printf.exe')
+            const cmd: string = holding(['Git', 'cmd'], 'git.exe')
+            const mingw: string = holding(['Git', 'mingw64', 'bin'], 'git.exe')
+            //The bin of Git: its git and a sh launching the one of usr\bin; System32: the bash of WSL
+            const launcher: string = holding(['Git', 'bin'], 'git.exe', 'sh.exe', 'bash.exe')
+            const system: string = holding(['System32'], 'bash.exe')
+            assert.strictEqual(posixToolsDirectory([system, launcher, msys], []), msys)
+            assert.strictEqual(posixToolsDirectory([system, launcher], []), usr)
+            assert.strictEqual(posixToolsDirectory([system, cmd], []), usr)
+            assert.strictEqual(posixToolsDirectory([mingw], []), usr)
+            assert.strictEqual(posixToolsDirectory([system], [path.join(work, 'missing'), path.join(work, 'Git')]), usr)
+            assert.strictEqual(posixToolsDirectory([system], [path.join(work, 'missing')]), undefined)
         } finally {
             rmSync(work, {recursive: true, force: true})
         }
@@ -224,10 +259,18 @@ describe('The Node.js projects of the mobile applications', (): void => {
         const work: string = mkdtempSync(path.join(tmpdir(), 'lakutata-mobile-'))
         try {
             const project: string = addonProject(work)
-            const node: string = fakeNode(path.join(work, 'node-android'), {'arm64-v8a': stubLibrary(path.join(androidNdk()!, 'aarch64-linux-android24-clang'))})
+            const node: string = fakeNode(path.join(work, 'node-android'), {'arm64-v8a': stubLibrary(...androidCompiler('aarch64-linux-android24'))})
             const outdir: string = path.join(work, 'nodejs')
             const messages: string[] = []
-            const stage: MobileStage = await stageMobileApp({platform: 'android', project: project, outdir: outdir, node: node, progress: (message: string): unknown => messages.push(message)})
+            //On Windows the POSIX tools the makefiles run are found by the builder, not given by the PATH: its shells left out
+            const searched: string | undefined = process.env.PATH
+            if (process.platform === 'win32') process.env.PATH = searched!.split(path.delimiter).filter((directory: string): boolean => !existsSync(path.join(directory, 'sh.exe'))).join(path.delimiter)
+            let stage: MobileStage
+            try {
+                stage = await stageMobileApp({platform: 'android', project: project, outdir: outdir, node: node, progress: (message: string): unknown => messages.push(message)})
+            } finally {
+                process.env.PATH = searched
+            }
             assert.deepStrictEqual(stage.addons, {built: ['hello-addon (arm64-v8a)'], prebuilt: ['prebuilt-addon (arm64-v8a)'], frameworks: [], libraries: []})
             assert.deepStrictEqual(messages, ['The addons of hello-addon built for Android (arm64-v8a)'])
             //The tree of the architecture, loaded by the bundle (process.arch), in place of the one of the build
