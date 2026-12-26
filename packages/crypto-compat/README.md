@@ -100,9 +100,10 @@ data it is given on its own.
 for a library that runs in Node.js, Bun and Electron: the ciphers, the digests (with HMAC, PBKDF2 and HKDF on them), the
 generation and the reading of keys, `sign()`, `verify()`, `diffieHellman()`, the RSA encryption, and `exportKey()`,
 which replaces `key.export()`. Where the runtime has every algorithm (Node.js), or is patched already (the executables),
-it is `node:crypto` itself. Elsewhere it is a copy of `node:crypto` with the algorithms added: `node:crypto` itself, the
-prototypes of the runtime and its globals stay as they are, and the code of the algorithms is loaded the first time one
-is used. Its key objects are for its own functions: to pass a key to other code, export it first (PEM, DER or JWK).
+its functions are those of `node:crypto`. Elsewhere they are those of a copy of `node:crypto` with the algorithms added:
+`node:crypto` itself, the prototypes of the runtime and its globals stay as they are, and the code of the algorithms is
+loaded the first time one is used. Its key objects are for its own functions: to pass a key to other code, export it
+first (PEM, DER or JWK).
 
 ```typescript
 import {compatCrypto} from '@lakutata/crypto-compat/compat'

@@ -75,7 +75,7 @@ decipher.final()
 
 ### 在任何运行时中使用 node:crypto：compatCrypto()
 
-`compatCrypto()` 提供 `node:crypto` 的函数，运行时缺少的算法由这个包补上，适合需要在 Node.js、Bun 和 Electron 中运行的库：加密算法，摘要（以及基于摘要的 HMAC、PBKDF2 和 HKDF），密钥的生成和读入，`sign()`、`verify()`、`diffieHellman()`，RSA 加密，以及代替 `key.export()` 的 `exportKey()`。如果运行时具备所有算法（Node.js），或者已经打过补丁（可执行文件），它就是 `node:crypto` 本身。否则它是补上了这些算法的 `node:crypto` 副本：`node:crypto` 本身、运行时的原型和全局对象都保持原样，算法的代码在第一次用到时才加载。它的密钥对象只供它自己的函数使用；交给其他代码时，先导出为 PEM、DER 或 JWK。
+`compatCrypto()` 提供 `node:crypto` 的函数，运行时缺少的算法由这个包补上，适合需要在 Node.js、Bun 和 Electron 中运行的库：加密算法，摘要（以及基于摘要的 HMAC、PBKDF2 和 HKDF），密钥的生成和读入，`sign()`、`verify()`、`diffieHellman()`，RSA 加密，以及代替 `key.export()` 的 `exportKey()`。如果运行时具备所有算法（Node.js），或者已经打过补丁（可执行文件），它的函数就是 `node:crypto` 的函数。否则是补上了这些算法的 `node:crypto` 副本的函数：`node:crypto` 本身、运行时的原型和全局对象都保持原样，算法的代码在第一次用到时才加载。它的密钥对象只供它自己的函数使用；交给其他代码时，先导出为 PEM、DER 或 JWK。
 
 ```typescript
 import {compatCrypto} from '@lakutata/crypto-compat/compat'
