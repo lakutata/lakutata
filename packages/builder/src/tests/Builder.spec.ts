@@ -166,6 +166,62 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
         }
     })
 
+    //Fixed expectations: the comparisons of the other tests leave these behaviours out where the Node.js running them
+    //lacks them
+    it('gives the executables the behaviours of node:crypto of Node.js 24.24: single updates, CCM without the update, the PSS salt, the signatures as strings, SM2 on ECDH objects', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-followed-'))
+        try {
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'followed', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), `const crypto = require('node:crypto')
+const out = {}
+const outcome = (call) => { try { const value = call(); return Buffer.isBuffer(value) ? 'buffer' : String(value) } catch { return 'error' } }
+const kek = Buffer.alloc(16, 7), iv = Buffer.from('a6a6a6a6a6a6a6a6', 'hex')
+const wrap = crypto.createCipheriv('id-aes128-wrap', kek, iv)
+wrap.update(Buffer.alloc(16, 1))
+out.wrapSecond = outcome(() => wrap.update(Buffer.alloc(16, 1)))
+out.wrapEndAlone = outcome(() => crypto.createCipheriv('id-aes128-wrap', kek, iv).final())
+const xts = crypto.createCipheriv('aes-128-xts', Buffer.concat([Buffer.alloc(16, 5), Buffer.alloc(16, 7)]), Buffer.alloc(16, 6))
+xts.update(Buffer.alloc(32, 1))
+out.xtsSecond = outcome(() => xts.update(Buffer.alloc(32, 1)))
+const ccm = crypto.createCipheriv('aes-128-ccm', Buffer.alloc(16, 9), Buffer.alloc(12, 3), {authTagLength: 16})
+ccm.final()
+out.ccmEmptyTag = ccm.getAuthTag().toString('hex')
+const chacha = crypto.createCipheriv('chacha20-poly1305', Buffer.alloc(32), Buffer.alloc(12))
+chacha.update(Buffer.from('text'))
+out.chachaAadAfterText = outcome(() => chacha.setAAD(Buffer.from('late')))
+const {privateKey, publicKey} = crypto.generateKeyPairSync('rsa', {modulusLength: 1024})
+out.publicKey = publicKey.export({type: 'spki', format: 'pem'})
+out.pss = crypto.sign('sha256', Buffer.from('signed'), {key: privateKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING}).toString('hex')
+out.pssObject = crypto.createSign('sha256').update('signed').sign({key: privateKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING}).toString('hex')
+const ed = crypto.generateKeyPairSync('ed25519')
+const signature = crypto.sign(null, Buffer.from('signed'), ed.privateKey)
+out.verifyArrayBuffer = outcome(() => crypto.verify(null, Buffer.from('signed'), ed.publicKey, signature.buffer.slice(signature.byteOffset, signature.byteOffset + signature.length)))
+out.verifyString = outcome(() => crypto.verify(null, Buffer.from('signed'), ed.publicKey, 'not a signature'))
+const sm2 = crypto.createECDH('SM2')
+sm2.generateKeys()
+out.sm2Secret = outcome(() => sm2.computeSecret(crypto.createECDH('SM2').generateKeys()))
+console.log(JSON.stringify(out))
+`)
+            const result = await buildExecutable({project: application})
+            const out = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}}).toString())
+            assert.deepStrictEqual([out.wrapSecond, out.wrapEndAlone, out.xtsSecond, out.chachaAadAfterText, out.sm2Secret], ['error', 'error', 'error', 'error', 'error'])
+            //The tag of an empty message, as Node.js gives it for an empty update
+            const ccm = crypto.createCipheriv('aes-128-ccm', Buffer.alloc(16, 9), Buffer.alloc(12, 3), {authTagLength: 16})
+            ccm.update(Buffer.alloc(0))
+            ccm.final()
+            assert.strictEqual(out.ccmEmptyTag, ccm.getAuthTag().toString('hex'))
+            //The largest salt length: Node.js checks it, not the length of the digest
+            for (const signature of [out.pss, out.pssObject]) {
+                assert.strictEqual(crypto.verify('sha256', Buffer.from('signed'), {key: out.publicKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 128 - 32 - 2}, Buffer.from(signature, 'hex')), true)
+                assert.strictEqual(crypto.verify('sha256', Buffer.from('signed'), {key: out.publicKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32}, Buffer.from(signature, 'hex')), false)
+            }
+            assert.deepStrictEqual([out.verifyArrayBuffer, out.verifyString], ['true', 'false'])
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
     it('lets the helpers of utils use the natives of Bun in the executables, with the results of their JavaScript', {skip: NO_BUN}, async (): Promise<void> => {
         const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-natives-'))
         try {
