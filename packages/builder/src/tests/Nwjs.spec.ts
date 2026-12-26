@@ -11,6 +11,7 @@ import timers from 'node:timers'
 import vm from 'node:vm'
 import {buildNwjsApp, downloadNwjs, nwjsPlatform, nwjsRelease, nwjsReleases, stageNwjsApp, type NwjsApp, type NwjsRelease, type NwjsStage} from '../index.js'
 import {binaryArchitectures, nameNwjsNode, prepareNwjsAddons, usesV8Api} from '../lib/nwjs/Addons.js'
+import {tarProgram} from '../lib/Processes.js'
 import {nsisScript, wixSource} from '../lib/win/Windows.js'
 
 /**
@@ -33,6 +34,8 @@ describe('The runtimes of NW.js', (): void => {
     const files: Map<string, Buffer> = new Map()
     const requests: string[] = []
     const environment: Record<string, string | undefined> = {}
+    //The architecture of the runtimes: NW.js 0.72.0 has no build for Windows on Arm, which runs the x64 programs
+    const ARCH: string = process.platform === 'win32' && process.arch === 'arm64' ? 'x64' : process.arch
 
     /**
      * The archive of a fake runtime of NW.js for the machine, as dl.nwjs.io names it: its executable a script
@@ -40,7 +43,7 @@ describe('The runtimes of NW.js', (): void => {
      */
     function fakeRuntime(version: string): { archive: string, content: Buffer } {
         const release: NwjsRelease = {version: version, date: '', node: '', chromium: '', platforms: VERSIONS.versions.find((item): boolean => item.version === `v${version}`)!.files}
-        const platform: string = nwjsPlatform(release)
+        const platform: string = nwjsPlatform(release, process.platform, ARCH)
         const name: string = `nwjs-sdk-v${version}-${platform}`
         const source: string = mkdtempSync(path.join(work, 'archive-'))
         const executable: string[] = platform.startsWith('win-') ? ['nw.exe'] : platform.startsWith('osx-') ? ['nwjs.app', 'Contents', 'MacOS', 'nwjs'] : ['nw']
@@ -49,7 +52,7 @@ describe('The runtimes of NW.js', (): void => {
         writeFileSync(path.join(source, name, 'credits.html'), 'credits')
         const archive: string = `${name}.${platform.startsWith('linux-') ? 'tar.gz' : 'zip'}`
         if (process.platform === 'darwin') execFileSync('ditto', ['-c', '-k', '--keepParent', name, path.join(source, archive)], {cwd: source})
-        else execFileSync('tar', platform.startsWith('linux-') ? ['-czf', archive, name] : ['-a', '-cf', archive, name], {cwd: source})
+        else execFileSync(tarProgram(), platform.startsWith('linux-') ? ['-czf', archive, name] : ['-a', '-cf', archive, name], {cwd: source})
         return {archive: archive, content: readFileSync(path.join(source, archive))}
     }
 
@@ -64,7 +67,7 @@ describe('The runtimes of NW.js', (): void => {
         writeFileSync(path.join(source, name, 'nw'), '#!/bin/sh\necho nw\n', {mode: 0o700})
         writeFileSync(path.join(source, name, 'lib', 'libnode.so'), 'library', {mode: 0o700})
         writeFileSync(path.join(source, name, 'credits.html'), 'credits', {mode: 0o600})
-        execFileSync('tar', ['-czf', `${name}.tar.gz`, name], {cwd: source})
+        execFileSync(tarProgram(), ['-czf', `${name}.tar.gz`, name], {cwd: source})
         return {archive: `${name}.tar.gz`, content: readFileSync(path.join(source, `${name}.tar.gz`))}
     }
 
@@ -130,20 +133,20 @@ describe('The runtimes of NW.js', (): void => {
 
     it('downloads a runtime once into the cache, checked with the checksums of its release', async (): Promise<void> => {
         const messages: string[] = []
-        const runtime = await downloadNwjs({version: 'win7', flavor: 'sdk', progress: (line: string): unknown => messages.push(line)})
+        const runtime = await downloadNwjs({arch: ARCH, version: 'win7', flavor: 'sdk', progress: (line: string): unknown => messages.push(line)})
         assert.ok(existsSync(runtime.executable), runtime.executable)
         assert.ok(runtime.directory.startsWith(path.join(work, 'cache', 'nwjs')))
         assert.deepStrictEqual([runtime.version, runtime.flavor, runtime.node], ['0.72.0', 'sdk', '19.3.0'])
         assert.ok(existsSync(path.join(runtime.directory, 'credits.html')))
         const downloads: number = requests.filter((url: string): boolean => url.startsWith('/v0.72.0/nwjs-')).length
-        assert.strictEqual((await downloadNwjs({version: '0.72.0', flavor: 'sdk', progress: (line: string): unknown => messages.push(line)})).executable, runtime.executable)
+        assert.strictEqual((await downloadNwjs({arch: ARCH, version: '0.72.0', flavor: 'sdk', progress: (line: string): unknown => messages.push(line)})).executable, runtime.executable)
         assert.strictEqual(requests.filter((url: string): boolean => url.startsWith('/v0.72.0/nwjs-')).length, downloads)
         //Told the archive downloaded, nothing for the runtime in the cache
         assert.deepStrictEqual(messages, [`nwjs-sdk-v0.72.0-${runtime.platform}.${runtime.platform.startsWith('linux-') ? 'tar.gz' : 'zip'} (NW.js 0.72.0)`])
     })
 
     it('downloads again a runtime left incomplete in the cache, its files removed and its directories kept', async (): Promise<void> => {
-        const runtime = await downloadNwjs({version: 'win7', flavor: 'sdk'})
+        const runtime = await downloadNwjs({arch: ARCH, version: 'win7', flavor: 'sdk'})
         //What the cleaning of the temporary files of macOS leaves
         const empty = (directory: string): void => {
             for (const entry of readdirSync(directory, {withFileTypes: true})) {
@@ -153,7 +156,7 @@ describe('The runtimes of NW.js', (): void => {
         }
         empty(runtime.directory)
         assert.ok(!existsSync(runtime.executable))
-        assert.strictEqual((await downloadNwjs({version: 'win7', flavor: 'sdk'})).executable, runtime.executable)
+        assert.strictEqual((await downloadNwjs({arch: ARCH, version: 'win7', flavor: 'sdk'})).executable, runtime.executable)
         assert.ok(existsSync(runtime.executable))
         assert.ok(existsSync(path.join(runtime.directory, 'credits.html')))
         assert.deepStrictEqual(readdirSync(path.dirname(runtime.directory)).filter((name: string): boolean => name.startsWith(`${path.basename(runtime.directory)}.`)), [])
@@ -169,7 +172,7 @@ describe('The runtimes of NW.js', (): void => {
         }))
         writeFileSync(path.join(project, 'build', 'App.js'), 'export const ready = [1, 2].at(-1) === 2\nconsole.log(`ready ${ready}`)\n')
         writeFileSync(path.join(project, 'host', 'host.html'), '<!doctype html>')
-        const stage: NwjsStage = await stageNwjsApp({project: project, outdir: '.nwjs/app'})
+        const stage: NwjsStage = await stageNwjsApp({arch: ARCH, project: project, outdir: '.nwjs/app'})
         assert.strictEqual(stage.directory, path.join(project, '.nwjs', 'app'))
         assert.deepStrictEqual([stage.release.version, stage.name], ['0.72.0', 'com.acme.desk'])
         assert.deepStrictEqual(JSON.parse(readFileSync(path.join(stage.directory, 'package.json'), 'utf8')), {
@@ -191,9 +194,9 @@ describe('The runtimes of NW.js', (): void => {
         assert.strictEqual(execFileSync(process.execPath, ['main.js'], {cwd: stage.directory}).toString().trim(), 'ready true')
         //Without a version of NW.js, or in the project itself
         writeFileSync(path.join(project, 'package.json'), JSON.stringify({name: 'desk', version: '1.0.0', main: 'build/App.js'}))
-        await assert.rejects(stageNwjsApp({project: project, outdir: 'out'}), /has no version of NW\.js: give it with lakutata nwjs use <version>/)
-        await assert.rejects(stageNwjsApp({project: project, outdir: '.', version: 'win7'}), /made in a directory of its own/)
-        await assert.rejects(stageNwjsApp({project: project, outdir: '..', version: 'win7'}), /made in a directory of its own/)
+        await assert.rejects(stageNwjsApp({arch: ARCH, project: project, outdir: 'out'}), /has no version of NW\.js: give it with lakutata nwjs use <version>/)
+        await assert.rejects(stageNwjsApp({arch: ARCH, project: project, outdir: '.', version: 'win7'}), /made in a directory of its own/)
+        await assert.rejects(stageNwjsApp({arch: ARCH, project: project, outdir: '..', version: 'win7'}), /made in a directory of its own/)
     })
 
     it('gives the files of the application to every user, the ones of the runtime given to their owner only too', {skip: process.platform === 'win32' && 'the files of Windows have no modes'}, async (): Promise<void> => {
@@ -209,8 +212,8 @@ describe('The runtimes of NW.js', (): void => {
     })
 
     it('refuses an archive whose checksum is not the one of its release, and keeps nothing of it', async (): Promise<void> => {
-        await assert.rejects(downloadNwjs({version: 'latest', flavor: 'sdk'}), /is not the one of NW\.js 0\.119\.2 \(sha256 [0-9a-f]{64}, 0{64} expected\)/)
-        await assert.rejects(downloadNwjs({version: 'latest'}), /NW\.js 0\.119\.2 has no nwjs-v0\.119\.2-[a-z]+-[a-z0-9]+\.(zip|tar\.gz) in its checksums/)
+        await assert.rejects(downloadNwjs({arch: ARCH, version: 'latest', flavor: 'sdk'}), /is not the one of NW\.js 0\.119\.2 \(sha256 [0-9a-f]{64}, 0{64} expected\)/)
+        await assert.rejects(downloadNwjs({arch: ARCH, version: 'latest'}), /NW\.js 0\.119\.2 has no nwjs-v0\.119\.2-[a-z]+-[a-z0-9]+\.(zip|tar\.gz) in its checksums/)
         const kept: string[] = readdirSync(path.join(work, 'cache', 'nwjs')).filter((name: string): boolean => name.includes('0.119.2'))
         assert.deepStrictEqual(kept, [])
     })

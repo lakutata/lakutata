@@ -13,6 +13,7 @@ import {buildExecutable, buildInstaller, bundleProject, programName} from '../in
 import {BUN_VERSION, builderBun} from '../lib/Executable.js'
 import {applicationIcon, decodePng, encodePng, icnsFile, icoFile, ICO_SIZES, resize, type Image} from '../lib/Icons.js'
 import {binaryArchitectures, nodeGyp} from '../lib/nwjs/Addons.js'
+import {tarProgram} from '../lib/Processes.js'
 import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
 import {keysProgram} from './support/KeysProgram.js'
@@ -688,6 +689,22 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
         assert.doesNotMatch(postinstall, /launchctl enable/)
     })
 
+    it('makes the zip archive of the directory of an application of Windows, which the tar of Windows reads', {skip: (process.platform !== 'win32' && 'made on Windows') || NO_BUN}, async (): Promise<void> => {
+        write('package.json', JSON.stringify({
+            name: '@acme/reader', version: '1.2.3', main: 'build/index.js', bin: {read: 'build/index.js'},
+            lakutata: {resources: [{from: 'data', to: 'texts'}], installer: {name: 'reader'}}
+        }))
+        const result = await buildInstaller({project: project, targets: ['zip'], outdir: path.join(project, 'out-win')})
+        const base: string = `reader-1.2.3-win-${process.arch}`
+        assert.deepStrictEqual(result.files.map(({target, file}): string => `${target} ${path.basename(file)}`), [`zip ${base}.zip`])
+        //A zip archive (its first header starts with PK), whose program runs once extracted
+        assert.strictEqual(readFileSync(result.files[0].file).subarray(0, 2).toString('latin1'), 'PK')
+        const unpacked: string = path.join(project, 'unpacked-win')
+        mkdirSync(unpacked)
+        execFileSync(tarProgram(), ['-xf', result.files[0].file, '-C', unpacked])
+        assert.strictEqual(execFileSync(path.join(unpacked, base, 'read.exe'), [], {cwd: tmpdir()}).toString().trim(), 'read Hello')
+    })
+
     it('compiles with the Bun of its own dependencies, at the version it declares for every platform', async (): Promise<void> => {
         const manifest: Record<string, any> = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
         const packages: [string, string][] = Object.entries(manifest.optionalDependencies as Record<string, string>).filter(([name]): boolean => name.startsWith('@oven/bun-'))
@@ -794,7 +811,7 @@ app.whenReady().then(() => {
             const unpacked: string = path.join(desk, 'unpacked')
             mkdirSync(unpacked)
             if (process.platform === 'darwin') execFileSync('ditto', ['-x', '-k', zip, unpacked])
-            else execFileSync(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', zip, '-C', unpacked] : ['-q', zip, '-d', unpacked])
+            else execFileSync(process.platform === 'win32' ? tarProgram() : 'unzip', process.platform === 'win32' ? ['-xf', zip, '-C', unpacked] : ['-q', zip, '-d', unpacked])
             const program: string = process.platform === 'darwin' ? path.join(unpacked, 'Arch Desk.app', 'Contents', 'MacOS', 'Arch Desk') : path.join(unpacked, process.platform === 'win32' ? 'Arch Desk.exe' : 'arch-desk')
             assert.deepStrictEqual(binaryArchitectures(readFileSync(program)), [other])
             if (process.platform === 'darwin') {
