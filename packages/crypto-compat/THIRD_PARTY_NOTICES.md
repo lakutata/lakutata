@@ -67,8 +67,8 @@ THE SOFTWARE.
 
 ## @noble/curves 2.5.2
 
-The elliptic curves Ed448, X448, secp256k1, brainpoolP256r1, brainpoolP384r1 and brainpoolP512r1:
-`src/vendor/noble-curves` (`utils.ts`, `abstract/modular.ts`, `abstract/curve.ts`, `abstract/edwards.ts`,
+The elliptic curves Ed448, X448, secp256k1, brainpoolP256r1, brainpoolP384r1 and brainpoolP512r1; SM2 and the other
+brainpool curves are built on these files from their parameters: `src/vendor/noble-curves` (`utils.ts`, `abstract/modular.ts`, `abstract/curve.ts`, `abstract/edwards.ts`,
 `abstract/montgomery.ts`, `abstract/weierstrass.ts`, `abstract/der.ts`, `abstract/fft.ts`, `abstract/frost.ts`,
 `abstract/hash-to-curve.ts`, `abstract/oprf.ts`, `ed448.ts`, `secp256k1.ts`, `misc.ts`).
 
@@ -118,24 +118,26 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 The cipher objects and the checks of the arguments: `src/lib/ciphers/Ciphers.ts`, from `lib/internal/crypto/cipher.js`
 (`Cipheriv`, `Decipheriv`, `createCipheriv`, `getCipherInfo`) and `lib/internal/crypto/keys.js` (the keys taken);
-`src/lib/ciphers/ChaCha20.ts` and `src/lib/ciphers/AesModes.ts`, the states of `src/crypto/crypto_cipher.cc`
-(`CipherBase`); the errors: `src/lib/internal/NodeErrors.ts` and `src/lib/ciphers/CipherErrors.ts`, from
-`lib/internal/errors.js` and `lib/internal/validators.js`. The keys: `src/lib/keys/KeyEncodings.ts` and
-`src/lib/keys/JsKeys.ts`, from `lib/internal/crypto/keys.js` (`parseKeyFormat`, `parseKeyType`, `parseKeyEncoding`,
-`prepareAsymmetricKey`, `getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`);
+`src/lib/ciphers/ChaCha20.ts`, `src/lib/ciphers/AesModes.ts`, `src/lib/ciphers/AesOcb.ts`, `src/lib/ciphers/AesXts.ts`
+and `src/lib/ciphers/Gcm.ts`, the states of `src/crypto/crypto_cipher.cc` (`CipherBase`); the errors:
+`src/lib/internal/NodeErrors.ts` and `src/lib/ciphers/CipherErrors.ts`, from `lib/internal/errors.js` and
+`lib/internal/validators.js`. The keys: `src/lib/keys/KeyEncodings.ts` and `src/lib/keys/JsKeys.ts`, from
+`lib/internal/crypto/keys.js` (`parseKeyFormat`, `parseKeyType`, `parseKeyEncoding`, `prepareAsymmetricKey`,
+`getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`);
 `src/lib/keys/KeyGeneration.ts`, from `lib/internal/crypto/keygen.js` (`createJob`, `parseKeyEncoding`); the checks of
 the arguments of `sign`, `verify`, the Sign and Verify objects, `diffieHellman` and the RSA encryption in
 `src/lib/KeyPatch.ts` and `src/lib/keys/KeyAgreement.ts`, from `lib/internal/crypto/sig.js` (`signOneShot`,
 `verifyOneShot`, `Sign.prototype.sign`, `Verify.prototype.verify`), `lib/internal/crypto/diffiehellman.js` and
 `lib/internal/crypto/cipher.js` (`rsaFunctionFor`). The hash objects of SM3 and PBKDF2 and HKDF on it:
 `src/lib/hashes/Hashes.ts`, from `lib/internal/crypto/hash.js` (`Hash`, `Hmac`, `hash`), `lib/internal/crypto/pbkdf2.js`
-and `lib/internal/crypto/hkdf.js`. Ed448 and X448
-in `crypto.subtle`: `src/lib/keys/WebCrypto.ts`, from `lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`,
-`SubtleCrypto.supports`), `lib/internal/crypto/cfrg.js`, `ecdhDeriveBits` of `lib/internal/crypto/diffiehellman.js`, the
-`toCryptoKey()` of `lib/internal/crypto/keys.js` and the checks of the usages of `lib/internal/crypto/ec.js`, `rsa.js`,
-`ml_dsa.js` and `ml_kem.js`; `src/lib/keys/WebIdl.ts`, from `lib/internal/crypto/webidl.js`, `lib/internal/webidl.js`
-and `lib/internal/crypto/util.js` (`normalizeAlgorithm`, the definitions of the algorithms, `getKeyLength`). Node.js
-adapted those conversions from webidl-conversions and Deno, and `normalizeAlgorithm` from Deno (`ext/crypto/00_crypto.js`):
+and `lib/internal/crypto/hkdf.js`. Ed448, X448 and AES-OCB in `crypto.subtle`: `src/lib/keys/WebCrypto.ts`, from
+`lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`, `SubtleCrypto.supports`),
+`lib/internal/crypto/cfrg.js`, `lib/internal/crypto/aes.js`, `ecdhDeriveBits` of `lib/internal/crypto/diffiehellman.js`,
+the `toCryptoKey()` of the key objects of `lib/internal/crypto/keys.js` and the checks of the usages of
+`lib/internal/crypto/ec.js`, `rsa.js`, `ml_dsa.js` and `ml_kem.js`; `src/lib/keys/WebIdl.ts`, from
+`lib/internal/crypto/webidl.js` (with the dictionaries `AesKeyGenParams` and `AeadParams`), `lib/internal/webidl.js` and
+`lib/internal/crypto/util.js` (`normalizeAlgorithm`, the definitions of the algorithms, `getKeyLength`). Node.js adapted
+those conversions from webidl-conversions and Deno, and `normalizeAlgorithm` from Deno (`ext/crypto/00_crypto.js`):
 their notices follow.
 
 Modifications: rewritten in TypeScript, on implementations of the ciphers and the keys in JavaScript instead of OpenSSL.
@@ -199,13 +201,39 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## OpenSSL
 
-The CCM mode of AES-CCM: `src/lib/ciphers/AesModes.ts` (`Ccm128`, `AesCcm`), derived from `crypto/modes/ccm128.c`
-(`CRYPTO_ccm128_setiv`, `CRYPTO_ccm128_aad`, `CRYPTO_ccm128_encrypt`, `CRYPTO_ccm128_decrypt`, `CRYPTO_ccm128_tag`)
-and from the CCM provider of `providers/implementations/ciphers/ciphercommon_ccm.c` as OpenSSL 3.0 to 3.5 have it, so
-that its sequences of calls give what `node:crypto` gives.
+The CCM mode of AES-CCM and ARIA-CCM: `src/lib/ciphers/AesModes.ts` (`Ccm128`, `CcmCipher`), derived from
+`crypto/modes/ccm128.c` (`CRYPTO_ccm128_setiv`, `CRYPTO_ccm128_aad`, `CRYPTO_ccm128_encrypt`, `CRYPTO_ccm128_decrypt`,
+`CRYPTO_ccm128_tag`) and from the CCM provider of `providers/implementations/ciphers/ciphercommon_ccm.c` as OpenSSL 3.0
+to 3.5 have it, so that its sequences of calls give what `node:crypto` gives.
 
 Modifications: translated to TypeScript; the AES blocks are computed by the native AES of the runtime (ECB for a block,
-CBC and CTR for the full blocks of a message).
+CBC and CTR for the full blocks of a message), the ARIA blocks in JavaScript.
+
+The other modes of the ciphers: `src/lib/ciphers/AesOcb.ts`, derived from `crypto/modes/ocb128.c` and the OCB provider
+of `providers/implementations/ciphers/cipher_aes_ocb.c`; `src/lib/ciphers/AesXts.ts`, from `CRYPTO_xts128_encrypt` of
+`crypto/modes/xts128.c` and the checks of `providers/implementations/ciphers/cipher_aes_xts.c`; `src/lib/ciphers/Gcm.ts`,
+from `crypto/modes/gcm128.c` and `providers/implementations/ciphers/ciphercommon_gcm.c`; `src/lib/ciphers/BlockModes.ts`,
+the padding of ECB and CBC from `ossl_cipher_generic_block_update` and `ossl_cipher_generic_block_final` of
+`providers/implementations/ciphers/ciphercommon.c`, and CFB, CFB1, CFB8, OFB and CTR from `CRYPTO_cfb128_encrypt`,
+`CRYPTO_cfb128_1_encrypt`, `CRYPTO_cfb128_8_encrypt`, `CRYPTO_ofb128_encrypt` and `CRYPTO_ctr128_encrypt` of
+`crypto/modes`; so that their sequences of calls give what `node:crypto` gives.
+
+Modifications: translated to TypeScript; the AES blocks are computed by the ECB of the runtime, the blocks of SM4, ARIA
+and Camellia in JavaScript.
+
+DSA: `src/lib/keys/Dsa.ts`, its signatures from `dsa_do_sign` and `dsa_do_verify` of `crypto/dsa/dsa_ossl.c`, the
+digests it takes from the DSA signature of the default provider (`dsa_setup_md` of
+`providers/implementations/signature/dsa_sig.c`), and the sizes and the errors of its generation from the DSA key
+management of the default provider (`providers/implementations/keymgmt/dsa_kmgmt.c`) and
+`crypto/ffc/ffc_params_generate.c`.
+
+Modifications: translated to TypeScript; the primes are generated by the runtime, the keys read and written by it.
+
+The decryption of RSAES-PKCS1-v1_5 with the implicit rejection: `pkcs1Decrypt` of `src/lib/keys/RsaEncryption.ts`, from
+`ossl_rsa_padding_check_PKCS1_type_2` and `ossl_rsa_prf` of `crypto/rsa/rsa_pk1.c` and the derivation of the key of the
+implicit rejection (`derive_kdk`) of `crypto/rsa/rsa_ossl.c`.
+
+Modifications: translated to TypeScript; the RSA operation is the runtime's (without padding).
 
 The checks of a PrivateKeyInfo decrypted with a wrong passphrase: `privateKeyInfoError` of
 `src/lib/keys/KeyEncryption.ts`, which follows the DER decoder of OpenSSL on the template of `PKCS8_PRIV_KEY_INFO`
@@ -215,6 +243,12 @@ of `crypto/asn1/tasn_dec.c` (`asn1_item_embed_d2i`, `asn1_d2i_ex_primitive`, `as
 `a_bitstr.c`, so that it gives the errors OpenSSL gives.
 
 Modifications: translated to TypeScript, reduced to the checks (no structure is built).
+
+The legacy encryption of the PEM blocks in `src/lib/keys/KeyEncryption.ts`, which follows `PEM_do_header` of
+`crypto/pem/pem_lib.c`.
+
+Modifications: translated to TypeScript; the ciphers and MD5 are those of the runtime, or of this package where the
+runtime lacks them.
 
 Copyright 2011-2026 The OpenSSL Project Authors. All Rights Reserved.
 

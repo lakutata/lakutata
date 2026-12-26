@@ -1,3 +1,9 @@
+/**
+ * The encryption of the private keys as OpenSSL behind node:crypto makes and reads it: PKCS #8 with PBES2, the legacy
+ * encryption of the PEM blocks (PEM_do_header of crypto/pem/pem_lib.c), and the checks of a PrivateKeyInfo decrypted
+ * with a wrong passphrase (the DER decoder of OpenSSL on the template of crypto/asn1/p8_pkey.c); Apache License 2.0, see
+ * THIRD_PARTY_NOTICES.md
+ */
 import {DerError, integer, integerOf, nullElement, octetString, oid, oidText, readElement, readOnly, sequence, sequenceOf, TAG, type DerElement} from './Der.js'
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 

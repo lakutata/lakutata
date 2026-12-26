@@ -4,7 +4,7 @@
  * providers/implementations/ciphers/ciphercommon.c of OpenSSL 3: a decryption with padding holds its last block back
  * until the end), and CFB (128-bit feedback), CFB1 and CFB8 (1-bit and 8-bit feedback, on each bit or byte), OFB and
  * CTR (a 128-bit counter) as streams (CRYPTO_cfb128_encrypt, CRYPTO_cfb128_1_encrypt, CRYPTO_cfb128_8_encrypt,
- * CRYPTO_ofb128_encrypt, CRYPTO_ctr128_encrypt)
+ * CRYPTO_ofb128_encrypt, CRYPTO_ctr128_encrypt; Apache License 2.0, see THIRD_PARTY_NOTICES.md)
  */
 import {type CipherHandle, type CipherHandleOptions} from './CipherHandle.js'
 import {cipherFailure, invalidIV, invalidKeyLength, invalidState, opensslError, UPDATE_FAILURE} from './CipherErrors.js'

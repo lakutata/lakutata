@@ -1,7 +1,7 @@
 {
   "name": "@lakutata/crypto-compat",
   "version": "3.3.2",
-  "description": "Pure JavaScript implementations of the node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-CCM, AES key wrap, SM4), with the interface of node:crypto; used by @lakutata/security and added to the executables of @lakutata/builder, with SM3, the key types Bun lacks (Ed448, X448, secp256k1, SM2, brainpool, RSA-PSS) and Ed448 and X448 in crypto.subtle.",
+  "description": "Pure JavaScript implementations of the node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-CCM, AES-OCB, AES-XTS, AES key wrap, SM4, ARIA, Camellia), with the interface of node:crypto; used by @lakutata/security and added to the executables of @lakutata/builder, with SM3, the key types Bun lacks (Ed448, X448, secp256k1, SM2, brainpool, RSA-PSS), DSA signatures, and Ed448, X448 and AES-OCB in crypto.subtle.",
   "keywords": [
     "lakutata",
     "crypto",
@@ -9,6 +9,12 @@
     "chacha20-poly1305",
     "aes-ccm",
     "aes-kw",
+    "aes-ocb",
+    "aes-xts",
+    "aria",
+    "camellia",
+    "dsa",
+    "brainpool",
     "ed448",
     "x448",
     "secp256k1",

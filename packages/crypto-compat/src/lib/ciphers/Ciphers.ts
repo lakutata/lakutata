@@ -275,15 +275,18 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
 
 /**
  * Create a cipher implemented by the package, with the same arguments, behaviour and errors as `crypto.createCipheriv`
- * in Node.js 24: ChaCha20-Poly1305, ChaCha20, AES-CCM, AES key wrap with and without padding, and SM4 in the ECB, CBC,
- * CFB, OFB and CTR modes. AES-CCM and the key wraps run on the runtime's native AES; SM4 runs in JavaScript.
+ * in Node.js 24: ChaCha20-Poly1305, ChaCha20, AES in the CCM, OCB, XTS, CFB, CFB1 and CFB8 modes, AES key wrap with
+ * and without padding, SM4, ARIA and Camellia in the ECB, CBC, CFB, OFB and CTR modes (ARIA and Camellia also in CFB1
+ * and CFB8), ARIA-GCM and ARIA-CCM. The AES modes run on the runtime's native AES; SM4, ARIA and Camellia run in
+ * JavaScript.
  * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key: a `Buffer`, a typed array, a `DataView`, an `ArrayBuffer`, a string (read in `options.encoding`),
  * or a secret `KeyObject` or `CryptoKey`.
- * @param iv The initialization vector: `null` (or an empty buffer) for SM4 in ECB, which takes none; the other ciphers
- * require one.
- * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
- * options of a transform stream.
+ * @param iv The initialization vector: `null` (or an empty buffer) for the ECB modes, which take none; the other
+ * ciphers require one: 7 to 13 bytes for CCM, 1 to 15 for OCB, 1 to 128 for GCM, the length {@link getCipherInfo}
+ * gives for the others (16 bytes for XTS, its tweak).
+ * @param options `authTagLength` (required by CCM and OCB, 16 by default for ChaCha20-Poly1305 and GCM), `encoding`,
+ * and the options of a transform stream.
  * @returns The cipher, a transform stream.
  * @throws {Error} With a Node.js error code: `ERR_CRYPTO_UNKNOWN_CIPHER` for a name the package does not implement,
  * `ERR_CRYPTO_INVALID_IV`, `ERR_CRYPTO_INVALID_KEYLEN`, `ERR_CRYPTO_INVALID_AUTH_TAG`, `ERR_INVALID_ARG_TYPE`,
@@ -314,6 +317,16 @@ function create(decrypt: boolean, algorithm: unknown, key: unknown, iv: unknown,
  * console.log(Buffer.concat([decipher.update(ciphertext) as Buffer, decipher.final() as Buffer]).toString())
  * //secret message
  * ```
+ * @example
+ * ```typescript
+ * import {createCipheriv} from '@lakutata/crypto-compat'
+ *
+ * //Camellia with a 128-bit key: the example of RFC 3713, a single block without padding
+ * const key: Buffer = Buffer.from('0123456789abcdeffedcba9876543210', 'hex')
+ * const camellia = createCipheriv('camellia-128-ecb', key, null).setAutoPadding(false)
+ * console.log((camellia.update(key) as Buffer).toString('hex'))
+ * //67673138549669730857065648eabe43
+ * ```
  */
 export function createCipheriv(algorithm: string, key: string | ArrayBuffer | NodeJS.ArrayBufferView | KeyObject | webcrypto.CryptoKey, iv: string | ArrayBuffer | NodeJS.ArrayBufferView | null, options?: TransformOptions & { authTagLength?: number, encoding?: string }): Cipheriv {
     return create(false, algorithm, key, iv, options) as Cipheriv
@@ -322,14 +335,13 @@ export function createCipheriv(algorithm: string, key: string | ArrayBuffer | No
 /**
  * Create a decipher implemented by the package, with the same arguments, behaviour and errors as
  * `crypto.createDecipheriv` in Node.js 24; see {@link createCipheriv}. An authenticated decryption returns its
- * plaintext as it goes (ChaCha20-Poly1305) or once the tag matches (AES-CCM), and its `final()` throws when the tag
- * does not match.
+ * plaintext as it goes (ChaCha20-Poly1305, OCB, GCM) or once the tag matches (CCM), and its `final()` throws when the
+ * tag does not match.
  * @param algorithm A name returned by {@link getCiphers}, case-insensitive.
  * @param key The key, as {@link createCipheriv} takes it.
- * @param iv The initialization vector: `null` (or an empty buffer) for SM4 in ECB, which takes none; the other ciphers
- * require one.
- * @param options `authTagLength` (required by AES-CCM, 16 by default for ChaCha20-Poly1305), `encoding`, and the
- * options of a transform stream.
+ * @param iv The initialization vector, as {@link createCipheriv} takes it.
+ * @param options `authTagLength` (required by CCM and OCB, 16 by default for ChaCha20-Poly1305; without it, GCM takes
+ * tags of 4, 8, or 12 to 16 bytes in `setAuthTag()`), `encoding`, and the options of a transform stream.
  * @returns The decipher, a transform stream.
  * @throws {Error} With a Node.js error code, as {@link createCipheriv} does.
  * @example
@@ -384,7 +396,8 @@ export function hasCipher(name: string): boolean {
  * `crypto.getCipherInfo` in Node.js: undefined for any other cipher, or for a key or IV length the cipher does not
  * accept.
  * @param nameOrNid The cipher's name (case-insensitive) or numeric identifier.
- * @param options `keyLength` and `ivLength` to check (AES-CCM takes IVs of 7 to 13 bytes).
+ * @param options `keyLength` and `ivLength` to check (CCM takes IVs of 7 to 13 bytes, OCB of 1 to 15, GCM of any
+ * length).
  * @returns The information, or undefined.
  * @throws {TypeError} When an argument has the wrong type.
  * @example

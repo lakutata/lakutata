@@ -1,8 +1,9 @@
 /**
  * DSA (FIPS 186-4) with the keys of the runtime, where the runtime reads and writes them but neither generates nor signs
- * with them (Bun): their generation as the default provider of OpenSSL 3 generates them (the sizes it takes, its errors;
- * the primes from the runtime's own generation of primes), and the signatures of a digest, as crypto/dsa/dsa_ossl.c of
- * OpenSSL makes and checks them (Apache License 2.0, see THIRD_PARTY_NOTICES.md)
+ * with them (Bun): their generation as the default provider of OpenSSL 3 generates them (the sizes and the errors of
+ * providers/implementations/keymgmt/dsa_kmgmt.c and crypto/ffc/ffc_params_generate.c; the primes from the runtime's own
+ * generation of primes), and the signatures of a digest, as crypto/dsa/dsa_ossl.c of OpenSSL makes and checks them, with
+ * the digests of providers/implementations/signature/dsa_sig.c (Apache License 2.0, see THIRD_PARTY_NOTICES.md)
  */
 import {bitString, DerError, integer, octetString, oid, oidText, readOnly, sequence, sequenceOf, TAG, unsignedOf} from './Der.js'
 import {nodeError} from '../internal/NodeErrors.js'
