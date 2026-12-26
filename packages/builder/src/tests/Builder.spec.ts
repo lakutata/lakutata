@@ -399,6 +399,54 @@ console.log(JSON.stringify({
         }
     })
 
+    it('gives the executables the API of @lakutata/security: SM4, ChaCha20-Poly1305, Ed448, secp256k1, SM2, X448, SM3, checked by Node.js', {skip: NO_BUN}, async (): Promise<void> => {
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-security-'))
+        try {
+            const security: typeof import('@lakutata/security') = await import('@lakutata/security')
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            mkdirSync(path.join(application, 'node_modules', '@lakutata'), {recursive: true})
+            symlinkSync(path.dirname(createRequire(import.meta.url).resolve('@lakutata/security/package.json')), path.join(application, 'node_modules', '@lakutata', 'security'), 'dir')
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'security', version: '1.0.0', main: 'build/index.js', type: 'module'}))
+            const ed448 = await security.generateSigningKeys('ed448')
+            const x448 = await security.generateAgreementKeys('x448')
+            const sm2 = await security.generateSigningKeys('sm2')
+            const key: string = 'a key of the test of the builder'
+            const fixtures = {sm4: security.encryptByKey('from Node.js', key, {algorithm: 'sm4'}), chacha: security.encryptByKey('from Node.js', key, {algorithm: 'chacha20-poly1305'}), signature: security.sign('from Node.js', ed448.privateKey), sm2: security.encryptBySM2('from Node.js', sm2.publicKey)}
+            writeFileSync(path.join(application, 'build', 'index.js'), `import * as security from '@lakutata/security'
+const fixtures = ${JSON.stringify(fixtures)}, ed448 = ${JSON.stringify(ed448)}, x448 = ${JSON.stringify(x448)}, sm2 = ${JSON.stringify(sm2)}, key = ${JSON.stringify(key)}
+//The bundles are CommonJS: no top-level await
+;(async () => {
+const secp256k1 = await security.generateSigningKeys('ecdsa-secp256k1')
+const agreement = await security.generateAgreementKeys('x448')
+console.log(JSON.stringify({
+    decrypted: [security.decryptByKey(fixtures.sm4, key).toString(), security.decryptByKey(fixtures.chacha, key).toString(), security.decryptBySM2(fixtures.sm2, sm2.privateKey).toString()],
+    verified: security.verifySignature('from Node.js', fixtures.signature, ed448.publicKey),
+    sm4: security.encryptByKey('from the executable', key, {algorithm: 'sm4'}),
+    password: await security.encryptByPassword('from the executable', 'a passphrase', {algorithm: 'sm4'}),
+    ed448: security.sign('from the executable', ed448.privateKey),
+    secp256k1: {publicKey: secp256k1.publicKey, signature: security.sign('from the executable', secp256k1.privateKey)},
+    sm2: security.sign('from the executable', sm2.privateKey, {userId: 'executable'}),
+    agreement: {publicKey: agreement.publicKey, key: security.deriveSharedKey(agreement.privateKey, x448.publicKey).toString('hex')},
+    sm3: security.hash('abc', 'sm3')
+}))
+})()
+`)
+            const result = await buildExecutable({project: application})
+            const output = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 24}).toString())
+            assert.deepStrictEqual(output.decrypted, ['from Node.js', 'from Node.js', 'from Node.js'])
+            assert.strictEqual(output.verified, true)
+            assert.strictEqual(security.decryptByKey(output.sm4, key).toString(), 'from the executable')
+            assert.strictEqual((await security.decryptByPassword(output.password, 'a passphrase')).toString(), 'from the executable')
+            assert.ok(security.verifySignature('from the executable', output.ed448, ed448.publicKey))
+            assert.ok(security.verifySignature('from the executable', output.secp256k1.signature, output.secp256k1.publicKey))
+            assert.ok(security.verifySignature('from the executable', output.sm2, sm2.publicKey, {userId: 'executable'}))
+            assert.strictEqual(security.deriveSharedKey(x448.privateKey, output.agreement.publicKey).toString('hex'), output.agreement.key)
+            assert.strictEqual(output.sm3, security.hash('abc', 'sm3'))
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
     it('gives the executables the WebCrypto of Ed448, X448 and AES-OCB with the results of Node.js, on the natives of Bun', {skip: NO_BUN || (typeof (globalThis as { SubtleCrypto?: { supports?: unknown } }).SubtleCrypto?.supports !== 'function' && 'the WebCrypto of Node.js 24')}, async (): Promise<void> => {
         //The scenarios of the tests of @lakutata/crypto-compat, which run them through its patch in Node.js
         const support: WebCryptoSupport = await import(pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), 'dist', 'esm', 'tests', 'support', 'WebCryptoScenarios.js')).href)
