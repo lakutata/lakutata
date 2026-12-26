@@ -68,7 +68,8 @@ export function keyEncryptionKeys(crypto: Crypto): KeyEncryptionKeys {
 }
 
 const KEYS: string[] = ['rsa1024', 'rsa1024', 'p256', 'p256', 'p384', 'ed25519', 'x25519', 'ed448', 'secp256k1', 'sm2', 'rsaPss']
-const CIPHERS: unknown[] = ['sm4-cbc', 'sm4-cbc', 'sm4-cbc', 'SM4', 'SM4-CBC', 'sm4-ecb', 'sm4-ofb', 'sm4-cfb', 'sm4-cfb128', 'sm4-ctr', 'sm4-ctr', 'sm4-gcm', 'aes-128-cbc', 'aes-256-cbc', 'aes128', 'aes-128-ecb', 'aes-128-ctr', 'aes-128-cfb8', 'des-ede3-cbc', 'chacha20', 'chacha20-poly1305', 'nope', 5]
+const CIPHERS: unknown[] = ['sm4-cbc', 'sm4-cbc', 'sm4-cbc', 'SM4', 'SM4-CBC', 'sm4-ecb', 'sm4-ofb', 'sm4-cfb', 'sm4-cfb128', 'sm4-ctr', 'sm4-ctr', 'sm4-gcm', 'aes-128-cbc', 'aes-256-cbc', 'aes128', 'aes-128-ecb', 'aes-128-ctr', 'aes-128-cfb8', 'des-ede3-cbc', 'chacha20', 'chacha20-poly1305',
+    'aes-192-cfb', 'aes-128-cfb1', 'aes-256-cfb8', 'aes-128-ocb', 'aes-256-ocb', 'aes-128-xts', 'aes-256-xts', 'aes-128-ccm', 'id-aes256-CCM', 'id-aes128-wrap', 'aes192-wrap', 'id-aes256-wrap-pad', 'aes128-wrap-pad', 'nope', 5]
 const GENERATIONS: Record<string, [string, object]> = {
     rsa1024: ['rsa', {modulusLength: 1024}], p256: ['ec', {namedCurve: 'P-256'}], ed25519: ['ed25519', {}], x25519: ['x25519', {}],
     ed448: ['ed448', {}], secp256k1: ['ec', {namedCurve: 'secp256k1'}], rsaPss: ['rsa-pss', {modulusLength: 1024}]
@@ -108,6 +109,10 @@ export function keyEncryptionScenarios(seed: number, count: number, ciphers: unk
         if (op !== 'read' && key !== 'sm2' && random() < 0.08) encoding.passphrase = pick([undefined, '', 5, {hex: '00ff'}])
         if (op !== 'read' && key !== 'sm2' && random() < 0.04) delete encoding.cipher
         if (key === 'sm2' && typeof encoding.cipher !== 'string') encoding.cipher = 'sm4-cbc'
+        //What OpenSSL makes of the key wraps by chance: the legacy encryption with padding derives its key from 4 bytes
+        //OpenSSL does not set, the one without padding takes the lengths of 8 bytes only (those of RSA keys generated
+        //vary)
+        if (op !== 'read' && typeof encoding.cipher === 'string' && (type !== 'pkcs8' && /wrap-pad$/.test(encoding.cipher) || op !== 'export' && key.startsWith('rsa') && /wrap$/.test(encoding.cipher))) encoding.cipher = 'aes-128-cbc'
         const scenario: KeyEncryptionScenario = {op: op, key: key, encoding: encoding}
         if (op === 'read') {
             //A key read with the cipher of an export Node.js can make

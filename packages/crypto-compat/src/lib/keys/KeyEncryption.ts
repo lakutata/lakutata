@@ -1,4 +1,4 @@
-import {DerError, integer, integerOf, nullElement, octetString, oid, oidText, readOnly, sequence, sequenceOf, TAG, type DerElement} from './Der.js'
+import {DerError, integer, integerOf, nullElement, octetString, oid, oidText, readElement, readOnly, sequence, sequenceOf, TAG, type DerElement} from './Der.js'
 import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 
 /**
@@ -8,7 +8,7 @@ import {nodeError, type NodeError} from '../internal/NodeErrors.js'
 export interface KeyEncryptionNatives {
     pbkdf2Sync(password: Uint8Array, salt: Uint8Array, iterations: number, keyLength: number, digest: string): Uint8Array
 
-    createCipheriv(algorithm: string, key: Uint8Array, iv: Uint8Array | null): { update(data: Uint8Array): Uint8Array, final(): Uint8Array }
+    createCipheriv(algorithm: string, key: Uint8Array, iv: Uint8Array | null, options?: { authTagLength?: number }): { update(data: Uint8Array): Uint8Array, final(): Uint8Array }
 
     createDecipheriv(algorithm: string, key: Uint8Array, iv: Uint8Array | null): { update(data: Uint8Array): Uint8Array, final(): Uint8Array }
 
@@ -20,18 +20,19 @@ export interface KeyEncryptionNatives {
 }
 
 /**
- * A cipher of PBES2: its name in OpenSSL, its key and IV lengths
+ * A cipher of PBES2: its name in OpenSSL, its key and IV lengths; a key wrap of AES takes no IV in its parameters
  */
 interface Pbes2Cipher {
     name: string
     keyLength: number
     ivLength: number
+    wrap?: boolean
 }
 
 /**
- * The ciphers PBES2 (RFC 8018) takes, by the object identifiers OpenSSL gives them: those of AES, ARIA, Camellia,
- * SM4, DES-EDE and DES-EDE3-CBC. The modes CFB1 and CFB8 of AES take the identifier of CFB, and encrypt as CFB, as
- * OpenSSL does.
+ * The ciphers PBES2 (RFC 8018) takes, by the object identifiers OpenSSL gives them: those of AES (its key wraps
+ * among them), ARIA, Camellia, SM4, DES-EDE and DES-EDE3-CBC. The modes CFB1 and CFB8 of AES take the identifier of
+ * CFB, and encrypt as CFB, as OpenSSL does.
  */
 const PBES2_CIPHERS: Record<string, Pbes2Cipher> = Object.fromEntries(([
     ['2.16.840.1.101.3.4.1.1', 'aes-128-ecb', 16, 0], ['2.16.840.1.101.3.4.1.2', 'aes-128-cbc', 16, 16], ['2.16.840.1.101.3.4.1.3', 'aes-128-ofb', 16, 16], ['2.16.840.1.101.3.4.1.4', 'aes-128-cfb', 16, 16],
@@ -44,8 +45,24 @@ const PBES2_CIPHERS: Record<string, Pbes2Cipher> = Object.fromEntries(([
     ['0.3.4401.5.3.1.9.21', 'camellia-192-ecb', 24, 0], ['1.2.392.200011.61.1.1.1.3', 'camellia-192-cbc', 24, 16], ['0.3.4401.5.3.1.9.23', 'camellia-192-ofb', 24, 16], ['0.3.4401.5.3.1.9.24', 'camellia-192-cfb', 24, 16], ['0.3.4401.5.3.1.9.29', 'camellia-192-ctr', 24, 16],
     ['0.3.4401.5.3.1.9.41', 'camellia-256-ecb', 32, 0], ['1.2.392.200011.61.1.1.1.4', 'camellia-256-cbc', 32, 16], ['0.3.4401.5.3.1.9.43', 'camellia-256-ofb', 32, 16], ['0.3.4401.5.3.1.9.44', 'camellia-256-cfb', 32, 16], ['0.3.4401.5.3.1.9.49', 'camellia-256-ctr', 32, 16],
     ['1.2.156.10197.1.104.1', 'sm4-ecb', 16, 0], ['1.2.156.10197.1.104.2', 'sm4-cbc', 16, 16], ['1.2.156.10197.1.104.3', 'sm4-ofb', 16, 16], ['1.2.156.10197.1.104.4', 'sm4-cfb', 16, 16], ['1.2.156.10197.1.104.7', 'sm4-ctr', 16, 16],
-    ['1.3.14.3.2.17', 'des-ede', 16, 0], ['1.2.840.113549.3.7', 'des-ede3-cbc', 24, 8]
-] as [string, string, number, number][]).map(([identifier, name, keyLength, ivLength]): [string, Pbes2Cipher] => [identifier, {name: name, keyLength: keyLength, ivLength: ivLength}]))
+    ['1.3.14.3.2.17', 'des-ede', 16, 0], ['1.2.840.113549.3.7', 'des-ede3-cbc', 24, 8],
+    ['2.16.840.1.101.3.4.1.5', 'id-aes128-wrap', 16, 0, true], ['2.16.840.1.101.3.4.1.25', 'id-aes192-wrap', 24, 0, true], ['2.16.840.1.101.3.4.1.45', 'id-aes256-wrap', 32, 0, true],
+    ['2.16.840.1.101.3.4.1.8', 'id-aes128-wrap-pad', 16, 0, true], ['2.16.840.1.101.3.4.1.28', 'id-aes192-wrap-pad', 24, 0, true], ['2.16.840.1.101.3.4.1.48', 'id-aes256-wrap-pad', 32, 0, true]
+] as [string, string, number, number, boolean?][]).map(([identifier, name, keyLength, ivLength, wrap]): [string, Pbes2Cipher] => [identifier, {name: name, keyLength: keyLength, ivLength: ivLength, ...wrap ? {wrap: true} : {}}]))
+
+/**
+ * The parameters OpenSSL writes for a key wrap in PBES2, where it sets none (an element of no type, which it ignores
+ * when it reads them back)
+ */
+const WRAP_PARAMETERS: Uint8Array = Uint8Array.of(0x3f, 0x80, 0x00, 0x00)
+
+/**
+ * The IV of a key wrap of AES, by its name: the default of RFC 3394, or of RFC 5649 with padding
+ * @param name
+ */
+function wrapIv(name: string): Uint8Array {
+    return name.endsWith('-pad') ? Uint8Array.of(0xa6, 0x59, 0x59, 0xa6) : new Uint8Array(8).fill(0xa6)
+}
 
 /**
  * The object identifiers of PBES2 by the names of their ciphers, CFB1 and CFB8 by that of CFB
@@ -82,10 +99,29 @@ const PBKDF2: string = '1.2.840.113549.1.5.12'
 const DEK_NAMES: Record<string, string> = {'chacha20': 'ChaCha20', 'chacha20-poly1305': 'ChaCha20-Poly1305'}
 
 /**
+ * The name OpenSSL writes in the `DEK-Info` for a cipher (its short name): in upper case, but for ChaCha20 and the
+ * names of the identifiers of AES (`id-aes128-CCM`, `id-aes128-wrap`)
+ * @param name The name of the cipher, in lower case
+ */
+function dekName(name: string): string {
+    if (DEK_NAMES[name]) return DEK_NAMES[name]
+    if (!name.startsWith('id-')) return name.toUpperCase()
+    return name.replace(/-(ccm|gcm)$/, (mode: string): string => mode.toUpperCase())
+}
+
+/**
  * The error of OpenSSL for a passphrase which does not decrypt the key
  */
 export function badDecrypt(): Error {
     return nodeError(Error, 'ERR_OSSL_BAD_DECRYPT', 'error:1C800064:Provider routines::bad decrypt')
+}
+
+/**
+ * The error of the PEM routines of OpenSSL for a block they do not decrypt, where the cipher raised no error of its own
+ * (the final of GCM and OCB without their tag)
+ */
+function pemBadDecrypt(): Error {
+    return nodeError(Error, 'ERR_OSSL_PEM_BAD_DECRYPT', 'error:04800065:PEM routines::bad decrypt')
 }
 
 /**
@@ -132,13 +168,37 @@ export function pbes2Cipher(natives: KeyEncryptionNatives, cipher: string): Pbes
     if (identifier) return {...PBES2_CIPHERS[identifier], identifier: identifier}
     if (info.mode === 'gcm') throw nodeError(Error, 'ERR_OSSL_EVP_CIPHER_PARAMETER_ERROR', 'error:0300007A:digital envelope routines::cipher parameter error')
     if (info.mode === 'ccm' || info.mode === 'xts') throw nodeError(Error, 'ERR_OSSL_EVP_UNSUPPORTED_CIPHER', 'error:0300006B:digital envelope routines::unsupported cipher')
-    if (info.mode === 'wrap') throw nodeError(Error, 'ERR_OSSL_INVALID_INPUT_LENGTH', 'error:1C8000E6:Provider routines::invalid input length')
     throw nodeError(Error, 'ERR_OSSL_ASN1_CIPHER_HAS_NO_OBJECT_IDENTIFIER', 'error:0680006C:asn1 encoding routines::cipher has no object identifier')
 }
 
 /**
+ * The error of the key wrap of OpenSSL for data it does not take (without padding: fewer than 16 bytes, or not a
+ * multiple of 8)
+ */
+function invalidInputLength(): Error {
+    return nodeError(Error, 'ERR_OSSL_INVALID_INPUT_LENGTH', 'error:1C8000E6:Provider routines::invalid input length')
+}
+
+/**
+ * The error of the providers of OpenSSL for data the cipher refuses (a key wrap whose check fails, CCM without its tag)
+ */
+function cipherOperationFailed(): Error {
+    return nodeError(Error, 'ERR_OSSL_CIPHER_OPERATION_FAILED', 'error:1C800066:Provider routines::cipher operation failed')
+}
+
+/**
+ * Check that the key wrap of AES without padding takes some data, as the provider of OpenSSL checks it
+ * @param name
+ * @param data
+ */
+function checkWrapped(name: string, data: Uint8Array): void {
+    if (!name.endsWith('-pad') && (data.length < 16 || data.length % 8)) throw invalidInputLength()
+}
+
+/**
  * Encrypt a PrivateKeyInfo as OpenSSL 3 does: an EncryptedPrivateKeyInfo of PBES2, PBKDF2 with HMAC-SHA256 and
- * 2048 iterations, a salt of 16 random bytes, the cipher of the identifier with a random IV (none for ECB)
+ * 2048 iterations, a salt of 16 random bytes, the cipher of the identifier with a random IV (none for ECB; a key wrap
+ * with its default IV, and the parameters OpenSSL writes for it)
  * @param natives
  * @param pkcs8
  * @param cipher
@@ -147,12 +207,13 @@ export function pbes2Cipher(natives: KeyEncryptionNatives, cipher: string): Pbes
 export function encryptPkcs8(natives: KeyEncryptionNatives, pkcs8: Uint8Array, cipher: string, passphrase: Uint8Array): Uint8Array {
     const entry = pbes2Cipher(natives, cipher)
     const salt: Uint8Array = natives.randomBytes(16)
-    const iv: Uint8Array = entry.ivLength ? natives.randomBytes(entry.ivLength) : new Uint8Array(0)
+    const iv: Uint8Array = entry.wrap ? wrapIv(entry.name) : entry.ivLength ? natives.randomBytes(entry.ivLength) : new Uint8Array(0)
     const key: Uint8Array = natives.pbkdf2Sync(passphrase, salt, 2048, entry.keyLength, 'sha256')
-    const encryptor = natives.createCipheriv(entry.name, key, entry.ivLength ? iv : null)
+    if (entry.wrap) checkWrapped(entry.name, pkcs8)
+    const encryptor = natives.createCipheriv(entry.name, key, iv.length ? iv : null)
     const encrypted: Uint8Array = Buffer.concat([encryptor.update(pkcs8), encryptor.final()])
     const kdf: Uint8Array = sequence(oid(PBKDF2), sequence(octetString(salt), integer(2048), sequence(oid('1.2.840.113549.2.9'), nullElement())))
-    return sequence(sequence(oid(PBES2), sequence(kdf, sequence(oid(entry.identifier), octetString(iv)))), octetString(encrypted))
+    return sequence(sequence(oid(PBES2), sequence(kdf, sequence(oid(entry.identifier), entry.wrap ? WRAP_PARAMETERS : octetString(iv)))), octetString(encrypted))
 }
 
 /**
@@ -212,10 +273,13 @@ function pbes2Parameters(der: Uint8Array, natives: KeyEncryptionNatives): { salt
             throw new DerError('Unexpected PBKDF2 parameters')
         }
     }
-    const [cipherIdentifier, iv] = sequenceOf(encryption, [TAG.OID, TAG.OCTET_STRING])
+    //The parameters of a key wrap ignored, as OpenSSL ignores them: its default IV
+    const cipherIdentifier: DerElement = readElement(encryption.content, 0)
+    if (encryption.tag !== TAG.SEQUENCE || cipherIdentifier.tag !== TAG.OID) throw new DerError('Unexpected DER tag')
     const cipher: Pbes2Cipher | undefined = PBES2_CIPHERS[oidText(cipherIdentifier.content)]
-    if (!cipher || iv.content.length !== cipher.ivLength || (keyLength !== undefined && keyLength !== cipher.keyLength) || !natives.getCipherInfo(cipher.name)) throw new DerError('Unsupported PBES2 cipher')
-    return {salt: fields[0].content, iterations: integerOf(fields[1].content), keyLength: keyLength, prf: prf, cipher: cipher, iv: iv.content, encrypted: encrypted.content}
+    const iv: Uint8Array = cipher?.wrap ? wrapIv(cipher.name) : sequenceOf(encryption, [TAG.OID, TAG.OCTET_STRING])[1].content
+    if (!cipher || (!cipher.wrap && iv.length !== cipher.ivLength) || (keyLength !== undefined && keyLength !== cipher.keyLength) || !natives.getCipherInfo(cipher.name)) throw new DerError('Unsupported PBES2 cipher')
+    return {salt: fields[0].content, iterations: integerOf(fields[1].content), keyLength: keyLength, prf: prf, cipher: cipher, iv: iv, encrypted: encrypted.content}
 }
 
 /**
@@ -223,17 +287,18 @@ function pbes2Parameters(der: Uint8Array, natives: KeyEncryptionNatives): { salt
  * @param natives
  * @param der
  * @param passphrase
- * @throws {Error} The error of OpenSSL for a passphrase which does not decrypt it (its padding wrong)
+ * @throws {Error} The error of OpenSSL for a passphrase which does not decrypt it (its padding wrong, the check of a
+ * key wrap failed)
  */
 export function decryptPkcs8(natives: KeyEncryptionNatives, der: Uint8Array, passphrase: Uint8Array): Uint8Array {
     const parameters = pbes2Parameters(der, natives)
     if (!parameters.iterations) throw badDecrypt()
     const key: Uint8Array = natives.pbkdf2Sync(passphrase, parameters.salt, parameters.iterations, parameters.cipher.keyLength, parameters.prf)
     try {
-        const decryptor = natives.createDecipheriv(parameters.cipher.name, key, parameters.cipher.ivLength ? parameters.iv : null)
+        const decryptor = natives.createDecipheriv(parameters.cipher.name, key, parameters.iv.length ? parameters.iv : null)
         return new Uint8Array(Buffer.concat([decryptor.update(parameters.encrypted), decryptor.final()]))
     } catch {
-        throw badDecrypt()
+        throw parameters.cipher.wrap ? cipherOperationFailed() : badDecrypt()
     }
 }
 
@@ -463,8 +528,9 @@ interface Asn1Field {
 /**
  * A primitive of a universal type, or ANY (-1: its type from its tag), as asn1_d2i_ex_primitive decodes it
  * @param type
+ * @param implicit The number of its context-specific tag, when it is tagged implicitly
  */
-function primitiveField(type: number): Asn1Field {
+function primitiveField(type: number, implicit?: number): Asn1Field {
     return {
         decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
             let utype: number = type
@@ -473,7 +539,7 @@ function primitiveField(type: number): Asn1Field {
                 if (any instanceof Error) return any
                 utype = any.tagClass !== UNIVERSAL ? -2 : any.tag
             }
-            const header = checkedHeader(bytes, at, end, type === -1 ? (utype === -2 ? -1 : utype) : type, UNIVERSAL, optional)
+            const header = implicit !== undefined ? checkedHeader(bytes, at, end, implicit, CONTEXT, optional) : checkedHeader(bytes, at, end, type === -1 ? (utype === -2 ? -1 : utype) : type, UNIVERSAL, optional)
             if (header === 'absent' || header instanceof Error) return header
             //SEQUENCE, SET and the other classes left encoded
             if (utype === 16 || utype === 17 || utype === -2) {
@@ -539,22 +605,68 @@ function sequenceField(fields: Asn1Field[], tag: number = 16, tagClass: number =
 }
 
 /**
- * The template of a PrivateKeyInfo in OpenSSL (PKCS8_PRIV_KEY_INFO): its version, its algorithm (an identifier, any
- * parameters), its key, its attributes ([0], their contents not read)
+ * A SET OF (or SEQUENCE OF) items, as asn1_template_noexp_d2i decodes it: its header (of the tag of the set, or of its
+ * implicit tag; constructed or not), each item to its end, an end-of-contents in the indefinite form
+ * @param item
+ * @param tag
+ * @param tagClass
+ */
+function setOfField(item: Asn1Field, tag: number, tagClass: number): Asn1Field {
+    return {
+        decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
+            const header = checkedHeader(bytes, at, end, tag, tagClass, optional)
+            if (header === 'absent' || header instanceof Error) return header
+            let p: number = header.contentStart
+            let length: number = header.indefinite ? end - p : header.length
+            let eoc: boolean = header.indefinite
+            while (length > 0) {
+                if (isEoc(bytes, p, length)) {
+                    if (!eoc) return asn1Error('UNEXPECTED_EOC', 0x9F, 'unexpected eoc')
+                    p += 2
+                    eoc = false
+                    break
+                }
+                const result: number | Error | 'absent' = item.decode(bytes, p, p + length, false)
+                if (result instanceof Error) return result
+                length -= (result as number) - p
+                p = result as number
+            }
+            if (eoc) return asn1Error('MISSING_EOC', 0x89, 'missing eoc')
+            return p
+        }
+    }
+}
+
+/**
+ * The template of an attribute in OpenSSL (X509_ATTRIBUTE): its type, a SET OF its values (any)
+ */
+const ATTRIBUTE: Asn1Field = sequenceField([primitiveField(6), setOfField(primitiveField(-1), 17, UNIVERSAL)])
+
+/**
+ * The template of a PrivateKeyInfo in OpenSSL (PKCS8_PRIV_KEY_INFO of crypto/asn1/p8_pkey.c): its version, its algorithm
+ * (an identifier, any parameters), its key, its attributes ([0], a SET OF them), its public key ([1], a BIT STRING of
+ * RFC 5958)
  */
 const PRIVATE_KEY_INFO: Asn1Field = sequenceField([
     primitiveField(2),
     sequenceField([primitiveField(6), {...primitiveField(-1), optional: true}]),
     primitiveField(4),
+    {...setOfField(ATTRIBUTE, 0, CONTEXT), optional: true},
     {
         optional: true,
         decode: (bytes: Uint8Array, at: number, end: number, optional: boolean): number | Error | 'absent' => {
-            const header = checkedHeader(bytes, at, end, 0, CONTEXT, optional)
-            if (header === 'absent' || header instanceof Error) return header
-            return header.indefinite ? indefiniteEnd(bytes, header.contentStart, end - header.contentStart) : header.contentStart + header.length
+            const result: number | Error | 'absent' = PUBLIC_KEY.decode(bytes, at, end, optional)
+            if (typeof result === 'number') publicKeyRead = true
+            return result
         }
     }
 ])
+
+/**
+ * The public key of a PrivateKeyInfo ([1], a BIT STRING), and whether the last one decoded has one
+ */
+const PUBLIC_KEY: Asn1Field = primitiveField(3, 1)
+let publicKeyRead: boolean = false
 
 /**
  * The error OpenSSL gives for the PrivateKeyInfo a wrong passphrase decrypted into (any bytes where the padding let them
@@ -563,24 +675,24 @@ const PRIVATE_KEY_INFO: Asn1Field = sequenceField([
  * @param bytes
  */
 export function privateKeyInfoError(bytes: Uint8Array): Error | undefined {
+    publicKeyRead = false
     const result: number | Error | 'absent' = PRIVATE_KEY_INFO.decode(bytes, 0, bytes.length, false)
     if (result instanceof Error) return result
-    //Then the callback of the structure: the versions 1 and 2 (0 and 1) only
+    //Then the callback of the structure: the versions 1 and 2 (0 and 1) only, a public key in the version 2 only
     const outer = asn1Header(bytes, 0, bytes.length) as Asn1Header
     const version = asn1Header(bytes, outer.contentStart, bytes.length) as Asn1Header
-    return version.length === 1 && bytes[version.contentStart] <= 1 ? undefined : asn1Error('AUX_ERROR', 0x64, 'aux error')
+    const value: number = version.length === 1 ? bytes[version.contentStart] : -1
+    return value === 1 || value === 0 && !publicKeyRead ? undefined : asn1Error('AUX_ERROR', 0x64, 'aux error')
 }
 
 /**
- * The key and the IV of the legacy encryption: EVP_BytesToKey with MD5, one iteration, the first 8 bytes of the IV as
- * the salt
+ * The key of the legacy encryption: EVP_BytesToKey with MD5, one iteration, a salt of 8 bytes
  * @param natives
  * @param passphrase
- * @param iv
+ * @param salt
  * @param keyLength
  */
-function legacyKey(natives: KeyEncryptionNatives, passphrase: Uint8Array, iv: Uint8Array, keyLength: number): Uint8Array {
-    const salt: Uint8Array = iv.subarray(0, 8)
+function legacyKey(natives: KeyEncryptionNatives, passphrase: Uint8Array, salt: Uint8Array, keyLength: number): Uint8Array {
     const blocks: Uint8Array[] = []
     let total: number = 0
     let previous: Uint8Array = new Uint8Array(0)
@@ -590,6 +702,17 @@ function legacyKey(natives: KeyEncryptionNatives, passphrase: Uint8Array, iv: Ui
         total += previous.length
     }
     return Buffer.concat(blocks).subarray(0, keyLength)
+}
+
+/**
+ * The salt of the legacy encryption: the first 8 bytes of the buffer of the IV, as OpenSSL reads it (a shorter IV, of
+ * the key wrap with padding, followed by zeros)
+ * @param iv
+ */
+function legacySalt(iv: Uint8Array): Uint8Array {
+    const salt: Uint8Array = new Uint8Array(8)
+    salt.set(iv.subarray(0, 8))
+    return salt
 }
 
 /**
@@ -616,23 +739,29 @@ export function legacyCipherName(headers: Map<string, string>): string | undefin
 }
 
 /**
- * Decrypt the body of a PEM block of the legacy encryption
+ * Decrypt the body of a PEM block of the legacy encryption, as PEM_do_header of OpenSSL does: the body in one update,
+ * without the tag of an authenticated mode (which the PEM block has not: CCM refuses the data, GCM and OCB fail at
+ * their end, ChaCha20-Poly1305 gives its stream)
  * @param natives
  * @param body
  * @param encryption
  * @param passphrase
- * @throws {Error} The error of OpenSSL for a passphrase which does not decrypt it (its padding wrong)
+ * @throws {Error} The error of OpenSSL for a passphrase which does not decrypt it (its padding wrong, the check of a
+ * key wrap failed), or a mode it does not decrypt without a tag
  */
 export function decryptLegacy(natives: KeyEncryptionNatives, body: Uint8Array, encryption: { cipher: string, keyLength: number, iv: Uint8Array }, passphrase: Uint8Array): Uint8Array {
-    const key: Uint8Array = legacyKey(natives, passphrase, encryption.iv, encryption.keyLength)
+    const mode: string | undefined = natives.getCipherInfo(encryption.cipher)?.mode
+    if (mode === 'ccm') throw cipherOperationFailed()
+    if (mode === 'gcm' || mode === 'ocb') throw pemBadDecrypt()
+    const key: Uint8Array = legacyKey(natives, passphrase, legacySalt(encryption.iv), encryption.keyLength)
     try {
-        //ChaCha20-Poly1305 without its tag, which the PEM block has not: its stream, ChaCha20 from the block 1
+        //ChaCha20-Poly1305: its stream, ChaCha20 from the block 1
         const decryptor = encryption.cipher === 'chacha20-poly1305'
             ? natives.createDecipheriv('chacha20', key, Buffer.concat([Uint8Array.of(1, 0, 0, 0), encryption.iv]))
             : natives.createDecipheriv(encryption.cipher, key, encryption.iv)
         return new Uint8Array(Buffer.concat([decryptor.update(body), decryptor.final()]))
     } catch {
-        throw badDecrypt()
+        throw mode === 'wrap' ? cipherOperationFailed() : badDecrypt()
     }
 }
 
@@ -648,8 +777,11 @@ function legacyCipher(natives: KeyEncryptionNatives, cipher: string): { name: st
 }
 
 /**
- * Encrypt the body of a PEM block with the legacy encryption, as OpenSSL does: its headers and its encrypted body;
- * any cipher with an IV
+ * Encrypt the body of a PEM block with the legacy encryption, as PEM_ASN1_write_bio of OpenSSL does: its headers and
+ * its encrypted body; any cipher with an IV, the random IV of its length. The authenticated modes encrypt without
+ * their tag, in the lengths their provider sets (CCM takes the first 7 bytes of the IV and a tag of 12 bytes, OCB a
+ * tag of 16). The key wrap with padding has an IV of 4 bytes: OpenSSL takes the other 4 bytes of the salt from its
+ * buffer, which it does not set; they are zeros here, as OpenSSL reads them, so that the block is read back.
  * @param natives
  * @param body
  * @param cipher
@@ -658,8 +790,12 @@ function legacyCipher(natives: KeyEncryptionNatives, cipher: string): { name: st
 export function encryptLegacy(natives: KeyEncryptionNatives, body: Uint8Array, cipher: string, passphrase: Uint8Array): { headers: Map<string, string>, body: Uint8Array } {
     const info = legacyCipher(natives, cipher)
     const iv: Uint8Array = natives.randomBytes(info.ivLength)
-    const encryptor = natives.createCipheriv(info.name, legacyKey(natives, passphrase, iv, info.keyLength), iv)
-    const headers: Map<string, string> = new Map([['Proc-Type', '4,ENCRYPTED'], ['DEK-Info', `${DEK_NAMES[info.name] ?? info.name.toUpperCase()},${Buffer.from(iv).toString('hex').toUpperCase()}`]])
+    const key: Uint8Array = legacyKey(natives, passphrase, legacySalt(iv), info.keyLength)
+    if (info.mode === 'wrap') checkWrapped(info.name, body)
+    const encryptor = info.mode === 'ccm'
+        ? natives.createCipheriv(info.name, key, iv.subarray(0, 7), {authTagLength: 12})
+        : natives.createCipheriv(info.name, key, iv, info.mode === 'ocb' ? {authTagLength: 16} : undefined)
+    const headers: Map<string, string> = new Map([['Proc-Type', '4,ENCRYPTED'], ['DEK-Info', `${dekName(info.name)},${Buffer.from(iv).toString('hex').toUpperCase()}`]])
     return {headers: headers, body: new Uint8Array(Buffer.concat([encryptor.update(body), encryptor.final()]))}
 }
 

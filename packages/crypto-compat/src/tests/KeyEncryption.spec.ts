@@ -19,7 +19,7 @@ describe('the encryption of the keys', (): void => {
 
     it('exports, generates and reads encrypted keys as Node.js does, SM4 among the ciphers: the keys of the runtime and those of the package, on seeded scenarios', {skip: !OPENSSL_FOLLOWED && 'the OpenSSL of Node.js 24, which the patch follows'}, async (): Promise<void> => {
         const keys: KeyEncryptionKeys = keyEncryptionKeys(crypto)
-        const scenarios: KeyEncryptionScenario[] = prepareKeyEncryptionScenarios(crypto, keyEncryptionScenarios(20261226, 1500), keys)
+        const scenarios: KeyEncryptionScenario[] = prepareKeyEncryptionScenarios(crypto, keyEncryptionScenarios(20261226, 2400), keys)
         const run: (crypto: unknown, scenarios: KeyEncryptionScenario[], keys: KeyEncryptionKeys) => Promise<string[][]> = new Function(`return ${KEY_ENCRYPTION_EVALUATOR}`)()
         const expected: string[][] = normalizeKeyEncryptionResults(crypto, scenarios, keys, await run(crypto, scenarios, keys))
         const worker: Worker = new Worker(new URL('./support/LackingRuntime.js', import.meta.url), {workerData: {evaluator: 'keyEncryption', scenarios: scenarios, keys: keys}})
@@ -49,10 +49,19 @@ describe('the encryption of the keys', (): void => {
         const int = (limit: number): number => Math.floor(random() * limit)
         const bytes = (length: number): Buffer => Buffer.from(Array.from({length: length}, (): number => int(256)))
         const valid: Buffer[] = [crypto.generateKeyPairSync('ed25519'), crypto.generateKeyPairSync('ec', {namedCurve: 'P-256'}), crypto.generateKeyPairSync('rsa', {modulusLength: 512})].map((pair: crypto.KeyPairKeyObjectResult): Buffer => pair.privateKey.export({type: 'pkcs8', format: 'der'}))
-        const pieces: number[] = [0x30, 0x02, 0x04, 0x05, 0x06, 0x00, 0x80, 0x81, 0x82, 0x01, 0x2a, 0x24, 0x22, 0x23, 0x03, 0x17, 0x18, 0x1e, 0x1c, 0xa0, 0x10, 0x31, 0x1f, 0xff]
+        const pieces: number[] = [0x30, 0x02, 0x04, 0x05, 0x06, 0x00, 0x80, 0x81, 0x82, 0x01, 0x2a, 0x24, 0x22, 0x23, 0x03, 0x17, 0x18, 0x1e, 0x1c, 0xa0, 0xa1, 0x10, 0x31, 0x1f, 0xff]
         const candidate = (): Buffer => {
             const kind: number = random()
             if (kind < 0.3) return bytes(int(40))
+            //A key with fields after its own (its attributes [0], its public key [1], others)
+            if (kind < 0.45) {
+                const key: Buffer = valid[int(valid.length)]
+                const header: number = key[1] & 0x80 ? 2 + (key[1] & 0x7f) : 2
+                const tail: Buffer = Buffer.concat([Buffer.from([pieces[int(pieces.length)], random() < 0.5 ? int(4) : int(256)]), bytes(int(6))])
+                const content: Buffer = Buffer.concat([key.subarray(header), random() < 0.5 ? tail : Buffer.from([0xa1, 1 + int(3), int(9), int(256), int(256)].slice(0, 2 + int(3)))])
+                const length: Buffer = content.length < 0x80 ? Buffer.from([content.length]) : content.length < 0x100 ? Buffer.from([0x81, content.length]) : Buffer.from([0x82, content.length >> 8, content.length & 0xff])
+                return Buffer.concat([Buffer.from([0x30]), length, content])
+            }
             if (kind < 0.7) {
                 const changed: Buffer = Buffer.from(valid[int(valid.length)])
                 for (let count: number = 1 + int(3); count > 0; count--) {

@@ -295,12 +295,12 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const runtimeDigests: Set<string> = runtimeList(crypto, RUNTIME_HASHES, (): string[] => Reflect.apply(native.getHashes, crypto, []))
     const runtimeCiphers: Set<string> = runtimeList(crypto, RUNTIME_CIPHERS, (): string[] => Reflect.apply(native.getCiphers, crypto, []))
     const lacksDigest = (name: unknown): name is string => lackedDigest(name, runtimeDigests) !== undefined
-    //A cipher of the keys the runtime lacks: the modes of CCM and of the key wraps encrypt no key (OpenSSL writes
-    //them and cannot read them back), and stay with the runtime
+    //A cipher of the keys the runtime lacks (in any mode: OpenSSL's errors and its encryptions which it does not read
+    //back are those of the package too)
     const lacksCipher = (name: unknown): name is string => {
         if (typeof name !== 'string' || runtimeCiphers.has(name.toLowerCase())) return false
         const entry = cipherEntry(name.toLowerCase())
-        return !!entry && !runtimeCiphers.has(entry.info.name) && entry.kind !== 'ccm' && entry.kind !== 'wrap' && entry.kind !== 'wrap-pad'
+        return !!entry && !runtimeCiphers.has(entry.info.name)
     }
     const keys: WeakMap<object, KeyMaterial> = new WeakMap()
     const cryptoKeys: WeakMap<object, CryptoKeyEntry> = new WeakMap()

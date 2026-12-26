@@ -1,8 +1,9 @@
 /**
- * The patches in a thread of their own, given a node:crypto lacking SM3 and SM4 as Bun does (the prototypes of
- * node:crypto patched in that thread only, which leaves those of the test's thread to check the results): it runs the
- * evaluator and the scenarios of workerData. The runtime refuses SM3 and SM4 wherever Bun cannot use them (their
- * names, keys encrypted with SM4, exports and generations with SM4): what reaches it is seen.
+ * The patches in a thread of their own, given a node:crypto lacking what Bun lacks (SM3, and the ciphers of the
+ * package but AES-128-CFB and AES-256-CFB): the prototypes of node:crypto patched in that thread only, which leaves
+ * those of the test's thread to check the results. It runs the evaluator and the scenarios of workerData. The runtime
+ * refuses SM3 and these ciphers wherever Bun cannot use them (their names, keys encrypted with them, exports and
+ * generations with them): what reaches it is seen.
  */
 import {parentPort, workerData} from 'node:worker_threads'
 import crypto from 'node:crypto'
@@ -15,39 +16,62 @@ import * as keyImplementations from '../../lib/keys/KeyImplementations.js'
 import * as hashes from '../../lib/hashes/Hashes.js'
 import {jsDigest} from '../../lib/hashes/HashTable.js'
 import {cipherEntry} from '../../lib/ciphers/CipherTable.js'
+import {oidText} from '../../lib/keys/Der.js'
 import {KEY_DIGEST_EVALUATOR} from './KeyDigestScenarios.js'
 import {KEY_ENCRYPTION_EVALUATOR} from './KeyEncryptionScenarios.js'
 
 type AnyFunction = (...args: any[]) => any
 
 /**
- * The DER of the object identifiers of SM4 (1.2.156.10197.1.104.x), before their last arc
+ * The ciphers of the package Bun has
  */
-const SM4_IDENTIFIER: Buffer = Buffer.from('06082a811ccf550168', 'hex')
+const RUNTIME_CIPHERS: ReadonlySet<string> = new Set(['aes-128-cfb', 'aes-256-cfb'])
 
 /**
- * Whether a name is one of SM4's
+ * Whether a cipher, by its name (any case, an alias or an object identifier OpenSSL takes), is one Bun lacks
  * @param name
  */
-function sm4(name: unknown): boolean {
-    return typeof name === 'string' && (cipherEntry(name.toLowerCase())?.info.name.startsWith('sm4') ?? false)
+function lacked(name: unknown): boolean {
+    if (typeof name !== 'string') return false
+    const info: crypto.CipherInfo | undefined = crypto.getCipherInfo(name)
+    return !!info && !!cipherEntry(info.name) && !RUNTIME_CIPHERS.has(info.name)
 }
 
 /**
- * Whether an input of a key (data, or the options of data) holds a key encrypted with SM4
+ * Whether DER bytes name a cipher Bun lacks (the object identifier of the encryption of PBES2)
+ * @param bytes
+ */
+function namesLacked(bytes: Buffer): boolean {
+    for (let index: number = bytes.indexOf(0x06); index >= 0 && index + 2 < bytes.length; index = bytes.indexOf(0x06, index + 1)) {
+        const length: number = bytes[index + 1]
+        if (length < 3 || length > 16 || index + 2 + length > bytes.length) continue
+        let identifier: string
+        try {
+            identifier = oidText(bytes.subarray(index + 2, index + 2 + length))
+        } catch {
+            continue
+        }
+        if (lacked(identifier)) return true
+    }
+    return false
+}
+
+/**
+ * Whether an input of a key (data, or the options of data) holds a key encrypted with a cipher Bun lacks
  * @param input
  */
-function encryptedWithSm4(input: unknown): boolean {
+function encryptedWithLacked(input: unknown): boolean {
     const isOptions: boolean = input !== null && typeof input === 'object' && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer) && !(input instanceof crypto.KeyObject)
     const data: unknown = isOptions ? (input as { key?: unknown }).key : input
     const encoding: unknown = isOptions ? (input as { encoding?: unknown }).encoding : undefined
     const bytes: Buffer | undefined = typeof data === 'string' ? Buffer.from(data, typeof encoding === 'string' && encoding !== 'utf8' ? encoding as BufferEncoding : 'latin1') : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : data instanceof ArrayBuffer ? Buffer.from(data) : undefined
     if (!bytes) return false
-    if (bytes.includes(SM4_IDENTIFIER)) return true
     const text: string = bytes.toString('latin1')
-    if (/DEK-Info:\s*SM4/i.test(text)) return true
+    const dek: RegExpExecArray | null = /DEK-Info:\s*([^,\s]+)/.exec(text)
+    if (dek && lacked(dek[1])) return true
+    if (!text.includes('-----BEGIN')) return namesLacked(bytes)
     for (const block of text.matchAll(/-----BEGIN [A-Z0-9 ]+-----([\s\S]*?)-----END/g)) {
-        if (Buffer.from(block[1].replace(/^[\w-]+:.*$/gm, ''), 'base64').includes(SM4_IDENTIFIER)) return true
+        if (namesLacked(Buffer.from(block[1].replace(/^[\w-]+:.*$/gm, ''), 'base64'))) return true
     }
     return false
 }
@@ -61,7 +85,7 @@ function lacking(what: string): Error {
 }
 
 /**
- * A node:crypto lacking SM3 and SM4 as Bun does
+ * A node:crypto lacking SM3 and the ciphers as Bun does
  */
 function lackingCrypto(): Record<string, unknown> {
     const refused = (name: unknown): void => {
@@ -75,9 +99,9 @@ function lackingCrypto(): Record<string, unknown> {
         construct: (target: AnyFunction, args: any[], newTarget: AnyFunction): object => (refused(args[0]), Reflect.construct(target, args, newTarget)),
         apply: (target: AnyFunction, self: unknown, args: any[]): unknown => (refused(args[0]), Reflect.apply(target, self, args))
     })
-    //The key of an input encrypted with SM4 refused
+    //The key of an input encrypted with a cipher Bun lacks refused
     const keyInput = (call: AnyFunction, position: number): AnyFunction => function (this: unknown, ...args: any[]): unknown {
-        if (encryptedWithSm4(args[position])) throw lacking('the keys encrypted with SM4')
+        if (encryptedWithLacked(args[position])) throw lacking('the keys encrypted with this cipher')
         return Reflect.apply(call, this, args)
     }
     const encryption = (call: AnyFunction): AnyFunction => keyInput((options: unknown, buffer: unknown): unknown => {
@@ -86,11 +110,11 @@ function lackingCrypto(): Record<string, unknown> {
     }, 0)
     const generation = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
         const options: unknown = typeof args[1] === 'object' ? args[1] : undefined
-        if (sm4((options as { privateKeyEncoding?: { cipher?: unknown } } | undefined)?.privateKeyEncoding?.cipher)) throw lacking('SM4')
+        if (lacked((options as { privateKeyEncoding?: { cipher?: unknown } } | undefined)?.privateKeyEncoding?.cipher)) throw lacking('the cipher')
         return Reflect.apply(call, this, args)
     }
     const cipher = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
-        if (sm4(args[0])) throw lacking('SM4')
+        if (lacked(args[0])) throw lacking('the cipher')
         return Reflect.apply(call, this, args)
     }
     const all = crypto as unknown as Record<string, AnyFunction>
@@ -104,14 +128,18 @@ function lackingCrypto(): Record<string, unknown> {
         generateKeyPair: generation(crypto.generateKeyPair), generateKeyPairSync: generation(crypto.generateKeyPairSync),
         createECDH: crypto.createECDH, ECDH: crypto.ECDH, getCurves: crypto.getCurves, diffieHellman: crypto.diffieHellman, KeyObject: crypto.KeyObject, randomBytes: crypto.randomBytes,
         createCipheriv: cipher(crypto.createCipheriv), createDecipheriv: cipher(crypto.createDecipheriv),
-        getCiphers: (): string[] => crypto.getCiphers().filter((name: string): boolean => !sm4(name)),
-        getCipherInfo: (name: unknown, options?: unknown): unknown => sm4(name) ? undefined : crypto.getCipherInfo(name as string, options as never),
+        getCiphers: (): string[] => crypto.getCiphers().filter((name: string): boolean => !lacked(name)),
+        getCipherInfo: (name: unknown, options?: unknown): unknown => {
+            const info: crypto.CipherInfo | undefined = crypto.getCipherInfo(name as string, options as never)
+            return info && lacked(info.name) ? undefined : info
+        },
         constants: crypto.constants, webcrypto: crypto.webcrypto
     }
 }
 
 /**
- * The prototypes of the runtime refusing SM4 as Bun does: the keys given to the Sign and Verify objects, the exports
+ * The prototypes of the runtime refusing the ciphers Bun lacks: the keys given to the Sign and Verify objects, the
+ * exports
  */
 function refuseOnPrototypes(): void {
     const pair = crypto.generateKeyPairSync('ed25519')
@@ -120,7 +148,7 @@ function refuseOnPrototypes(): void {
         Object.defineProperty(prototype, name, {
             ...Object.getOwnPropertyDescriptor(prototype, name),
             value: function (this: unknown, ...args: any[]): unknown {
-                if (refuse(args)) throw lacking('SM4')
+                if (refuse(args)) throw lacking('the cipher')
                 return Reflect.apply(original, this, args)
             }
         })
@@ -129,9 +157,9 @@ function refuseOnPrototypes(): void {
         for (let prototype: object | null = object; prototype; prototype = Object.getPrototypeOf(prototype)) if (Object.hasOwn(prototype, name)) return prototype
         throw new Error(`No ${name}`)
     }
-    for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => sm4((args[0] as { cipher?: unknown } | undefined)?.cipher))
-    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithSm4(args[0]))
-    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithSm4(args[0]))
+    for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => lacked((args[0] as { cipher?: unknown } | undefined)?.cipher))
+    wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithLacked(args[0]))
+    wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithLacked(args[0]))
 }
 
 const environment: Record<string, unknown> = lackingCrypto()
