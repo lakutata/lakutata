@@ -295,13 +295,36 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     const runtimeDigests: Set<string> = runtimeList(crypto, RUNTIME_HASHES, (): string[] => Reflect.apply(native.getHashes, crypto, []))
     const runtimeCiphers: Set<string> = runtimeList(crypto, RUNTIME_CIPHERS, (): string[] => Reflect.apply(native.getCiphers, crypto, []))
     const lacksDigest = (name: unknown): name is string => lackedDigest(name, runtimeDigests) !== undefined
-    //A cipher of the keys the runtime lacks (in any mode: OpenSSL's errors and its encryptions which it does not read
-    //back are those of the package too)
-    const lacksCipher = (name: unknown): name is string => {
-        if (typeof name !== 'string' || runtimeCiphers.has(name.toLowerCase())) return false
-        const entry = cipherEntry(name.toLowerCase())
-        return !!entry && !runtimeCiphers.has(entry.info.name)
+    //The ciphers the encoder of keys of the runtime refuses for a form though the runtime lists them (Bun lists AES in
+    //ECB, CFB, OFB, CTR and GCM, and DES-EDE, and encrypts and reads no key with them): an export of a key of the
+    //runtime tried once for each name and form
+    const refusals: Map<string, boolean> = new Map()
+    let legacyProbe: object | undefined
+    const codecRefuses = (name: string, form: 'pkcs8' | 'legacy'): boolean => {
+        let refused: boolean | undefined = refusals.get(`${form} ${name}`)
+        if (refused !== undefined) return refused
+        legacyProbe ??= (Reflect.apply(native.generateKeyPairSync, crypto, ['ec', {namedCurve: 'prime256v1'}]) as { privateKey: object }).privateKey
+        try {
+            Reflect.apply(nativeExport, form === 'pkcs8' ? probe.privateKey : legacyProbe, [{type: form === 'pkcs8' ? 'pkcs8' : 'sec1', format: 'pem', cipher: name, passphrase: 'probe'}])
+            refused = false
+        } catch {
+            refused = true
+        }
+        refusals.set(`${form} ${name}`, refused)
+        return refused
     }
+    //A cipher of the keys of a form the runtime lacks (in any mode: OpenSSL's errors and its encryptions which it does
+    //not read back are those of the package too), or whose keys its encoder refuses
+    const lacksCipher = (name: unknown, form: 'pkcs8' | 'legacy'): name is string => {
+        if (typeof name !== 'string') return false
+        const lower: string = name.toLowerCase()
+        if (runtimeCiphers.has(lower)) return codecRefuses(lower, form)
+        const entry = cipherEntry(lower)
+        //A name the runtime takes without listing it (id-aes256-GCM, in the DEK-Info OpenSSL writes for AES-GCM)
+        if (!entry) return !!crypto.getCipherInfo(lower) && codecRefuses(lower, form)
+        return !runtimeCiphers.has(entry.info.name) || codecRefuses(entry.info.name, form)
+    }
+    const formOf = (type: unknown): 'pkcs8' | 'legacy' => type === 'pkcs8' ? 'pkcs8' : 'legacy'
     const keys: WeakMap<object, KeyMaterial> = new WeakMap()
     const cryptoKeys: WeakMap<object, CryptoKeyEntry> = new WeakMap()
     const ecdhs: WeakMap<object, EcdhState> = new WeakMap()
@@ -560,11 +583,12 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //The exports of the key objects, patched at once: those of the keys made here, and those of the runtime's private
     //keys with a cipher it lacks (encrypted here); on the prototype holding export in the chain of each kind of key
     const probe = Reflect.apply(native.generateKeyPairSync, crypto, ['ed25519']) as { privateKey: object, publicKey: object }
+    const nativeExport: AnyFunction = (ownerOf(probe.privateKey, 'export') as Record<string, AnyFunction>).export
     for (const owner of new Set([ownerOf(probe.privateKey, 'export'), ownerOf(probe.publicKey, 'export')])) {
         patchMethod(owner, 'export', keys, (self: object, material: KeyMaterial | undefined, [options]: any[]): MethodResult => {
             if (material) return {value: implementation().exportKey(material, options, natives)}
             const cipher: unknown = options !== null && typeof options === 'object' ? (options as { cipher?: unknown }).cipher : undefined
-            if ((self as { type?: unknown }).type !== 'private' || !lacksCipher(cipher)) return undefined
+            if ((self as { type?: unknown }).type !== 'private' || !lacksCipher(cipher, formOf((options as { type?: unknown }).type))) return undefined
             return {value: implementation().exportRuntimeKey(self as never, options, natives)}
         })
     }
@@ -580,7 +604,7 @@ export function patchKeys(crypto: PatchedKeyCrypto, util: PatchedKeyUtil, thread
     //The private key of a generation encrypted with a cipher the runtime lacks
     const encryptsHere = (options: unknown): boolean => {
         const encoding: unknown = options !== null && typeof options === 'object' ? (options as { privateKeyEncoding?: unknown }).privateKeyEncoding : undefined
-        return encoding !== null && typeof encoding === 'object' && lacksCipher((encoding as { cipher?: unknown }).cipher)
+        return encoding !== null && typeof encoding === 'object' && lacksCipher((encoding as { cipher?: unknown }).cipher, formOf((encoding as { type?: unknown }).type))
     }
     crypto.generateKeyPairSync = shaped(native.generateKeyPairSync, (self: unknown, args: any[]): unknown => {
         if (generatesInJavaScript(args[0], args[1])) return implementation().generateKeyPairSync(args[0], args[1], natives, keyObject)

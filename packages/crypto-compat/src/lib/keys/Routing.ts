@@ -45,6 +45,12 @@ function bufferOf(value: unknown): Buffer | undefined {
 }
 
 /**
+ * Whether the runtime lacks a cipher, by its name, for the keys of a form: encrypted PrivateKeyInfo (PBES2) or the
+ * legacy encryption of the PEM blocks
+ */
+export type LacksKeyCipher = (name: string, form: 'pkcs8' | 'legacy') => boolean
+
+/**
  * Whether key data (PEM, or DER in an encoding) may be of a type implemented in JavaScript, or encrypted with a cipher
  * the runtime lacks: a PEM block or DER holding one of the identifiers, an encrypted key (its type unknown until
  * decrypted), a PEM block of the legacy encryption with such a cipher
@@ -52,7 +58,7 @@ function bufferOf(value: unknown): Buffer | undefined {
  * @param encoding The encoding of DER given as a string
  * @param lacksCipher
  */
-function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: (name: string) => boolean): boolean {
+function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: LacksKeyCipher): boolean {
     const bytes: Buffer | undefined = typeof data === 'string' && typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8' && encoding !== 'latin1' ? Buffer.from(data, encoding as BufferEncoding) : bufferOf(data)
     if (!bytes) return false
     if (holdsIdentifier(bytes) || bytes.subarray(0, 32).includes(PBES2)) return true
@@ -64,7 +70,7 @@ function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: (name: st
         const body: string = text.slice(begin.index + begin[0].length, end < 0 ? undefined : end)
         if (begin[1] === 'ENCRYPTED PRIVATE KEY' || (begin[1] === 'EC PRIVATE KEY' && body.includes('DEK-Info'))) return true
         const cipher: RegExpExecArray | null = /^DEK-Info:\s*([^,\s]+)/m.exec(body)
-        if (cipher && lacksCipher(cipher[1])) return true
+        if (cipher && lacksCipher(cipher[1], 'legacy')) return true
         if (holdsIdentifier(Buffer.from(body.replace(/^[\w-]+:.*$/gm, ''), 'base64'))) return true
     }
     return false
@@ -76,9 +82,9 @@ function mayBeJsKeyData(data: unknown, encoding: unknown, lacksCipher: (name: st
  * key, or a JWK of Ed448, X448 or EC on a curve the runtime lacks (secp256k1, or one Node.js refuses with its error)
  * @param input
  * @param isJsKey Whether a value is a key object of the package
- * @param lacksCipher Whether the runtime lacks a cipher, by its name
+ * @param lacksCipher Whether the runtime lacks a cipher of the keys
  */
-export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean, lacksCipher: (name: string) => boolean = (): boolean => false): boolean {
+export function mayBeJsKey(input: unknown, isJsKey: (value: unknown) => boolean, lacksCipher: LacksKeyCipher = (): boolean => false): boolean {
     if (isJsKey(input)) return true
     if (input === null || input === undefined) return false
     if (typeof input !== 'object' || ArrayBuffer.isView(input) || input instanceof ArrayBuffer) return mayBeJsKeyData(input, undefined, lacksCipher)

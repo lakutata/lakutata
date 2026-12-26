@@ -1,6 +1,6 @@
 /**
- * The patches in a thread of their own, given a node:crypto lacking what Bun lacks (SM3, and the ciphers of the
- * package but AES-128-CFB and AES-256-CFB): the prototypes of node:crypto patched in that thread only, which leaves
+ * The patches in a thread of their own, given a node:crypto lacking what Bun lacks (SM3, the ciphers of the package
+ * but AES-128-CFB and AES-256-CFB, the keys encrypted with the ciphers its encoder of keys refuses): the prototypes of node:crypto patched in that thread only, which leaves
  * those of the test's thread to check the results. It runs the evaluator and the scenarios of workerData. The runtime
  * refuses SM3 and these ciphers wherever Bun cannot use them (their names, keys encrypted with them, exports and
  * generations with them): what reaches it is seen.
@@ -38,7 +38,25 @@ function lacked(name: unknown): boolean {
 }
 
 /**
- * Whether DER bytes name a cipher Bun lacks (the object identifier of the encryption of PBES2)
+ * The ciphers Bun has whose keys its encoder refuses (to encrypt a key, and to read an encrypted one), by their names
+ * in OpenSSL
+ */
+const CODEC_REFUSED: ReadonlySet<string> = new Set([
+    'aes-128-cfb', 'aes-256-cfb', 'aes-128-ofb', 'aes-192-ofb', 'aes-256-ofb', 'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+    'aes-128-ecb', 'aes-192-ecb', 'aes-256-ecb', 'id-aes128-gcm', 'id-aes192-gcm', 'id-aes256-gcm', 'des-ede', 'des-ede-cbc'
+])
+
+/**
+ * Whether Bun encrypts no key with a cipher, by its name: one it lacks, or one its encoder of keys refuses
+ * @param name
+ */
+function lackedForKeys(name: unknown): boolean {
+    if (typeof name !== 'string') return false
+    return lacked(name) || CODEC_REFUSED.has(crypto.getCipherInfo(name)?.name.toLowerCase() ?? '')
+}
+
+/**
+ * Whether DER bytes name a cipher Bun encrypts no key with (the object identifier of the encryption of PBES2)
  * @param bytes
  */
 function namesLacked(bytes: Buffer): boolean {
@@ -51,7 +69,7 @@ function namesLacked(bytes: Buffer): boolean {
         } catch {
             continue
         }
-        if (lacked(identifier)) return true
+        if (lackedForKeys(identifier)) return true
     }
     return false
 }
@@ -68,7 +86,7 @@ function encryptedWithLacked(input: unknown): boolean {
     if (!bytes) return false
     const text: string = bytes.toString('latin1')
     const dek: RegExpExecArray | null = /DEK-Info:\s*([^,\s]+)/.exec(text)
-    if (dek && lacked(dek[1])) return true
+    if (dek && lackedForKeys(dek[1])) return true
     if (!text.includes('-----BEGIN')) return namesLacked(bytes)
     for (const block of text.matchAll(/-----BEGIN [A-Z0-9 ]+-----([\s\S]*?)-----END/g)) {
         if (namesLacked(Buffer.from(block[1].replace(/^[\w-]+:.*$/gm, ''), 'base64'))) return true
@@ -110,7 +128,7 @@ function lackingCrypto(): Record<string, unknown> {
     }, 0)
     const generation = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
         const options: unknown = typeof args[1] === 'object' ? args[1] : undefined
-        if (lacked((options as { privateKeyEncoding?: { cipher?: unknown } } | undefined)?.privateKeyEncoding?.cipher)) throw lacking('the cipher')
+        if (lackedForKeys((options as { privateKeyEncoding?: { cipher?: unknown } } | undefined)?.privateKeyEncoding?.cipher)) throw lacking('the cipher')
         return Reflect.apply(call, this, args)
     }
     const cipher = (call: AnyFunction): AnyFunction => function (this: unknown, ...args: any[]): unknown {
@@ -157,7 +175,7 @@ function refuseOnPrototypes(): void {
         for (let prototype: object | null = object; prototype; prototype = Object.getPrototypeOf(prototype)) if (Object.hasOwn(prototype, name)) return prototype
         throw new Error(`No ${name}`)
     }
-    for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => lacked((args[0] as { cipher?: unknown } | undefined)?.cipher))
+    for (const prototype of new Set([owner(pair.privateKey, 'export'), owner(pair.publicKey, 'export')])) wrap(prototype, 'export', (args: any[]): boolean => lackedForKeys((args[0] as { cipher?: unknown } | undefined)?.cipher))
     wrap(Object.getPrototypeOf(crypto.createSign('sha256')), 'sign', (args: any[]): boolean => encryptedWithLacked(args[0]))
     wrap(Object.getPrototypeOf(crypto.createVerify('sha256')), 'verify', (args: any[]): boolean => encryptedWithLacked(args[0]))
 }

@@ -263,10 +263,10 @@ export function materialOf(input: unknown, context: KeyContext, natives: KeyEncr
  * a wrong one, or bytes which are no key once decrypted.
  * @param input
  * @param natives
- * @param lacksCipher Whether the runtime lacks a cipher, by its name
+ * @param lacksCipher Whether the runtime lacks a cipher of the keys
  * @param decryptions The decryptions of the call, shared with materialOf
  */
-export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, lacksCipher: (name: string) => boolean, decryptions?: Decryptions): Record<string, unknown> | undefined {
+export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, lacksCipher: (name: string, form: 'pkcs8' | 'legacy') => boolean, decryptions?: Decryptions): Record<string, unknown> | undefined {
     let options: Record<string, unknown> = {}
     let data: Uint8Array
     let encoding: KeyEncoding = {format: 'pem'}
@@ -285,7 +285,7 @@ export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, la
     }
     const decrypted = (der: Uint8Array, type: string): Record<string, unknown> => ({...options, key: Buffer.from(der), format: 'der', type: type, passphrase: undefined, encoding: undefined})
     const pkcs8 = (der: Uint8Array, fromPem: boolean): Record<string, unknown> | undefined => {
-        if (!isPbes2(der, natives) || !lacksCipher(pbes2CipherName(der, natives))) return undefined
+        if (!isPbes2(der, natives) || !lacksCipher(pbes2CipherName(der, natives), 'pkcs8')) return undefined
         if (!encoding.passphrase) throw fromPem ? missingPassphrase() : missingDerPassphrase()
         const passphrase: Uint8Array = encoding.passphrase
         const plain: Uint8Array = decryptedOnce(decryptions, ['pkcs8', der, passphrase], (): Uint8Array => decryptPkcs8(natives, der, passphrase))
@@ -300,7 +300,7 @@ export function decryptedInput(input: unknown, natives: KeyEncryptionNatives, la
     if (block.label === 'ENCRYPTED PRIVATE KEY') return pkcs8(block.body, true)
     const name: string | undefined = legacyCipherName(block.headers)
     const type: string | undefined = ({'RSA PRIVATE KEY': 'pkcs1', 'EC PRIVATE KEY': 'sec1', 'PRIVATE KEY': 'pkcs8'} as Record<string, string>)[block.label]
-    if (!name || !type || !lacksCipher(name)) return undefined
+    if (!name || !type || !lacksCipher(name, 'legacy')) return undefined
     let encryption: { cipher: string, keyLength: number, iv: Uint8Array }
     try {
         encryption = legacyEncryption(block.headers, natives)!
