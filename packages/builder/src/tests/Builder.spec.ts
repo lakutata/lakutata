@@ -399,8 +399,9 @@ console.log(JSON.stringify({
         }
     })
 
-    it('gives the executables the API of @lakutata/security: SM4, ChaCha20-Poly1305, Ed448, secp256k1, SM2, X448, SM3, checked by Node.js', {skip: NO_BUN}, async (): Promise<void> => {
+    it('gives the executables and the bundles run by Bun the API of @lakutata/security: SM4, ChaCha20-Poly1305, Ed448, secp256k1, SM2, X448, SM3, checked by Node.js', {skip: NO_BUN}, async (): Promise<void> => {
         const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-security-'))
+        const run: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-security-run-'))
         try {
             const security: typeof import('@lakutata/security') = await import('@lakutata/security')
             mkdirSync(path.join(application, 'build'), {recursive: true})
@@ -431,19 +432,27 @@ console.log(JSON.stringify({
 }))
 })()
 `)
+            const check = async (output: any): Promise<void> => {
+                assert.deepStrictEqual(output.decrypted, ['from Node.js', 'from Node.js', 'from Node.js'])
+                assert.strictEqual(output.verified, true)
+                assert.strictEqual(security.decryptByKey(output.sm4, key).toString(), 'from the executable')
+                assert.strictEqual((await security.decryptByPassword(output.password, 'a passphrase')).toString(), 'from the executable')
+                assert.ok(security.verifySignature('from the executable', output.ed448, ed448.publicKey))
+                assert.ok(security.verifySignature('from the executable', output.secp256k1.signature, output.secp256k1.publicKey))
+                assert.ok(security.verifySignature('from the executable', output.sm2, sm2.publicKey, {userId: 'executable'}))
+                assert.strictEqual(security.deriveSharedKey(x448.privateKey, output.agreement.publicKey).toString('hex'), output.agreement.key)
+                assert.strictEqual(output.sm3, security.hash('abc', 'sm3'))
+            }
             const result = await buildExecutable({project: application})
-            const output = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 24}).toString())
-            assert.deepStrictEqual(output.decrypted, ['from Node.js', 'from Node.js', 'from Node.js'])
-            assert.strictEqual(output.verified, true)
-            assert.strictEqual(security.decryptByKey(output.sm4, key).toString(), 'from the executable')
-            assert.strictEqual((await security.decryptByPassword(output.password, 'a passphrase')).toString(), 'from the executable')
-            assert.ok(security.verifySignature('from the executable', output.ed448, ed448.publicKey))
-            assert.ok(security.verifySignature('from the executable', output.secp256k1.signature, output.secp256k1.publicKey))
-            assert.ok(security.verifySignature('from the executable', output.sm2, sm2.publicKey, {userId: 'executable'}))
-            assert.strictEqual(security.deriveSharedKey(x448.privateKey, output.agreement.publicKey).toString('hex'), output.agreement.key)
-            assert.strictEqual(output.sm3, security.hash('abc', 'sm3'))
+            await check(JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 24}).toString()))
+            //The bundle for Node.js run by Bun, alone in a directory: the algorithms Bun lacks from the copy of compatCrypto()
+            const bundle = await bundleProject({project: application, outfile: path.join(application, 'dist', 'node.cjs')})
+            const copied: string = path.join(run, 'node.cjs')
+            writeFileSync(copied, readFileSync(bundle.outfile))
+            await check(JSON.parse(execFileSync((await builderBun()).command, [copied], {cwd: run, maxBuffer: 1 << 24}).toString()))
         } finally {
             rmSync(application, {recursive: true, force: true})
+            rmSync(run, {recursive: true, force: true})
         }
     })
 
