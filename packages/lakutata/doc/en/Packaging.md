@@ -186,6 +186,10 @@ platforms are the 64-bit ones: macOS (x64, arm64), Windows (x64, arm64), and Lin
   is not compiled ahead of time. Some methods of the built-in objects are read-only: replacing one of them
   (`Array.prototype.includes`, `Promise.prototype.then`, `Object.keys`) throws a `TypeError`. Adding a property works,
   and so does replacing a global such as `globalThis.fetch`.
+- **Cryptography**: the executable's `node:crypto` gains the algorithms Bun lacks, with the results and the error codes
+  of Node.js (ChaCha20-Poly1305, AES in the CCM and OCB modes, SM2, SM3, SM4, Ed448, X448, secp256k1, the brainpool
+  curves, DSA signatures…), and `crypto.subtle` gains Ed448, X448 and AES-OCB; the `@lakutata/crypto-compat` README
+  lists them. The built-in objects Bun lacks are added as they are for the bundles (section 2).
 - **Native addons**: the executables load only Node-API addons. A package whose addon is built on the V8 API of Node.js
   (better-sqlite3, for example) fails the build, which names it: use a package built on Node-API instead, and for
   SQLite the database type `sqlite` ([Database drivers](DatabaseDrivers.md)). On Alpine (musl), the executables need the

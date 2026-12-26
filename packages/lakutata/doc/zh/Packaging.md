@@ -123,6 +123,7 @@ Bun 将应用、它依赖的包以及应用单独运行的脚本（worker、子�
 | `--entry <file>` | 应用编译后的入口，与单文件包相同 |
 
 - **编译的代码**：声明为代码的资源目录（见第 6 节）中的脚本也一并编译。应用在运行时生成的代码（`new Function`、`eval`）以及从磁盘加载的其他 JavaScript 照常运行，但不会预先编译。内置对象的部分方法是只读的：替换这些方法（`Array.prototype.includes`、`Promise.prototype.then`、`Object.keys`）会抛出 `TypeError`；添加属性，以及替换 `globalThis.fetch` 这样的全局对象，则不受影响。
+- **加密算法**：可执行文件的 `node:crypto` 补上 Bun 缺少的算法，结果和错误码与 Node.js 相同（ChaCha20-Poly1305、CCM 和 OCB 模式的 AES、SM2、SM3、SM4、Ed448、X448、secp256k1、brainpool 曲线、DSA 签名等），`crypto.subtle` 补上 Ed448、X448 和 AES-OCB；`@lakutata/crypto-compat` 的 README 列出了这些算法。Bun 缺少的内置对象与单文件包一样补上（第 2 节）。
 - **原生插件**：可执行文件只能加载基于 Node-API 的插件。如果某个包的插件基于 Node.js 的 V8 API（例如 better-sqlite3），构建会失败，错误信息会指出该包：请改用基于 Node-API 的包；使用 SQLite 时，请改用数据库类型 `sqlite`（见[数据库驱动](DatabaseDrivers.md)）。在 Alpine（musl）上，可执行文件需要系统中的 `libstdc++`（`apk add libstdc++`）。
 - **子进程**：可执行文件被启动以运行其中的某个脚本时（`fork(path.join(import.meta.dirname, 'child.js'))`），会运行该脚本并传入其参数；`require.main` 即为该脚本，与 Node.js 中的行为一致。
 - **环境**：`process.env.NODE_ENV` 在应用运行时读取，与 Node.js 中相同。可执行文件不会加载运行时所在目录中的 `.env` 和 `bunfig.toml`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。
