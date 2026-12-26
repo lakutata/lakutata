@@ -3,11 +3,11 @@
 English | [中文](README.zh-CN.md)
 
 The `node:crypto` algorithms that some runtimes lack, in JavaScript, with the interface, the results and the errors of
-`node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES-CCM and AES key wrap, with and without
-padding. In the executables that `@lakutata/builder` compiles with Bun, these ciphers are part of `node:crypto` itself,
-along with the key types Bun lacks (Ed448, X448, EC on secp256k1 and the brainpool r1 curves, RSA-PSS), so application
-and dependency code that uses them runs there as it does on Node.js. Applications do not
-need to install the package: the builder includes it in the executables, and `@lakutata/security` uses it where the
+`node:crypto`: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305, ChaCha20, AES-CCM, AES key wrap with and without
+padding, and SM4. In the executables that `@lakutata/builder` compiles with Bun, these ciphers are part of `node:crypto`
+itself, along with the SM3 digest and the key types Bun lacks (Ed448, X448, EC on secp256k1, SM2 and the brainpool r1
+curves, RSA-PSS), so application and dependency code that uses them runs there as it does on Node.js. Applications do
+not need to install the package: the builder includes it in the executables, and `@lakutata/security` uses it where the
 runtime has no native implementation (the Argon2id hashes of `PasswordHash`).
 
 ## Installation
@@ -71,11 +71,13 @@ decipher.final()
 | AES-CCM (RFC 3610) | `aes-128-ccm`, `aes-192-ccm`, `aes-256-ccm`, `id-aes128-CCM`… | 16, 24, 32 bytes | 7 to 13 bytes | 4 to 16 bytes, even, required |
 | AES key wrap (RFC 3394) | `id-aes128-wrap`, `aes128-wrap`… | 16, 24, 32 bytes | 8 bytes (`a6a6a6a6a6a6a6a6`) | none |
 | AES key wrap with padding (RFC 5649) | `id-aes128-wrap-pad`, `aes128-wrap-pad`… | 16, 24, 32 bytes | 4 bytes (`a65959a6`) | none |
+| SM4 (GB/T 32907) | `sm4-ecb`, `sm4-cbc` (`sm4`), `sm4-cfb` (`sm4-cfb128`), `sm4-ofb` (`sm4-ofb128`), `sm4-ctr` | 16 bytes | 16 bytes; none for ECB (`null`) | none |
 
 AES-CCM and the key wraps compute the AES blocks with the native AES of the runtime; the modes around them are in
-JavaScript. Their sequences of calls follow those of OpenSSL, which `node:crypto` uses: a CCM message is taken in one
-update, a CCM decryption gives its plaintext only when its tag matches, and each update of a key wrap wraps the data it
-is given on its own.
+JavaScript. SM4 is in JavaScript entirely: ECB and CBC pad their blocks as OpenSSL does (`setAutoPadding(false)` turns
+the padding off), and the other modes are stream modes. Their sequences of calls follow those of OpenSSL, which
+`node:crypto` uses: a CCM message is taken in one update, a CCM decryption gives its plaintext only when its tag
+matches, and each update of a key wrap wraps the data it is given on its own.
 
 ### In the executables compiled by Bun
 
@@ -85,14 +87,27 @@ OpenSSL gives to ciphers Bun has under other names (`aes128`, `des3`, `id-aes128
 stay native. Triple DES in the CFB and OFB modes and the Triple DES key wrap are left out: they throw an error that
 names the cipher and suggests AES-GCM or ChaCha20-Poly1305.
 
-The executables also get the key types Bun lacks: Ed448, X448, EC keys on secp256k1, brainpoolP256r1, brainpoolP384r1
-and brainpoolP512r1, and RSA-PSS keys. In `node:crypto` you can generate them, and import and export them in the formats
-Node.js supports for each type (PEM, DER, JWK, encrypted or not). Ed448, EC and RSA-PSS keys sign and verify
-(`crypto.sign` and `crypto.verify`, Ed448 with an optional context; EC and RSA-PSS also with `createSign` and
+The executables also get the key types Bun lacks: Ed448, X448, EC keys on secp256k1, SM2, brainpoolP256r1,
+brainpoolP384r1 and brainpoolP512r1, and RSA-PSS keys. In `node:crypto` you can generate them, and import and export
+them in the formats Node.js supports for each type (PEM, DER, JWK, encrypted or not). Ed448, EC and RSA-PSS keys sign
+and verify (`crypto.sign` and `crypto.verify`, Ed448 with an optional context; EC and RSA-PSS also with `createSign` and
 `createVerify`), and X448 and EC keys derive shared secrets (`crypto.diffieHellman`, and `createECDH` for EC). In
 `crypto.subtle`, Ed448 and X448 work as they do on Node.js: generation, import and export in the formats Node.js
 supports, signatures with an optional context, `deriveBits`, `deriveKey`, `wrapKey`, `unwrapKey` and `getPublicKey`.
 `KeyObject.from()` and `keyObject.toCryptoKey()` convert between their key objects and CryptoKeys.
+
+The executables also have the ShangMi algorithms (SM2, SM3, SM4), which work as they do on Node.js. SM3 works under each
+of its names (`sm3`, `RSA-SM3`, `sm3WithRSAEncryption`, `1.2.156.10197.1.401`, in any case) wherever `node:crypto` takes
+a digest: `createHash`, `createHmac`, `crypto.hash`, `pbkdf2`, `hkdf`, signatures, and the `oaepHash` of `publicEncrypt`
+and `privateDecrypt`; `getHashes()` lists it. The key types Bun has natively use it as well: RSA keys and EC keys on the
+NIST curves sign with SM3, and RSA keys encrypt with OAEP on SM3. SM2 keys generated on the curve `SM2` are EC keys,
+which sign with ECDSA. SM2 keys read from PEM or DER are OpenSSL's SM2 keys, as on Node.js: `crypto.sign('sm3', …)`
+gives an SM2 signature with an empty user identifier (ID), not the default `1234567812345678` that other SM2 tools often
+use. To sign with SM2 by a generated pair, export its private key and read it back. SM4 also encrypts private keys: PKCS
+#8 with PBES2 (`cipher: 'sm4-cbc'` or another SM4 mode), and PKCS #1 and SEC 1 PEM with SM4 in CBC, CFB, OFB or CTR.
+Encrypted keys whose PBKDF2 uses HMAC-SM3 can be read too. This applies when keys are exported, when key pairs are
+generated, and when an encrypted private key is given to any `node:crypto` function that takes a key, whatever the type
+of the key.
 
 These keys and their CryptoKeys stay in the thread that created them: passing one to `postMessage()`, `structuredClone()`
 or a worker's `workerData` throws a `DataCloneError`. To use a key in another thread, export it and import it there.
@@ -119,6 +134,7 @@ authentication throws `Error: Unsupported state or unable to authenticate data` 
 ## License
 
 MIT. The ChaCha20 block function, Poly1305, Argon2 and the elliptic curves come from `@noble/ciphers`, `@noble/hashes`
-and `@noble/curves` (MIT), included as they are published. The cipher objects, the keys, Ed448 and X448 in
+and `@noble/curves` (MIT), included as they are published. SM3 and SM4 follow their standards and sm-crypto-v2 (MIT).
+The cipher objects, the keys, Ed448 and X448 in
 `crypto.subtle` and the errors follow Node.js (MIT), parts of which come from webidl-conversions (BSD-2-Clause) and Deno
 (MIT); the CCM mode follows OpenSSL (Apache License 2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

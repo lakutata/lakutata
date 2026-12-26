@@ -146,8 +146,9 @@ const BUN_PRELUDE: string = 'var __filename=process.execPath,__dirname=process.g
 
 /**
  * The patch of node:crypto at the start of the code compiled by Bun, after its prelude (whose require it uses), in each
- * thread: the ciphers Bun lacks (ChaCha20-Poly1305, AES-CCM, AES key wrap…) implemented in JavaScript by
- * @lakutata/crypto-compat, loaded when one of them is first used, the others staying native
+ * thread: the ciphers, the digests and the key types Bun lacks (ChaCha20-Poly1305, AES-CCM, AES key wrap, SM4, SM3,
+ * Ed448, X448, SM2…) implemented in JavaScript by @lakutata/crypto-compat, loaded when one of them is first used, the
+ * others staying native
  * @param build The build function of esbuild
  */
 async function cryptoPatch(build: typeof import('esbuild').build): Promise<string> {

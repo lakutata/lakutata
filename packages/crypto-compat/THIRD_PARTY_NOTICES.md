@@ -96,6 +96,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+## sm-crypto-v2 2.0.2
+
+The compression function of SM3 (`src/lib/hashes/Sm3.ts`) and the rounds and the key schedule of SM4
+(`src/lib/ciphers/Sm4.ts`) follow GB/T 32905-2016, GB/T 32907-2016 and the implementations of sm-crypto-v2.
+
+Modifications: rewritten in TypeScript; SM3 on the Merkle–Damgård base of @noble/hashes, SM4 with tables of its round
+function.
+
+```
+Copyright © 2018 june01
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ## Node.js 24.11.1
 
 The cipher objects and the checks of the arguments: `src/lib/ciphers/Ciphers.ts`, from `lib/internal/crypto/cipher.js`
@@ -106,8 +124,12 @@ The cipher objects and the checks of the arguments: `src/lib/ciphers/Ciphers.ts`
 `src/lib/keys/JsKeys.ts`, from `lib/internal/crypto/keys.js` (`parseKeyFormat`, `parseKeyType`, `parseKeyEncoding`,
 `prepareAsymmetricKey`, `getKeyObjectHandleFromJwk`, the `export()` of `PublicKeyObject` and `PrivateKeyObject`);
 `src/lib/keys/KeyGeneration.ts`, from `lib/internal/crypto/keygen.js` (`createJob`, `parseKeyEncoding`); the checks of
-the arguments of `sign`, `verify` and `diffieHellman` in `src/lib/KeyPatch.ts` and `src/lib/keys/KeyAgreement.ts`, from
-`lib/internal/crypto/sig.js` (`signOneShot`, `verifyOneShot`) and `lib/internal/crypto/diffiehellman.js`. Ed448 and X448
+the arguments of `sign`, `verify`, the Sign and Verify objects, `diffieHellman` and the RSA encryption in
+`src/lib/KeyPatch.ts` and `src/lib/keys/KeyAgreement.ts`, from `lib/internal/crypto/sig.js` (`signOneShot`,
+`verifyOneShot`, `Sign.prototype.sign`, `Verify.prototype.verify`), `lib/internal/crypto/diffiehellman.js` and
+`lib/internal/crypto/cipher.js` (`rsaFunctionFor`). The hash objects of SM3 and PBKDF2 and HKDF on it:
+`src/lib/hashes/Hashes.ts`, from `lib/internal/crypto/hash.js` (`Hash`, `Hmac`, `hash`), `lib/internal/crypto/pbkdf2.js`
+and `lib/internal/crypto/hkdf.js`. Ed448 and X448
 in `crypto.subtle`: `src/lib/keys/WebCrypto.ts`, from `lib/internal/crypto/webcrypto.js` (the methods of `SubtleCrypto`,
 `SubtleCrypto.supports`), `lib/internal/crypto/cfrg.js`, `ecdhDeriveBits` of `lib/internal/crypto/diffiehellman.js`, the
 `toCryptoKey()` of `lib/internal/crypto/keys.js` and the checks of the usages of `lib/internal/crypto/ec.js`, `rsa.js`,
@@ -184,6 +206,15 @@ that its sequences of calls give what `node:crypto` gives.
 
 Modifications: translated to TypeScript; the AES blocks are computed by the native AES of the runtime (ECB for a block,
 CBC and CTR for the full blocks of a message).
+
+The checks of a PrivateKeyInfo decrypted with a wrong passphrase: `privateKeyInfoError` of
+`src/lib/keys/KeyEncryption.ts`, which follows the DER decoder of OpenSSL on the template of `PKCS8_PRIV_KEY_INFO`
+(`crypto/asn1/p8_pkey.c`): `ASN1_get_object` and `asn1_get_length` of `crypto/asn1/asn1_lib.c`, the template decoder
+of `crypto/asn1/tasn_dec.c` (`asn1_item_embed_d2i`, `asn1_d2i_ex_primitive`, `asn1_check_tlen`, `asn1_collect`,
+`asn1_find_end`, `asn1_ex_c2i`) and the checks of the contents of `crypto/asn1/a_int.c`, `a_object.c` and
+`a_bitstr.c`, so that it gives the errors OpenSSL gives.
+
+Modifications: translated to TypeScript, reduced to the checks (no structure is built).
 
 Copyright 2011-2026 The OpenSSL Project Authors. All Rights Reserved.
 
