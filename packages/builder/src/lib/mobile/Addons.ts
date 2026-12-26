@@ -177,6 +177,17 @@ async function plainPaths<T extends Record<string, string>>(build: string, direc
 }
 
 /**
+ * What a failed build of node-gyp tells: the last lines of the compilers, of make and of gyp, not the ones node-gyp
+ * logs itself (its stack, its command, its versions)
+ * @param output
+ */
+function buildFailure(output: string): string {
+    const lines: string[] = output.trim().split(/\r?\n/)
+    const told: string[] = lines.filter((line: string): boolean => !/^gyp (info|verb|ERR! (stack|System|command|cwd|node -v|node-gyp -v|not ok))\b/.test(line) && !!line.trim())
+    return (told.length ? told : lines).slice(-12).join('\n')
+}
+
+/**
  * The plain paths (PLAIN_PATH) a build of a package is given: the directories given, and the ones its scripts load
  * modules from (NODE_PATH: node-addon-api gives its include directory by its path from the build), linked into the build
  * when theirs are not; the links are kept as the modules name themselves (NODE_PRESERVE_SYMLINKS)
@@ -397,7 +408,7 @@ async function buildAndroidIn(project: string, item: AddonPackage, abi: AndroidA
     //The common.gypi of Node.js 24 reads the NDK (its cpufeatures) when OS is android
     const args: string[] = [nodeGyp(project), 'rebuild', `--arch=${ANDROID_ABIS[abi].arch}`, `--nodedir=${await addonNodeHeaders(node, work)}`, '--jobs=max', '--', '-f', 'make-android', '-DOS=android', `-Dandroid_ndk_path=${ndk.root}`]
     const built = await runCommand(process.execPath, args, copy, env)
-    if (built.code !== 0) throw new Error(`The addons of ${item.name} cannot be built for Android (${abi}): ${built.output.trim().split('\n').slice(-8).join('\n')}`)
+    if (built.code !== 0) throw new Error(`The addons of ${item.name} cannot be built for Android (${abi}): ${buildFailure(built.output)}`)
     const addons: string[] = await nodeFiles(path.join(copy, 'build', 'Release'))
     if (!addons.length) throw new Error(`The build of ${item.name} for Android (${abi}) made no addon (build/Release)`)
     for (const addon of addons) {
@@ -825,7 +836,7 @@ async function buildHarmonyIn(project: string, item: AddonPackage, node: string,
     }
     const args: string[] = [nodeGyp(project), 'rebuild', '--arch=arm64', `--nodedir=${await addonNodeHeaders(node, work)}`, '--jobs=max', '--', '-f', 'make-linux', '-DOS=openharmony']
     const built = await runCommand(process.execPath, args, copy, env)
-    if (built.code !== 0) throw new Error(`The addons of ${item.name} cannot be built for HarmonyOS: ${built.output.trim().split('\n').slice(-8).join('\n')}`)
+    if (built.code !== 0) throw new Error(`The addons of ${item.name} cannot be built for HarmonyOS: ${buildFailure(built.output)}`)
     const addons: string[] = await nodeFiles(path.join(copy, 'build', 'Release'))
     if (!addons.length) throw new Error(`The build of ${item.name} for HarmonyOS made no addon (build/Release)`)
     for (const addon of addons) {
