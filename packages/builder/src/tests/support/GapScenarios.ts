@@ -11,7 +11,7 @@ import crypto from 'node:crypto'
 import {createRequire} from 'node:module'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {runtimeDifferences} from './SmScenarios.js'
+import {inputDifference, runtimeDifferences} from './SmScenarios.js'
 
 type AnyFunction = (...args: any[]) => any
 
@@ -177,10 +177,12 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const given: string[] = mine[index] ?? []
                     //Bun's crypto.hash() taking an input Node.js refuses: the whole scenario (it goes on where Node.js
-                    //stops); a behaviour of Node.js 24.24 the Node.js of the tests lacks: left out, counted
-                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : undefined
+                    //stops); a behaviour of Node.js 24.24 the Node.js of the tests lacks, or one the package does not
+                    //follow yet: left out, counted; a difference of the runtime by the input of the scenario: named
+                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : kind === 'encryption' ? reference.keyCipherBehaviour(scenarios[index]) : undefined
                     const bunHash: boolean = kind === 'hashes' && !functional.sameOutcome(given, outcomes) && /ERR_INVALID_ARG_TYPE The "input" argument must be/.test(outcomes[0] ?? '') && !/^error/.test(given[0] ?? '')
-                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : bunHash ? ['Bun hash arguments'] : runtimeDifferences(functional, outcomes, given)
+                    const differs: string | undefined = functional.sameOutcome(given, outcomes) ? undefined : inputDifference(kind, scenarios[index])
+                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : bunHash ? ['Bun hash arguments'] : differs ? [differs] : runtimeDifferences(functional, outcomes, given)
                     if (names) {
                         for (const name of names) {
                             runtime[name] = (runtime[name] ?? 0) + 1

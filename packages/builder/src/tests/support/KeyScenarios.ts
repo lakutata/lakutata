@@ -144,18 +144,20 @@ export function keyScenarios(node: typeof crypto, seed: number, count: number): 
  * @param scenarios
  * @param expected The results of Node.js
  * @param actual The results of the executable
- * @param pssLargestSalt Whether the Node.js of the tests signs with the largest salt length where the PSS padding is
- * given without one (Node.js 24.24, as the executables): the signatures of that padding are left out otherwise
+ * @param reference The behaviours of the Node.js of the tests (support/Reference of @lakutata/crypto-compat): whether it
+ * signs with the largest salt length where the PSS padding is given without one (Node.js 24.24, as the executables),
+ * the signatures of that padding left out otherwise; whether it exports the JWK of OKP keys with their kty first
+ * (Node.js 24.24, as the executables), those JWKs compared without the order of their members otherwise
  * @returns The scenarios which differ, described
  */
-export function compareKeyScenarios(node: typeof crypto, fixtures: Record<string, { pkcs8: string, spki: string }>, scenarios: KeyScenario[], expected: KeyScenarioResult[], actual: KeyScenarioResult[], pssLargestSalt: boolean): string[] {
+export function compareKeyScenarios(node: typeof crypto, fixtures: Record<string, { pkcs8: string, spki: string }>, scenarios: KeyScenario[], expected: KeyScenarioResult[], actual: KeyScenarioResult[], reference: { pssLargestSalt: boolean, okpJwkKtyFirst: boolean }): string[] {
     const differences: string[] = []
     const revive = (value: unknown): unknown => value && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value) ? (typeof (value as { hex?: unknown }).hex === 'string' && Object.keys(value).length === 1 ? Buffer.from((value as { hex: string }).hex, 'hex') : Object.fromEntries(Object.entries(value).map(([k, v]: [string, unknown]): [string, unknown] => [k, revive(v)]))) : value
     scenarios.forEach((scenario: KeyScenario, index: number): void => {
         const theirs: KeyScenarioResult = expected[index]
         const ours: KeyScenarioResult = actual[index]
         const label: string = `${scenario.op} ${scenario.key} ${JSON.stringify(scenario.options ?? {}).slice(0, 100)} ${scenario.algorithm ?? ''}`
-        if (!pssLargestSalt && scenario.op.includes('sign') && scenario.options?.padding === 6 && scenario.options.saltLength === undefined) return
+        if (!reference.pssLargestSalt && scenario.op.includes('sign') && scenario.options?.padding === 6 && scenario.options.saltLength === undefined) return
         //An error where Node.js gives one (how it is worded is not compared)
         if (theirs.error !== undefined || ours.error !== undefined) {
             if ((theirs.error === undefined) !== (ours.error === undefined)) differences.push(`${label}: ${ours.error ?? 'no error'} instead of ${theirs.error ?? 'no error'}`)
@@ -173,7 +175,10 @@ export function compareKeyScenarios(node: typeof crypto, fixtures: Record<string
             if (!decode(ours.value).equals(decode(theirs.value))) differences.push(`${label}: an encrypted export of another key`)
             return
         }
-        if (JSON.stringify(ours.value) !== JSON.stringify(theirs.value)) differences.push(`${label}: ${JSON.stringify(ours.value).slice(0, 60)} instead of ${JSON.stringify(theirs.value).slice(0, 60)}`)
+        //A JWK of OKP of the order of the members of Node.js 24.24 where the Node.js of the tests has another
+        const sorted = (value: unknown): unknown => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a]: [string, unknown], [b]: [string, unknown]): number => a < b ? -1 : a > b ? 1 : 0)) : value
+        const comparable = (value: unknown): unknown => !reference.okpJwkKtyFirst && options.format === 'jwk' && (value as { kty?: unknown } | undefined)?.kty === 'OKP' ? sorted(value) : value
+        if (JSON.stringify(comparable(ours.value)) !== JSON.stringify(comparable(theirs.value))) differences.push(`${label}: ${JSON.stringify(ours.value).slice(0, 60)} instead of ${JSON.stringify(theirs.value).slice(0, 60)}`)
     })
     return differences
 }

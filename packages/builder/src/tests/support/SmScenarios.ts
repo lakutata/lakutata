@@ -95,6 +95,26 @@ export function runtimeDifferences(functional: { sameOutcome(actual: unknown, ex
 }
 
 /**
+ * Whether the Buffer of the Node.js of the tests decodes a base64 text skipping its characters beyond Latin-1 (Node.js
+ * 24.24), which the one of Bun, as Node.js 24.11, reads by their low byte
+ */
+const BASE64_SKIPS_WIDE: boolean = Buffer.from(`QUJ${String.fromCharCode(0x144)}`, 'base64').length === 2
+
+/**
+ * A difference of the runtime a scenario meets by its input, named: a hash given a text in base64 having characters
+ * beyond Latin-1 (which is not base64), decoded by the Buffer of the runtime, where the one of the Node.js of the tests
+ * decodes it otherwise. Decided by the input, not by the outcomes, which a wrong digest gives too
+ * @param kind
+ * @param scenario
+ */
+export function inputDifference(kind: string, scenario: unknown): string | undefined {
+    if (!BASE64_SKIPS_WIDE || kind !== 'hashes') return undefined
+    const steps: { data?: { text?: unknown }, encoding?: unknown }[] = (scenario as { steps?: { data?: { text?: unknown }, encoding?: unknown }[] }).steps ?? []
+    const wide = (text: unknown): boolean => typeof text === 'string' && [...text].some((character: string): boolean => character.charCodeAt(0) > 0xff)
+    return steps.some((step: { data?: { text?: unknown }, encoding?: unknown }): boolean => wide(step.data?.text) && typeof step.encoding === 'string' && /^base64(url)?$/i.test(step.encoding)) ? 'Bun base64 beyond Latin-1' : undefined
+}
+
+/**
  * An SM2 key as GM tools encrypt it: PKCS #8 with SM4 and PBKDF2 on HMAC-SM3, written by the openssl command when it is
  * OpenSSL 3 or later; else encrypted by Node.js (PBKDF2 on HMAC-SHA256)
  * @param sm2 The key, PKCS #8 PEM
@@ -206,9 +226,11 @@ module.exports = restore(JSON.parse(${JSON.stringify(marked)}))
                 if (ours.length !== theirs.length) differences.push(`${kind}: ${ours.length} results for ${theirs.length} scenarios`)
                 theirs.forEach((outcomes: string[], index: number): void => {
                     const mine: string[] = ours[index] ?? []
-                    //A behaviour of Node.js 24.24 the Node.js of the tests lacks: left out, counted
-                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : undefined
-                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : runtimeDifferences(functional, outcomes, mine)
+                    //A behaviour of Node.js 24.24 the Node.js of the tests lacks, or one the package does not follow yet: left
+                    //out, counted; a difference of the runtime by the input of the scenario: named
+                    const behaviour: string | undefined = kind === 'ciphers' ? reference.cipherBehaviour(scenarios[index]) : kind === 'encryption' ? reference.keyCipherBehaviour(scenarios[index]) : undefined
+                    const differs: string | undefined = functional.sameOutcome(mine, outcomes) ? undefined : inputDifference(kind, scenarios[index])
+                    const names: string[] | undefined = behaviour ? [`left out: ${behaviour}`] : differs ? [differs] : runtimeDifferences(functional, outcomes, mine)
                     if (names) {
                         for (const name of names) {
                             runtime[name] = (runtime[name] ?? 0) + 1

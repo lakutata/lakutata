@@ -14,6 +14,8 @@ const fixtures = ${fixtures}
 const out = {imports: {}, verified: {}, signatures: {}, generated: {}, secrets: {}, ecdh: {}, objects: {}, errors: {}}
 const message = Buffer.from(fixtures.message, 'hex')
 const tryIt = (call) => { try { return call() } catch (error) { return 'error ' + error.code + ' ' + error.message } }
+//A JWK of its members sorted (their order checked on its own)
+const sorted = (jwk) => Object.fromEntries(Object.entries(jwk).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
 for (const [name, fixture] of Object.entries(fixtures.keys)) {
     const privateKey = crypto.createPrivateKey(fixture.pkcs8)
     const publicKey = crypto.createPublicKey(fixture.spki)
@@ -23,7 +25,8 @@ for (const [name, fixture] of Object.entries(fixtures.keys)) {
         der: crypto.createPrivateKey({key: Buffer.from(fixture.pkcs8der, 'base64'), format: 'der', type: 'pkcs8'}).equals(privateKey),
         encrypted: crypto.createPrivateKey({key: fixture.encrypted, passphrase: 'secret'}).equals(privateKey),
         derived: crypto.createPublicKey(fixture.pkcs8).equals(publicKey) && crypto.createPublicKey(privateKey).equals(publicKey),
-        jwk: fixture.jwk ? crypto.createPrivateKey({key: fixture.jwk, format: 'jwk'}).equals(privateKey) && JSON.stringify(privateKey.export({format: 'jwk'})) === JSON.stringify(fixture.jwk) : null,
+        jwk: fixture.jwk ? crypto.createPrivateKey({key: fixture.jwk, format: 'jwk'}).equals(privateKey) && JSON.stringify(sorted(privateKey.export({format: 'jwk'}))) === JSON.stringify(sorted(fixture.jwk)) : null,
+        jwkMembers: fixture.jwk ? Object.keys(privateKey.export({format: 'jwk'})) : null,
         sec1: fixture.sec1 ? crypto.createPrivateKey(fixture.sec1).equals(privateKey) && privateKey.export({type: 'sec1', format: 'pem'}) === fixture.sec1 : null,
         reexported: crypto.createPrivateKey({key: privateKey.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'other'}), passphrase: 'other'}).equals(privateKey),
         type: privateKey.asymmetricKeyType,
