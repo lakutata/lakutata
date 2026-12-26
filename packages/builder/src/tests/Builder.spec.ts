@@ -17,6 +17,7 @@ import {writeAddon} from './support/Fixture.js'
 import {utilsNativesProgram} from './support/UtilsNatives.js'
 import {keysProgram} from './support/KeysProgram.js'
 import {compareKeyScenarios, EVALUATOR, type KeyScenarioResult, keyScenarios} from './support/KeyScenarios.js'
+import {gapComparison} from './support/GapScenarios.js'
 import {smComparison} from './support/SmScenarios.js'
 
 /**
@@ -330,7 +331,7 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
             const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
             assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
             //The differences of the runtime, each of a kind named (the errors of BoringSSL compared by their class and code)
-            const named: string[] = ['BoringSSL message', 'BoringSSL padding', 'BoringSSL key data', 'BoringSSL key type', 'engine message', 'Bun PKCS#1 decryption', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'Bun missing passphrase', 'BoringSSL Ed25519 digest']
+            const named: string[] = ['BoringSSL message', 'BoringSSL padding', 'BoringSSL key data', 'BoringSSL key type', 'engine message', 'OpenSSL without a code', 'Bun argument message', 'Bun argument order', 'Bun WebCrypto P-224', 'Bun missing passphrase', 'BoringSSL Ed25519 digest']
             assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
             assert.ok(compared.hashes > 1000 && compared.ciphers > 400 && compared.digests > 1500 && compared.encryption > 1000, JSON.stringify(compared))
         } finally {
@@ -338,7 +339,31 @@ parentPort.postMessage(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'h
         }
     })
 
-    it('gives the executables the WebCrypto of Ed448 and X448 with the results of Node.js, on the natives of Bun', {skip: NO_BUN || (typeof (globalThis as { SubtleCrypto?: { supports?: unknown } }).SubtleCrypto?.supports !== 'function' && 'the WebCrypto of Node.js 24')}, async (): Promise<void> => {
+    it('gives the executables the ciphers Bun lacks, the keys encrypted with them, DSA and the decryption of PKCS #1 v1.5, with the results of Node.js, in their threads', {skip: NO_BUN || (Number(process.versions.node.split('.')[0]) < 24 && 'the OpenSSL of Node.js 24, which the patch follows')}, async (): Promise<void> => {
+        const comparison = await gapComparison(20261226)
+        const application: string = mkdtempSync(path.join(tmpdir(), 'lakutata-builder-gaps-'))
+        try {
+            mkdirSync(path.join(application, 'build'), {recursive: true})
+            writeFileSync(path.join(application, 'package.json'), JSON.stringify({name: 'gaps', version: '1.0.0', main: 'build/index.js'}))
+            writeFileSync(path.join(application, 'build', 'index.js'), comparison.program)
+            writeFileSync(path.join(application, 'build', 'input.js'), comparison.inputModule)
+            const result = await buildExecutable({project: application})
+            const child = spawnSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 28})
+            const stdout: string = child.stdout.toString()
+            const line: string | undefined = stdout.split('\n').find((entry: string): boolean => entry.startsWith('RESULTS '))
+            assert.ok(line, stdout.slice(0, 2000) + child.stderr.toString().slice(0, 2000))
+            const {differences, runtime, samples, compared} = comparison.compare(JSON.parse(line.slice('RESULTS '.length)))
+            assert.deepStrictEqual(differences.slice(0, 8), [], `${differences.length} differences`)
+            //The differences of the runtime, each of a kind named
+            const named: string[] = ['BoringSSL message', 'Bun missing passphrase', 'Bun error members', 'Bun SHAKE Sign object']
+            assert.deepStrictEqual(Object.keys(runtime).filter((name: string): boolean => !named.includes(name)).map((name: string): string => `${name}: ${samples[name]}`), [], JSON.stringify(runtime))
+            assert.ok(compared.ciphers > 3000 && compared.encryption > 1000 && compared.dsa > 500 && compared.rsa > 100, JSON.stringify(compared))
+        } finally {
+            rmSync(application, {recursive: true, force: true})
+        }
+    })
+
+    it('gives the executables the WebCrypto of Ed448, X448 and AES-OCB with the results of Node.js, on the natives of Bun', {skip: NO_BUN || (typeof (globalThis as { SubtleCrypto?: { supports?: unknown } }).SubtleCrypto?.supports !== 'function' && 'the WebCrypto of Node.js 24')}, async (): Promise<void> => {
         //The scenarios of the tests of @lakutata/crypto-compat, which run them through its patch in Node.js
         const support: WebCryptoSupport = await import(pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@lakutata/crypto-compat/package.json')), 'dist', 'esm', 'tests', 'support', 'WebCryptoScenarios.js')).href)
         const iv: string = '00112233445566778899aabb'
@@ -402,7 +427,32 @@ run(${environment}, fixtures, ${JSON.stringify(scenarios)}).then(async (results)
             assert.ok(line, stdout + child.stderr.toString())
             const {results, extra} = JSON.parse(line.slice('RESULTS '.length))
             assert.strictEqual(results.length, scenarios.length)
-            assert.deepStrictEqual(support.compareWebCrypto(scenarios, expected, results), [])
+            //The differences of the runtime, each checked: Bun writes the members of its JWKs in the order of their names
+            //(a JWK wrapped by AES-OCB is then another text of the same key), and its toCryptoKey of AES-GCM gives its
+            //own message
+            type Shown = { method: string, args: any[] }
+            type Outcome = { value?: { $buffer?: string }, error?: { name?: string, message?: string } }
+            const secrets: Record<string, { raw?: string }> = (fixtures as { keys: Record<string, { raw?: string }> }).keys
+            const ownOfBun = async (scenario: Shown, want: Outcome, got: Outcome): Promise<string | undefined> => {
+                if (scenario.method === 'wrapKey' && scenario.args[0] === 'jwk' && scenario.args[3]?.name === 'AES-OCB' && want.value?.$buffer && got.value?.$buffer) {
+                    const key = await subtle.importKey('raw-secret', Buffer.from(secrets[scenario.args[2].$key].raw!, 'hex'), 'AES-OCB', false, ['decrypt'])
+                    const unwrapped = async (hex: string): Promise<Record<string, unknown>> => JSON.parse(Buffer.from(await subtle.decrypt({name: 'AES-OCB', iv: Buffer.from(scenario.args[3].iv.$hex, 'hex')}, key, Buffer.from(hex, 'hex')) as ArrayBuffer).toString())
+                    const [theirs, ours] = [await unwrapped(want.value.$buffer), await unwrapped(got.value.$buffer)]
+                    return JSON.stringify(Object.keys(ours)) === JSON.stringify(Object.keys(ours).sort()) && util.isDeepStrictEqual(theirs, ours) ? 'Bun JWK member order' : undefined
+                }
+                if (scenario.method === 'toCryptoKey' && want.error?.name === 'DataError' && got.error?.name === 'DataError' && want.error.message === 'Invalid key length' && got.error.message === 'Provided data is inadequate.') return 'Bun toCryptoKey message'
+                return undefined
+            }
+            const runtime: Record<string, number> = {}
+            const kept: number[] = []
+            for (const [index, scenario] of scenarios.entries()) {
+                const differs: boolean = support.compareWebCrypto([scenario], [expected[index]], [results[index]]).length > 0
+                const name: string | undefined = differs ? await ownOfBun(scenario as unknown as Shown, expected[index] as Outcome, results[index]) : undefined
+                if (name) runtime[name] = (runtime[name] ?? 0) + 1
+                else kept.push(index)
+            }
+            assert.deepStrictEqual(support.compareWebCrypto(kept.map((index: number): unknown => scenarios[index]), kept.map((index: number): unknown => expected[index]), kept.map((index: number): unknown => results[index])), [])
+            assert.ok(Object.values(runtime).reduce((sum: number, count: number): number => sum + count, 0) < 10, JSON.stringify(runtime))
             //What the executables alone show: their CryptoKeys printed, checked, signing through node:crypto, kept in their thread
             const shown: string = util.inspect(nativeKey)
             assert.ok(stdout.startsWith(`${shown}\n`), stdout.slice(0, 300))

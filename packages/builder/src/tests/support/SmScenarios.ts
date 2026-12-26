@@ -65,19 +65,23 @@ const WORKER: string = `(input) => {
  * @param expected
  * @param actual
  */
-function runtimeDifference(expected: string, actual: string): string | undefined {
+export function runtimeDifference(expected: string, actual: string): string | undefined {
     const error = (entry: string): { name: string, code: string, message: string } | undefined => {
         const match: RegExpExecArray | null = /^(?:callback )?(?:callback:)?error[: ](\w+) (\S+) ([\s\S]*)$/.exec(entry)
         return match ? {name: match[1], code: match[2], message: match[3]} : undefined
     }
     const theirs = error(expected), ours = error(actual)
-    //Bun refuses the RSA_PKCS1_PADDING of private decryption (CVE-2023-46809), Node.js 24 with implicit rejection takes it
-    if (ours?.message === 'RSA_PKCS1_PADDING is no longer supported for private decryption') return 'Bun PKCS#1 decryption'
     if (!theirs || !ours) return undefined
     //Bun's own checks of the arguments of its operations (its keys with its digests): their texts, their order
     if (theirs.code === 'ERR_INVALID_ARG_TYPE' && ours.code === 'ERR_INVALID_ARG_TYPE') {
         if (/must be of type ArrayBuffer, Buffer, TypedArray, DataView, string|"signature" argument must be of type string or an instance of ArrayBuffer/.test(ours.message)) return theirs.message.split('"')[1] === ours.message.split('"')[1] ? 'Bun argument message' : 'Bun argument order'
     }
+    //Bun's own errors, whose code is not an enumerable member (the members listed at the end of the message)
+    const members: RegExp = / \[[^\]]*\]$/
+    if (theirs.name === ours.name && theirs.code === ours.code && members.test(theirs.message) && theirs.message.replace(members, '') === ours.message.replace(members, '')) return 'Bun error members'
+    //Bun's Sign and Verify objects refuse the digests of variable length (SHAKE) when created; Node.js takes them and fails
+    //in sign() and verify(), with OpenSSL's malloc failure
+    if (theirs.code === 'ERR_OSSL_CRYPTO_MALLOC_FAILURE' && ours.code === 'ERR_CRYPTO_INVALID_DIGEST' && /^Invalid digest: shake/i.test(ours.message)) return 'Bun SHAKE Sign object'
     //OpenSSL's own failures without a code where BoringSSL names them
     if (theirs.code === 'undefined' && theirs.message === 'error:00000000:lib(0)::reason(0)') return 'OpenSSL without a code'
     //Bun's WebCrypto has no P-224
@@ -96,6 +100,7 @@ function runtimeDifference(expected: string, actual: string): string | undefined
             'ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE ERR_OSSL_EVP_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE': 'BoringSSL padding',
             'ERR_OSSL_EVP_INVALID_OPERATION ERR_OSSL_EVP_INVALID_OPERATION': 'BoringSSL message',
             'ERR_OSSL_UNSUPPORTED ERR_OSSL_PEM_NO_START_LINE': 'BoringSSL key data',
+            'ERR_OSSL_ASN1_WRONG_TAG ERR_OSSL_EVP_DECODE_ERROR': 'BoringSSL key data',
             'ERR_OSSL_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM': 'BoringSSL key type',
             'ERR_OSSL_EVP_PROVIDER_SIGNATURE_NOT_SUPPORTED ERR_OSSL_EVP_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE': 'BoringSSL key type'
         }
