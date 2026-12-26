@@ -33,6 +33,16 @@ run time, `resourcesPath()` from `lakutata` locates the application's resources,
 application. Installers are configured by `lakutata.installer` in the same file. See `lakutata package bundle`,
 `lakutata package exe` and `lakutata package installer` in the `@lakutata/cli` documentation.
 
+Each bundle is made for the runtime that runs it: the given Node.js version (`node`; by default, the one running the
+build), the Node.js of NW.js or of the mobile libnode, the Electron of the project, or the Bun of the executables. The
+built-in objects that the code uses and that runtime lacks are provided at the start of the bundle and of each of its
+scripts: core-js provides the ECMAScript and `URL` objects and methods that Node.js gained after 18.10,
+temporal-polyfill provides `Temporal`, and @petamoriken/float16 provides `Float16Array` (all MIT; their license texts
+are kept in the bundle). The runtime's own implementations are kept, with one exception: where `Temporal` is provided,
+`Intl.DateTimeFormat` becomes temporal-polyfill's, which also formats Temporal objects and formats dates as before. The
+`Float16Array` it provides is not one of the runtime's typed arrays (`ArrayBuffer.isView()` returns `false` for it):
+pass its `buffer` to APIs that expect a typed array. The result's `polyfills` lists what was provided.
+
 NW.js applications run in the NW.js version specified by their `lakutata.nwjs`. `nwjsReleases()` lists NW.js releases,
 `downloadNwjs()` downloads a runtime into the cache (verified against its release's checksums), and `stageNwjsApp()`
 builds the application for NW.js: its bundle for the Node.js of that NW.js, its native addons made to load in it

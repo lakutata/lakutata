@@ -222,7 +222,7 @@ jobs:
 
 ## 8. Electron 应用
 
-设置 `"runtime": "electron"` 后，安装包由 electron-builder 制作，项目需要安装 electron-builder 和 `electron`。主进程会被打包（不含 Electron 本身），主进程的原生插件和资源（`lakutata.resources`：渲染进程和预加载脚本，通过 `resourcesPath()` 读取）放入 Electron 的资源目录。`electron-react` 和 `electron-vue` 模板即采用这种配置。
+设置 `"runtime": "electron"` 后，安装包由 electron-builder 制作，项目需要安装 electron-builder 和 `electron`。主进程按项目的 Electron 所带的 Node.js 打包（不含 Electron 本身），主进程的原生插件和资源（`lakutata.resources`：渲染进程和预加载脚本，通过 `resourcesPath()` 读取）放入 Electron 的资源目录。`electron-react` 和 `electron-vue` 模板即采用这种配置。
 
 - **安装包**是 electron-builder 的目标：默认在 Linux 上为 `deb`，在 macOS 上为 `dmg`，在 Windows 上为 `nsis`（`linux.targets`、`mac.targets`、`win.targets`）。文件名取去掉作用域的包名。
 - **`electron`** 会合并到 electron-builder 的配置中：图标、文件关联、签名、更新等。`name`、`appId`、`productName`、描述、维护者、主页和许可证也会传给 electron-builder。

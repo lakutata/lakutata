@@ -43,6 +43,8 @@ node dist/greet.cjs
 | `--no-minify` | 不压缩（无论是否压缩，类名都会保留） |
 | `--node <version>` | 运行单文件包的 Node.js 版本（NW.js 0.70 为 `18.10`）：单文件包采用该版本支持的语法生成；默认为运行本工具的 Node.js 版本 |
 
+应用或其依赖用到更新版本的内置对象时，单文件包在该版本上同样可以运行。打包工具根据语法树找出代码用到的内置对象，并在单文件包和每个单独运行的脚本的开头补上该版本所缺对象的实现：Node.js 在 18.10 之后新增的 ECMAScript 和 `URL` 的对象和方法（`Array.prototype.toSorted`、`Object.groupBy`、`Promise.withResolvers`、`Set` 和迭代器的方法、`Uint8Array.fromBase64`、`RegExp.escape`、`Error.isError`、`Symbol.dispose` 和 `DisposableStack`、`URL.canParse` 等），以及 `Temporal` 和 `Float16Array`。运行时自带实现的，仍使用自带的实现。可执行文件按 Bun 缺少的内置对象处理，Electron 应用的主进程按其 Electron 缺少的处理，NW.js 应用和移动端应用按其运行的 Node.js 处理。唯一的例外是补上 `Temporal` 时的 `Intl.DateTimeFormat`：它换成 temporal-polyfill 的实现，也能格式化 Temporal 对象，格式化日期的结果与原来相同。补上的 `Float16Array` 不是运行时的类型化数组（`ArrayBuffer.isView()` 对它返回 `false`），需要类型化数组的 API，请传入它的 `buffer`。运行时才拼出的名称（`globalThis['Tem' + 'poral']`）和从字符串启动的 worker 的代码不在查找范围内。
+
 ## 3. 原生插件
 
 含有 `.node` 文件的包（better-sqlite3，以及工作区中由 [`lakutata add --native`](NativeAddons.md) 创建的插件），以及通过计算出的路径加载此类文件的包（sharp），无法打包进单文件包。这些包会被排除在外，按 `node_modules` 的结构放入 `dist/<name>.native/`，连同其在运行时加载的内容：

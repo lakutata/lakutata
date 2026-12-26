@@ -56,6 +56,19 @@ bundle runs from any directory.
 | `--no-minify` | Do not minify the bundle (class names are kept either way) |
 | `--node <version>` | The Node.js version that runs the bundle (`18.10` for NW.js 0.70): the bundle is written in the syntax that this version reads; by default, the version running the tool |
 
+The bundle also runs on that version when the application or its dependencies use built-in objects of a newer one. The
+builder reads the syntax tree to find the built-in objects the code uses, and adds, at the start of the bundle and of
+each script run on its own, implementations of those that version lacks: the objects and methods of ECMAScript and of
+`URL` that Node.js gained after 18.10 (`Array.prototype.toSorted`, `Object.groupBy`, `Promise.withResolvers`, the
+methods of `Set` and of the iterators, `Uint8Array.fromBase64`, `RegExp.escape`, `Error.isError`, `Symbol.dispose` and
+`DisposableStack`, `URL.canParse`…), `Temporal` and `Float16Array`. Where the runtime has an implementation of its own,
+that one is used. The same applies to the executables, for what Bun lacks; to the main process of Electron applications,
+for what their Electron lacks; and to NW.js and mobile applications, for the Node.js they run on. The one exception is
+`Intl.DateTimeFormat` where `Temporal` is added: it becomes temporal-polyfill's, which formats Temporal objects too and
+dates as before. The `Float16Array` it adds is not one of the runtime's typed arrays (`ArrayBuffer.isView()` returns
+`false` for it): pass its `buffer` to APIs that expect a typed array. A name built at run time (`globalThis['Tem' +
+'poral']`) and the code of a worker started from a string are not detected.
+
 ## 3. Native addons
 
 Packages holding `.node` files (better-sqlite3, the workspace addons made by

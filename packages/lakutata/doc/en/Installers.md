@@ -262,9 +262,9 @@ jobs:
 ## 8. Electron applications
 
 With `"runtime": "electron"`, the installers are built by electron-builder, which the project installs alongside
-`electron`. The main process is bundled (without Electron), and its native addons and resources (`lakutata.resources`:
-the renderer and the preload script, read through `resourcesPath()`) go into Electron's resources. The `electron-react`
-and `electron-vue` templates are configured this way.
+`electron`. The main process is bundled (without Electron) for the Node.js of the project's Electron, and its native
+addons and resources (`lakutata.resources`: the renderer and the preload script, read through `resourcesPath()`) go into
+Electron's resources. The `electron-react` and `electron-vue` templates are configured this way.
 
 - **The installers** are electron-builder targets: `deb` on Linux, `dmg` on macOS and `nsis` on Windows by default
   (`linux.targets`, `mac.targets`, `win.targets`). Their files are named after the package, without its scope.
