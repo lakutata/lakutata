@@ -233,6 +233,7 @@
     "Time",
     "URLBuilder",
     "UUID",
+    "XML",
     "YAML",
     "arrayToSet",
     "camelCase",

@@ -477,6 +477,31 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Bun 1.5.0
+
+The values and the text of `YAML`, `TOML` and `XML` follow Bun (https://github.com/oven-sh/bun), tag `bun-v1.5.0`:
+the writers of `YAML.stringify`, `TOML.stringify` and `XML.stringify` (`src/lib/helpers/YAML.ts`, `TOML.ts`, `XML.ts`)
+are ported from `src/runtime/api/YAMLObject.rs`, `TOMLObject.rs` and `XMLObject.rs`; the rules by which `YAML.parse`
+makes its values (the core schema, the tags, the merge keys, the aliases and their budget) and by which `XML.parse`
+shapes its compact object and node tree follow `src/parsers/yaml.rs` and `src/parsers/xml.rs`.
+
+Modifications: rewritten in TypeScript; `TOML.stringify` also writes `TOMLDateTime` and `bigint` values.
+
+Bun's `LICENSE.md`: "Bun itself is MIT-licensed."
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## smol-toml 1.9.1
 
 The reading of TOML documents by `TOML.parse`: `src/lib/helpers/TOML.ts`, from `src/parse.ts`, `src/struct.ts`,
