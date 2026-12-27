@@ -77,6 +77,23 @@ console.log([...mergeMap(new Map([['a', 1]]), new Map([['a', 2], ['b', 3]]))])
 //[['a', 2], ['b', 3]]
 ```
 
+```typescript
+import {BloomFilter, CuckooFilter} from 'lakutata/utils'
+
+//一百万个网址、误判率 1% 时约占 1.2 MB，与网址长短无关
+const crawled: BloomFilter = new BloomFilter({capacity: 1000000, errorRate: 0.01})
+crawled.add('https://example.com/')
+console.log(crawled.has('https://example.com/'), crawled.has('https://example.com/new'))
+//true false
+const online: CuckooFilter = new CuckooFilter({capacity: 10000})
+online.add('user-7')
+console.log(online.has('user-7'), online.delete('user-7'), online.has('user-7'))
+//true true false
+//两者都能保存为字节，再读回来
+console.log(BloomFilter.fromBytes(crawled.toBytes()).has('https://example.com/'))
+//true
+```
+
 ### HTML、正则表达式、终端和颜色
 
 ```typescript
@@ -333,6 +350,8 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 | `arrayToSet`、`setToArray` | 数组和集合之间的转换 |
 | `convertArrayLikeToIterable`、`convertArrayLikeToStream` | 以迭代或流的方式读取字符串、Buffer 或类型化数组中的元素 |
 | `Statistics`、`LinearRegression` | 数值的均值、分位数、偏差、回归、分布和随机抽样 |
+| `BloomFilter`、`BloomFilterOptions` | 布隆过滤器：紧凑的集合，判断一个元素是否可能加入过，误判率在创建时设定 |
+| `CuckooFilter`、`CuckooFilterOptions` | 布谷鸟过滤器：同类的紧凑集合，还能删除元素；装满后 `add()` 返回 `false` |
 
 ### 异步、进程和文件
 

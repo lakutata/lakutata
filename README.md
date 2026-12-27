@@ -81,7 +81,7 @@ Application.run(() => ({
 | [`@lakutata/core`](packages/core) | Applications, objects, dependency injection, DTO validation | yes |
 | [`@lakutata/entrypoint`](packages/entrypoint) | Controllers and their transports: HTTP, command line, service calls, schedules | yes |
 | [`@lakutata/logger`](packages/logger) | The logger (JSON lines compatible with pino) | yes |
-| [`@lakutata/utils`](packages/utils) | `Time` and helper functions | yes |
+| [`@lakutata/utils`](packages/utils) | `Time` and helper functions, data formats (YAML, TOML, XML, JSON5) and Bloom and cuckoo filters | yes |
 | [`@lakutata/orm`](packages/orm) | Databases on TypeORM, an embedded MongoDB, migrations | yes |
 | [`@lakutata/cache`](packages/cache) | A cache over memory, files, Redis, Memcache, MongoDB, SQLite, PostgreSQL or MySQL | yes |
 | [`@lakutata/mutex`](packages/mutex) | Locks shared between processes and instances | yes |

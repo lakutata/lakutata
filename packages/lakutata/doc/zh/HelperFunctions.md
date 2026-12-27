@@ -67,6 +67,8 @@ Application
 | `getObjectPropertyPaths`、`getObjectNestingDepth`、`isEmptyObject` | 对象叶子值的路径、嵌套深度、是否没有自有属性 |
 | `objectConstructor`、`objectPrototype`、`objectParentConstructor(s)`、`isSubclassOf` | 类及其祖先 |
 | `Statistics` | 数值的均值、分位数、偏差、回归、分布和随机抽样 |
+| `BloomFilter` | 紧凑的集合，判断一个元素是否可能加入过：加入过的元素一定答“是”，没加入过的元素有一定概率（创建时设定的误判率）也答“是”（误判率 1% 时每个元素约 1.2 字节）；不能删除元素 |
+| `CuckooFilter` | 同类的紧凑集合，还能删除元素（`delete()`）；至少能装下设定的容量，装满后 `add()` 返回 `false` |
 
 ```typescript
 import {camelCase, noCase, ObjectPath, sortArray, sortObject, templating, uniqueArray} from 'lakutata/utils'
@@ -104,6 +106,23 @@ console.log(stringWidth('古池や'), JSON.stringify(wrapAnsi('The quick brown f
 console.log(convertColor('rebeccapurple', 'hex'), convertColor('#f80', '{rgb}'))
 //#663399 {r: 255, g: 136, b: 0}
 console.log(deepMatch({customer: {country: 'GB'}}, {id: 7, customer: {name: 'Ada', country: 'GB'}}))
+//true
+```
+
+```typescript
+import {BloomFilter, CuckooFilter} from 'lakutata/utils'
+
+//一百万个网址、误判率 1% 时约占 1.2 MB，与网址长短无关
+const crawled: BloomFilter = new BloomFilter({capacity: 1000000, errorRate: 0.01})
+crawled.add('https://example.com/')
+console.log(crawled.has('https://example.com/'), crawled.has('https://example.com/new'))
+//true false
+const online: CuckooFilter = new CuckooFilter({capacity: 10000})
+online.add('user-7')
+console.log(online.has('user-7'), online.delete('user-7'), online.has('user-7'))
+//true true false
+//两者都能保存为字节，再读回来
+console.log(BloomFilter.fromBytes(crawled.toBytes()).has('https://example.com/'))
 //true
 ```
 

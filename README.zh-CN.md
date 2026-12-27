@@ -72,7 +72,7 @@ Application.run(() => ({
 | [`@lakutata/core`](packages/core) | 应用、对象、依赖注入、DTO 校验 | 是 |
 | [`@lakutata/entrypoint`](packages/entrypoint) | 控制器及其传输方式：HTTP、命令行、服务调用、定时任务 | 是 |
 | [`@lakutata/logger`](packages/logger) | 日志（与 pino 兼容的 JSON 行） | 是 |
-| [`@lakutata/utils`](packages/utils) | `Time` 和辅助函数 | 是 |
+| [`@lakutata/utils`](packages/utils) | `Time` 和辅助函数、数据格式（YAML、TOML、XML、JSON5）以及布隆过滤器和布谷鸟过滤器 | 是 |
 | [`@lakutata/orm`](packages/orm) | 基于 TypeORM 的数据库、内嵌的 MongoDB、迁移 | 是 |
 | [`@lakutata/cache`](packages/cache) | 缓存，存储可以是内存、文件、Redis、Memcache、MongoDB、SQLite、PostgreSQL 或 MySQL | 是 |
 | [`@lakutata/mutex`](packages/mutex) | 在进程和实例之间共享的锁 | 是 |

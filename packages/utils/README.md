@@ -83,6 +83,23 @@ console.log([...mergeMap(new Map([['a', 1]]), new Map([['a', 2], ['b', 3]]))])
 //[['a', 2], ['b', 3]]
 ```
 
+```typescript
+import {BloomFilter, CuckooFilter} from 'lakutata/utils'
+
+//About 1.2 MB for a million URLs at 1%, whatever their length
+const crawled: BloomFilter = new BloomFilter({capacity: 1000000, errorRate: 0.01})
+crawled.add('https://example.com/')
+console.log(crawled.has('https://example.com/'), crawled.has('https://example.com/new'))
+//true false
+const online: CuckooFilter = new CuckooFilter({capacity: 10000})
+online.add('user-7')
+console.log(online.has('user-7'), online.delete('user-7'), online.has('user-7'))
+//true true false
+//Both are saved and read back as bytes
+console.log(BloomFilter.fromBytes(crawled.toBytes()).has('https://example.com/'))
+//true
+```
+
 ### HTML, regular expressions, terminals and colors
 
 ```typescript
@@ -352,6 +369,8 @@ document every declaration, with examples.
 | `arrayToSet`, `setToArray` | Convert between an array and a set |
 | `convertArrayLikeToIterable`, `convertArrayLikeToStream` | Iterate or stream the items of a string, a buffer or a typed array |
 | `Statistics`, `LinearRegression` | Means, quantiles, deviations, regressions, distributions and random samples of numbers |
+| `BloomFilter`, `BloomFilterOptions` | A Bloom filter: a compact set telling whether an element may have been added, with a false positive rate set when it is created |
+| `CuckooFilter`, `CuckooFilterOptions` | A cuckoo filter: a compact set of the same kind from which elements can also be removed; once full, `add()` returns `false` |
 
 ### Async, process and files
 

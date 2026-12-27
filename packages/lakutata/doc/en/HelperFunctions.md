@@ -72,6 +72,8 @@ Application
 | `getObjectPropertyPaths`, `getObjectNestingDepth`, `isEmptyObject` | The paths to an object's leaf values, its depth, whether it has no own property |
 | `objectConstructor`, `objectPrototype`, `objectParentConstructor(s)`, `isSubclassOf` | Classes and their ancestors |
 | `Statistics` | Means, quantiles, deviations, regressions, distributions and random samples of numbers |
+| `BloomFilter` | A compact set that tells whether an element may have been added: it always answers yes for an element added, and answers yes for an element never added only with the probability set as its error rate (about 1.2 bytes per element at 1%); elements cannot be removed |
+| `CuckooFilter` | A compact set of the same kind from which elements can also be removed (`delete()`); it holds at least its capacity, and once full, `add()` returns `false` |
 
 ```typescript
 import {camelCase, noCase, ObjectPath, sortArray, sortObject, templating, uniqueArray} from 'lakutata/utils'
@@ -109,6 +111,23 @@ console.log(stringWidth('古池や'), JSON.stringify(wrapAnsi('The quick brown f
 console.log(convertColor('rebeccapurple', 'hex'), convertColor('#f80', '{rgb}'))
 //#663399 {r: 255, g: 136, b: 0}
 console.log(deepMatch({customer: {country: 'GB'}}, {id: 7, customer: {name: 'Ada', country: 'GB'}}))
+//true
+```
+
+```typescript
+import {BloomFilter, CuckooFilter} from 'lakutata/utils'
+
+//About 1.2 MB for a million URLs at 1%, whatever their length
+const crawled: BloomFilter = new BloomFilter({capacity: 1000000, errorRate: 0.01})
+crawled.add('https://example.com/')
+console.log(crawled.has('https://example.com/'), crawled.has('https://example.com/new'))
+//true false
+const online: CuckooFilter = new CuckooFilter({capacity: 10000})
+online.add('user-7')
+console.log(online.has('user-7'), online.delete('user-7'), online.has('user-7'))
+//true true false
+//Both are saved and read back as bytes
+console.log(BloomFilter.fromBytes(crawled.toBytes()).has('https://example.com/'))
 //true
 ```
 
