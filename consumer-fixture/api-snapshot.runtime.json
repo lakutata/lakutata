@@ -214,6 +214,8 @@
   ],
   "lakutata/utils": [
     "As",
+    "BloomFilter",
+    "CuckooFilter",
     "DevNull",
     "Glob",
     "GlobSync",
