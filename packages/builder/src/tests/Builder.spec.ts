@@ -236,10 +236,9 @@ console.log(JSON.stringify(out))
             const report: { differences: string[], counts: Record<string, number>, kept: boolean } = JSON.parse(execFileSync(result.file, [], {cwd: tmpdir(), env: {PATH: ''}, maxBuffer: 1 << 24}).toString())
             assert.deepStrictEqual(report.differences, [])
             //Each native used, by the inputs it gives the results of the JavaScript for
-            for (const name of ['escapeHTML', 'xxHash32', 'xxHash64', 'order', 'satisfies', 'JSON5']) assert.ok(report.counts[name] > 0, `${name}: ${JSON.stringify(report.counts)}`)
-            //UUID.v7 and which keep their JavaScript, so do the inputs Bun reads otherwise
-            assert.strictEqual(report.counts.randomUUIDv7, 0)
-            assert.strictEqual(report.counts.which, 0)
+            for (const name of ['escapeHTML', 'xxHash32', 'xxHash64', 'order', 'satisfies', 'JSON5', 'YAML.parse', 'YAML.stringify', 'TOML.stringify', 'XML.stringify']) assert.ok(report.counts[name] > 0, `${name}: ${JSON.stringify(report.counts)}`)
+            //UUID.v7, which and the readers of TOML and XML keep their JavaScript, so do the inputs Bun reads otherwise
+            for (const name of ['randomUUIDv7', 'which', 'TOML.parse', 'XML.parse']) assert.strictEqual(report.counts[name], 0, name)
             assert.ok(report.kept, 'a native called for an input kept to the JavaScript')
         } finally {
             rmSync(application, {recursive: true, force: true})

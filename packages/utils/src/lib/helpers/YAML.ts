@@ -1,6 +1,7 @@
 import {Composer} from '../../vendor/yaml/compose/composer.js'
 import {Parser} from '../../vendor/yaml/parse/parser.js'
 import {isAlias, isMap, isScalar, isSeq} from '../../vendor/yaml/nodes/identity.js'
+import {compiledBun} from './internal/BunNative.js'
 
 /**
  * YAML 1.2 read with the core schema and written back, with the values, the merges, the aliases and the text of
@@ -911,7 +912,17 @@ export class YAML {
      * ```
      */
     public static parse(text: string | ArrayBufferView | ArrayBuffer): any {
-        const values: unknown[] = new YAMLReader().read(textOf(text))
+        const source: string = textOf(text)
+        //Bun gives the same values, but for the tags written in full (!<...>) and the handles %TAG redefines; its errors
+        //are left to the reader, whose messages are these
+        if (compiledBun && !source.includes('!<') && !source.includes('%TAG')) {
+            try {
+                return compiledBun.YAML.parse(source)
+            } catch {
+                //Thrown below
+            }
+        }
+        const values: unknown[] = new YAMLReader().read(source)
         return values.length === 0 ? null : values.length === 1 ? values[0] : values
     }
 
@@ -968,6 +979,13 @@ export class YAML {
     public static stringify(value: unknown, replacer?: null, space?: string | number): string | undefined {
         if (isSkipped(value)) return undefined
         if (replacer !== undefined && replacer !== null) throw new TypeError('YAML.stringify does not support the replacer argument')
+        if (compiledBun) {
+            try {
+                return compiledBun.YAML.stringify(value, null, space)
+            } catch {
+                //Thrown below, with the errors of the writer
+            }
+        }
         return new YAMLWriter(space).write(value)
     }
 }

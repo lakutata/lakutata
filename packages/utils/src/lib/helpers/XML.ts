@@ -7,6 +7,8 @@
  * src/runtime/api/XMLObject.rs.
  */
 
+import {compiledBun} from './internal/BunNative.js'
+
 const NAME_START_CHAR: string = ':A-Z_a-z\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2FF}\\u{370}-\\u{37D}\\u{37F}-\\u{1FFF}\\u{200C}-\\u{200D}\\u{2070}-\\u{218F}\\u{2C00}-\\u{2FEF}\\u{3001}-\\u{D7FF}\\u{F900}-\\u{FDCF}\\u{FDF0}-\\u{FFFD}\\u{10000}-\\u{EFFFF}'
 const NAME_CHAR: string = `${NAME_START_CHAR}\\-.0-9\\u{B7}\\u{300}-\\u{36F}\\u{203F}-\\u{2040}`
 
@@ -1663,6 +1665,13 @@ export class XML {
     public static stringify(value: unknown, replacer?: null, space?: string | number): string | undefined {
         if (isSkipped(value)) return undefined
         if (replacer !== undefined && replacer !== null) throw new TypeError('XML.stringify does not support the replacer argument')
+        if (compiledBun) {
+            try {
+                return compiledBun.XML.stringify(value, null, space)
+            } catch {
+                //Thrown below, with the errors of the writer
+            }
+        }
         const root: unknown = unwrapBoxed(value)
         if (!isObject(root)) throw new TypeError('XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key')
         const writer: XMLWriter = new XMLWriter(space)

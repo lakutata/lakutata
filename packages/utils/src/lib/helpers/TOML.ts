@@ -6,6 +6,8 @@
  * writer follows src/runtime/api/TOMLObject.rs of Bun (MIT).
  */
 
+import {compiledBun} from './internal/BunNative.js'
+
 /**
  * The kind of a date or time of TOML
  */
@@ -1210,6 +1212,28 @@ function textOf(input: string | ArrayBufferView | ArrayBuffer): string {
 }
 
 /**
+ * Whether a value holds a `TOMLDateTime` or a `bigint`, which only the writer here writes
+ * @param value
+ * @param seen The objects already looked at (a circular structure ends there).
+ */
+function holdsOwnValues(value: unknown, seen: Set<object>): boolean {
+    const unwrapped: unknown = unwrapBoxed(value)
+    if (typeof unwrapped === 'bigint' || unwrapped instanceof TOMLDateTime) return true
+    if (unwrapped === null || typeof unwrapped !== 'object' || seen.has(unwrapped)) return false
+    seen.add(unwrapped)
+    if (Array.isArray(unwrapped)) {
+        for (let index: number = 0; index < unwrapped.length; index++) {
+            if (holdsOwnValues(unwrapped[index], seen)) return true
+        }
+        return false
+    }
+    for (const name of Object.keys(unwrapped)) {
+        if (holdsOwnValues((unwrapped as Record<string, unknown>)[name], seen)) return true
+    }
+    return false
+}
+
+/**
  * The options of `TOML.parse`
  */
 export interface TOMLParseOptions {
@@ -1306,6 +1330,14 @@ export class TOML {
         if (replacer !== undefined && replacer !== null) throw new TypeError('TOML.stringify does not support the replacer argument')
         const unwrapped: unknown = unwrapBoxed(value)
         if (!isTable(unwrapped)) throw new TypeError('TOML.stringify expects an object at the top level (a TOML document is a table)')
+        //Bun writes the same text, but a TOMLDateTime would be a table to it, and it refuses bigint values
+        if (compiledBun && !holdsOwnValues(unwrapped, new Set())) {
+            try {
+                return compiledBun.TOML.stringify(unwrapped)
+            } catch {
+                //Thrown below, with the errors of the writer
+            }
+        }
         return new TOMLWriter().write(unwrapped)
     }
 }

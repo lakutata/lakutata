@@ -15,6 +15,16 @@ export interface BunNatives {
     JSON5: {
         parse(text: string): unknown
     }
+    YAML: {
+        parse(text: string): unknown
+        stringify(value: unknown, replacer?: null, space?: unknown): string | undefined
+    }
+    TOML: {
+        stringify(value: unknown): string | undefined
+    }
+    XML: {
+        stringify(value: unknown, replacer?: null, space?: unknown): string | undefined
+    }
 }
 
 /**
