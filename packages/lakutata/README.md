@@ -14,7 +14,7 @@
 
 </div>
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 # lakutata
 

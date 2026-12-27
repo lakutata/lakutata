@@ -1,6 +1,6 @@
 # @lakutata/cli
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The command-line tool of the [Lakutata](https://github.com/lakutata/lakutata) framework.
 

@@ -1,6 +1,6 @@
 # @lakutata/grpc
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 gRPC for the Lakutata framework, written in TypeScript on top of the Node.js HTTP/2 module, with no native addon and no
 generated code. It provides a client (`GRPCConnection`: unix sockets, TCP, TLS and mutual TLS; unary, server-streaming

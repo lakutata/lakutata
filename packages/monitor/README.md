@@ -1,6 +1,6 @@
 # @lakutata/monitor
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The monitors of the Lakutata framework: components that measure the process's CPU usage, memory, event loop delay and
 utilization, and the duration of the HTTP requests it receives, using Node.js histograms in constant memory. Each one

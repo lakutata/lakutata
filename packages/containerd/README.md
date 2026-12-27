@@ -1,6 +1,6 @@
 # @lakutata/containerd
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The containerd component of the Lakutata framework. It manages the images, containers, CNI networks and named volumes of
 a [containerd](https://containerd.io) namespace by communicating directly with containerd's gRPC socket, without a

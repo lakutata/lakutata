@@ -1,6 +1,6 @@
 # @lakutata/core
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The core of the Lakutata framework: the IoC container and dependency injection, the object model (`BaseObject`,
 `Component`, `Provider`, `Application`) with its asynchronous construction and destruction, and schema validation

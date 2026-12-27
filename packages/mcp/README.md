@@ -1,6 +1,6 @@
 # @lakutata/mcp
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The MCP channel for the [Lakutata](https://github.com/lakutata/lakutata) framework. The
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is how AI applications (Claude Desktop, Claude Code,

@@ -1,6 +1,6 @@
 # @lakutata/netif
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Listen on a network interface instead of an address. In Node.js, `listen(port, host)` listens on an address: a
 management port's address changes (DHCP) or is not yet available when the machine starts, and listening on `0.0.0.0`

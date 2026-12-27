@@ -1,6 +1,6 @@
 # @lakutata/thermal-printer
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Thermal printers for the [Lakutata](https://github.com/lakutata/lakutata) framework. A manager component finds the
 printers (USB printers, the system's print queues, serial and Bluetooth ports) and opens them from definitions an

@@ -1,6 +1,6 @@
 # @lakutata/ldap
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 LDAP for the [Lakutata](https://www.npmjs.com/package/lakutata) framework. The `LDAPServer` component serves a directory
 from the application: its backends hold the entries (the `DirectoryBackend` keeps them in the application's database),

@@ -1,6 +1,6 @@
 # @lakutata/ldap-engine
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 LDAP for Node.js in TypeScript, part of the [Lakutata](https://github.com/lakutata/lakutata) framework, with no native
 code and no dependencies. It contains the protocol (LDAPv3 messages and their controls, DNs, search filters, schemas and

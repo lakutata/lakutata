@@ -1,6 +1,6 @@
 # @lakutata/thermal
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Thermal printing for Node.js: receipts, labels and wristbands written in HTML and CSS, rendered by a native addon into
 the printer's own dot grid, then encoded as ESC/POS, TSPL or ZPL commands. The rendering is both the print preview and

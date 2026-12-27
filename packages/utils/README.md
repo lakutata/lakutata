@@ -1,6 +1,6 @@
 # @lakutata/utils
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The utilities of the Lakutata framework. `Time` is a date and time in an IANA time zone, with a moment-style API
 (formatting, calendar arithmetic across daylight saving time changes, comparisons). The helpers, shared by the framework

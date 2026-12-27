@@ -1,6 +1,6 @@
 # @lakutata/webrtc
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 WebRTC for the [Lakutata](https://www.npmjs.com/package/lakutata) framework, written in TypeScript with no native code:
 it installs without a compiler and runs in Node.js, Electron's main process and Bun. It has two entry points:

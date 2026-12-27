@@ -1,6 +1,6 @@
 # @lakutata/barcode
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Barcodes and QR codes for the [Lakutata](https://github.com/lakutata/lakutata) framework: a component that generates
 them (PNG, SVG or pixels) and reads them from images, in a native addon built on [zint](https://zint.org.uk)

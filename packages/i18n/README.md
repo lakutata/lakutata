@@ -1,6 +1,6 @@
 # @lakutata/i18n
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The internationalization component of the Lakutata framework. It holds the application's messages for each language, by
 key, written in [ICU MessageFormat](https://unicode-org.github.io/icu/userguide/format_parse/messages/) and formatted

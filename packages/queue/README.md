@@ -1,6 +1,6 @@
 # @lakutata/queue
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Message queues for the [Lakutata](https://www.npmjs.com/package/lakutata) framework. The `Queue` component adds
 messages, and controller actions declared with `@QueueAction` process them through the `queueEntrypoint` adapter, with

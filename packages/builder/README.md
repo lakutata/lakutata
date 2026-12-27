@@ -1,6 +1,6 @@
 # @lakutata/builder
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The builder for Lakutata applications. The `package bundle`, `package exe` and `package installer` commands of
 `@lakutata/cli` use it, and a project's scripts can call it directly:

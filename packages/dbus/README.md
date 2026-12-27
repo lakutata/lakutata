@@ -1,6 +1,6 @@
 # @lakutata/dbus
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The D-Bus channel of the [Lakutata](https://github.com/lakutata/lakutata) framework. The application owns a service
 name on a bus (the system bus, the session bus or a private bus) and serves its controllers as interfaces of D-Bus

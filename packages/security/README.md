@@ -1,6 +1,6 @@
 # @lakutata/security
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The security toolkit of the Lakutata framework, built on `node:crypto`: password hashing with bcrypt or Argon2id
 (`PasswordHash`), message signatures with HMAC (`Mac`) and authenticated encryption (`Crypt`: AES-256-GCM by default,

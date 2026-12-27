@@ -122,9 +122,9 @@ const editLink = ({filePath}: {filePath: string}): string => {
         : filePath.startsWith('zh/guide/') ? `packages/lakutata/doc/zh/${filePath.slice(9)}`
             : example ? `packages/lakutata/doc/${example[1] ? 'zh' : 'en'}/examples/${example[2] === 'index.md' ? 'README.md' : example[2]}`
             : filePath.startsWith('packages/') && filePath !== 'packages/index.md' ? `packages/${filePath.slice(9).replace(/\.md$/, '')}/README.md`
-                : filePath.startsWith('zh/packages/') && filePath !== 'zh/packages/index.md' ? `packages/${filePath.slice(12).replace(/\.md$/, '')}/README.zh-CN.md`
+                : filePath.startsWith('zh/packages/') && filePath !== 'zh/packages/index.md' ? `packages/${filePath.slice(12).replace(/\.md$/, '')}/README_zh-CN.md`
                     : filePath === 'skill/index.md' ? 'plugins/lakutata/README.md'
-                        : filePath === 'zh/skill/index.md' ? 'plugins/lakutata/README.zh-CN.md'
+                        : filePath === 'zh/skill/index.md' ? 'plugins/lakutata/README_zh-CN.md'
                             : `website/src/${filePath}`
     return `https://github.com/lakutata/lakutata/edit/main/${source}`
 }
@@ -161,7 +161,7 @@ function sourceOf(page: string): string | undefined {
     const zh: boolean = page.startsWith('zh/')
     const path: string = zh ? page.slice(3) : page
     const language: string = zh ? 'zh' : 'en'
-    const readme: string = zh ? 'README.zh-CN.md' : 'README.md'
+    const readme: string = zh ? 'README_zh-CN.md' : 'README.md'
     if (path.startsWith('api/')) return undefined
     if (path.startsWith('guide/')) return `packages/lakutata/doc/${language}/${path.slice(6)}`
     if (path.startsWith('examples/')) return `packages/lakutata/doc/${language}/examples/${path === 'examples/index.md' ? 'README.md' : path.slice(9)}`

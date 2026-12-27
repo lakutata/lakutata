@@ -1,6 +1,6 @@
 # @lakutata/cache
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The cache component of the Lakutata framework: a key-value cache whose entries expire (TTLs are in milliseconds),
 with a cache-aside `wrap()` method that can refresh values in the background, and events. It is backed by one or more

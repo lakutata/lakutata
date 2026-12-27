@@ -1,6 +1,6 @@
 # @lakutata/logger
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The logger component of the Lakutata framework. It writes pino's log format (one JSON object per line) or readable
 lines, colored on a terminal, to stdout or any writable streams, buffering them for speed and flushing them when the

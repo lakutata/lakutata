@@ -7,7 +7,7 @@
 An IoC application framework for Node.js and TypeScript
 
 [Website](https://lakutata.com) · [Getting started](https://lakutata.com/guide/GettingStarted) ·
-[Examples](https://lakutata.com/examples/) · [API reference](https://lakutata.com/api/) · [中文](README.zh-CN.md)
+[Examples](https://lakutata.com/examples/) · [API reference](https://lakutata.com/api/) · [中文](README_zh-CN.md)
 
 ![npm](https://img.shields.io/npm/v/lakutata?logo=npm)
 ![node](https://img.shields.io/node/v/lakutata?logo=nodedotjs)

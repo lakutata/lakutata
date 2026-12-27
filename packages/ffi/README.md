@@ -1,6 +1,6 @@
 # @lakutata/ffi
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Native libraries for the [Lakutata](https://github.com/lakutata/lakutata) framework: C functions in `.so`, `.dylib` and
 `.dll` files called from Node.js, Electron's main process and Bun, without compiling anything. A library is declared

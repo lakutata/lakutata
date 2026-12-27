@@ -1,6 +1,6 @@
 # @lakutata/mongo-embedded
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 An embedded MongoDB for Node.js, used by the `mongo-embedded` databases of `lakutata/orm`. A database's collections live
 in one file in a directory (or in memory). SQLite stores them in a native addon, on a dedicated thread, and

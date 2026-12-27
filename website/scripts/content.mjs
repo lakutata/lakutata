@@ -1,6 +1,6 @@
 //The content of the website, generated from the repository before VitePress builds it: the logo, the guides of
 //packages/lakutata/doc (English and Chinese) and their examples, the READMEs of the published packages (README.md and
-//README.zh-CN.md, their relative links pointed to GitHub), the guides as plain Markdown with llms.txt, the Agent Skill
+//README_zh-CN.md, their relative links pointed to GitHub), the guides as plain Markdown with llms.txt, the Agent Skill
 //(its page and its zip) and the API reference of the subpaths of lakutata (TypeDoc, from the declarations of the built
 //packages: run `npm run build` at the root of the repository first), also under /zh/api/ with a Chinese note (its text
 //is the one of the declarations).
@@ -62,8 +62,8 @@ function examples() {
  * (the website has its own switch), the section of the README of the repository listing them
  */
 const PACKAGE_PAGES = [
-    {target: 'packages', readme: 'README.md', switch: /^English \| \[中文\]\(README\.zh-CN\.md\)\n\n/m, title: 'Packages', section: 'Packages', repository: 'README.md'},
-    {target: 'zh/packages', readme: 'README.zh-CN.md', switch: /^\[English\]\(README\.md\) \| 中文\n\n/m, title: '包列表', section: '包', repository: 'README.zh-CN.md'}
+    {target: 'packages', readme: 'README.md', switch: /^English \| \[中文\]\(README_zh-CN\.md\)\n\n/m, title: 'Packages', section: 'Packages', repository: 'README.md'},
+    {target: 'zh/packages', readme: 'README_zh-CN.md', switch: /^\[English\]\(README\.md\) \| 中文\n\n/m, title: '包列表', section: '包', repository: 'README_zh-CN.md'}
 ]
 
 /**

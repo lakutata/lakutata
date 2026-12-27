@@ -1,6 +1,6 @@
 # @lakutata/orm
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The ORM of the Lakutata framework, built on [TypeORM](https://typeorm.io) 1. It provides the `Database` component (a
 connection shared by the application), the `Database` provider (a dedicated connection), the entity decorators, the

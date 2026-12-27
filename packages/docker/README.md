@@ -1,6 +1,6 @@
 # @lakutata/docker
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The Docker component of the Lakutata framework. It drives a Docker daemon through the Docker Engine API, without the
 Docker CLI: it pulls, builds (with BuildKit), imports, exports, tags and pushes images; creates, runs and manages

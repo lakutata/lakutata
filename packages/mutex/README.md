@@ -1,6 +1,6 @@
 # @lakutata/mutex
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The lock component of the Lakutata framework: named locks that let one holder at a time do a piece of work. Depending on
 the driver (memory, lock files, Redis, PostgreSQL or MySQL), a lock is shared by the components in a process, by the

@@ -1,6 +1,6 @@
 # @lakutata/entrypoint
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The entrypoint of the Lakutata framework: controllers and their actions, served by transports. One controller method can
 be an HTTP route, a CLI command, a service action (called over HTTP, Socket.IO, JSON-RPC, gRPC, NATS, Electron IPC,

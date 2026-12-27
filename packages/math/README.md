@@ -1,6 +1,6 @@
 # @lakutata/math
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Mathematics for Node.js: formulas written the way they are on paper (`x^2 - 5x + 6`, `2(x + 1)`), expanded, factored,
 simplified, differentiated, solved and evaluated with exact numbers or with decimals of a chosen precision; limits, sums

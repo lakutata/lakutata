@@ -1,6 +1,6 @@
 # @lakutata/crypto-compat
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 The `node:crypto` algorithms that some runtimes lack, in JavaScript: Argon2 (`argon2`, `argon2Sync`), ChaCha20-Poly1305,
 ChaCha20, AES in the CCM, OCB, XTS and CFB modes, AES key wrap with and without padding, SM4, ARIA (with ARIA-GCM and

@@ -1,6 +1,6 @@
 # The lakutata skill
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Lakutata's official Agent Skill, for AI coding assistants. With it, an assistant that works on a Lakutata project checks
 which version the project runs, follows the framework's rules, avoids its pitfalls, and reads the right guide before

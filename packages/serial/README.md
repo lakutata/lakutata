@@ -1,6 +1,6 @@
 # @lakutata/serial
 
-English | [中文](README.zh-CN.md)
+English | [中文](README_zh-CN.md)
 
 Serial ports for Node.js, part of the [Lakutata](https://github.com/lakutata/lakutata) framework. You open a port as a
 stream, set its line (speed, data bits, parity, stop bits, flow control), read and set its modem lines, and list the

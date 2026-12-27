@@ -45,7 +45,7 @@ globalThis.__throws = async (where, statement, name, message) => {
     }
 }
 
-for (const file of ['README.md', 'README.zh-CN.md']) {
+for (const file of ['README.md', 'README_zh-CN.md']) {
     const text = readFileSync(join(root, file), 'utf8')
     const blocks = [...text.matchAll(/```typescript\n([\s\S]*?)```/g)]
     for (const block of blocks) {
