@@ -228,6 +228,8 @@
     "ObjectPath",
     "SemVer",
     "Statistics",
+    "TOML",
+    "TOMLDateTime",
     "Time",
     "URLBuilder",
     "UUID",

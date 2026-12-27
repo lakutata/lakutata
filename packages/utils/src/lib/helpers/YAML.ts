@@ -853,8 +853,8 @@ class YAMLWriter {
  */
 function textOf(input: string | ArrayBufferView | ArrayBuffer): string {
     if (typeof input === 'string') return input
-    if (input instanceof ArrayBuffer) return new TextDecoder().decode(input)
-    if (ArrayBuffer.isView(input)) return new TextDecoder().decode(new Uint8Array(input.buffer, input.byteOffset, input.byteLength))
+    if (input instanceof ArrayBuffer) return new TextDecoder('utf-8', {ignoreBOM: true}).decode(input)
+    if (ArrayBuffer.isView(input)) return new TextDecoder('utf-8', {ignoreBOM: true}).decode(new Uint8Array(input.buffer, input.byteOffset, input.byteLength))
     return String(input)
 }
 
