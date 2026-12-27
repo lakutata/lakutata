@@ -14,7 +14,7 @@
 //                                                                     outside the workspace (after npm install
 //                                                                     --ignore-scripts)
 
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {existsSync, readdirSync, readFileSync} from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -180,6 +180,65 @@ function npm(args, output = false) {
 }
 
 /**
+ * The most output of a package kept for its summary: the end of it, where the test runner lists the failing tests
+ */
+const KEPT_OUTPUT = 1 << 20
+
+/**
+ * Run npm, its output shown as it comes and kept (its end) for the summary of a failure; on Windows through the shell,
+ * the arguments quoted
+ * @param args
+ * @returns The status and the output.
+ */
+function npmShown(args) {
+    const windows = process.platform === 'win32'
+    const given = windows ? args.map((arg) => /^[\w@/.:-]+$/.test(arg) ? arg : `"${arg}"`) : args
+    return new Promise((resolve) => {
+        let output = ''
+        const child = spawn('npm', given, {cwd: ROOT, stdio: ['inherit', 'pipe', 'pipe'], shell: windows})
+        const keep = (stream) => (chunk) => {
+            stream.write(chunk)
+            output = (output + chunk.toString('utf8')).slice(-KEPT_OUTPUT)
+        }
+        child.stdout.on('data', keep(process.stdout))
+        child.stderr.on('data', keep(process.stderr))
+        child.on('error', (error) => resolve({status: 1, output: `${output}\n${error.message}`}))
+        child.on('close', (status) => resolve({status: status ?? 1, output: output}))
+    })
+}
+
+/**
+ * What a failed run of tests says of its failures: the list the test runner prints at its end (from "✖ failing
+ * tests:"), otherwise the last lines of its output
+ * @param output
+ */
+function failureSummary(output) {
+    //Without the colors of a terminal
+    // eslint-disable-next-line no-control-regex
+    const text = output.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '')
+    const start = text.lastIndexOf('✖ failing tests:')
+    //The lines npm adds after a failed script tell nothing more
+    const lines = (start >= 0 ? text.slice(start) : text).split('\n').filter((line) => !line.startsWith('npm error')).join('\n').trimEnd().split('\n')
+    return (start >= 0 ? lines.slice(0, 120) : lines.slice(-40)).join('\n')
+}
+
+/**
+ * Run the unit tests of packages, one after the other, their output shown as it comes; the failures are counted, not
+ * stopping the others, and summarized at the end with the failing tests of each package
+ * @param names
+ * @returns The packages whose tests failed, with the summary of their failures.
+ */
+async function runTests(names) {
+    const failed = []
+    for (const name of names) {
+        console.log(`\n› npm run ${TEST} -w ${name}`)
+        const {status, output} = await npmShown(['run', TEST, '-w', name])
+        if (status !== 0) failed.push({name: name, summary: failureSummary(output)})
+    }
+    return failed
+}
+
+/**
  * Run an npm script in packages, one after the other; the failures are counted, not stopping the others
  * @param script
  * @param names
@@ -208,8 +267,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         console.log(`addons=${JSON.stringify(addons)}`)
     } else if (command === 'test') {
         const names = args.includes('--all') ? testedPackages(packages) : testedPackages(packages, new Set(args))
-        const failed = runScript(TEST, names)
-        console.log(`\n${names.length - failed.length} of ${names.length} packages passed their unit tests${failed.length ? `; failed: ${failed.join(', ')}` : ''}`)
+        const failed = await runTests(names)
+        //The failures again at the end, where a terminal keeping only the end of the output still shows them
+        for (const {name, summary} of failed) console.log(`\n━━ ${name}\n${summary}`)
+        console.log(`\n${names.length - failed.length} of ${names.length} packages passed their unit tests${failed.length ? `; failed: ${failed.map(({name}) => name).join(', ')}` : ''}`)
         process.exit(failed.length ? 1 : 0)
     } else if (command === 'addons') {
         const failed = runScript(ADDON, addonPackages(packages, new Set(args)))
