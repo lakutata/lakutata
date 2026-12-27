@@ -1,6 +1,6 @@
 {
   "name": "lakutata",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "description": "An IoC application framework for Node.js and TypeScript: one programming model for web services, CLI tools, desktop (Electron, NW.js), mobile (React Native) and embedded applications.",
   "type": "module",
   "exports": {
@@ -386,7 +386,7 @@
     "@lakutata/logger": "3.4.1",
     "@lakutata/monitor": "3.4.1",
     "@lakutata/mutex": "3.4.1",
-    "@lakutata/orm": "3.4.1",
+    "@lakutata/orm": "3.4.2",
     "@lakutata/queue": "3.4.1",
     "@lakutata/security": "3.4.1",
     "@lakutata/utils": "3.4.1"
