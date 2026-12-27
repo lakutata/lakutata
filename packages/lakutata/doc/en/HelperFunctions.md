@@ -1,11 +1,11 @@
 # Lakutata Helper Functions
 
 `lakutata/utils` (package `@lakutata/utils`) exports the helpers the framework and its applications share: strings,
-objects, arrays and sets, hashes, checksums and encodings, UUIDs, versions and data formats, compression, IP addresses,
-globs, statistics, and `Time` (see [Time](Time.md)). They are plain functions and classes with no dependencies: import
-them wherever they are needed, inside an application or not; nothing needs to be registered. Each helper is available
-on every runtime lakutata supports. The `@lakutata/utils` README and each helper's type declarations provide the
-details, including the errors they throw.
+objects, arrays and sets, hashes, checksums and encodings, UUIDs, versions and data formats (such as JSON5, YAML, TOML
+and XML), compression, IP addresses, globs, statistics, and `Time` (see [Time](Time.md)). They are plain functions and
+classes with no dependencies: import them wherever they are needed, inside an application or not; nothing needs to be
+registered. Each helper is available on every runtime lakutata supports. The `@lakutata/utils` README and each helper's
+type declarations provide the details, including the errors they throw.
 
 ```typescript
 import {Application, Component, Time} from 'lakutata'
@@ -156,6 +156,9 @@ console.log(first < UUID.v7())
 | `JSONC` | `parse` for JSON with comments and trailing commas, as `tsconfig.json` files are written |
 | `JSONL` | `parse` and `stringify` for JSON Lines, and `parser()` for text that arrives in chunks (from a socket or a child process) |
 | `parseEnv(content)` | The variables of a `.env` file, parsed as Node.js parses them; `process.env` is not changed |
+| `YAML` | `parse`, `parseAll` and `stringify` for YAML 1.2 (core schema), with anchors, aliases and merge keys (`<<`); `parse` gives an array for a text with several documents, `parseAll` always gives one |
+| `TOML` | `parse` and `stringify` for TOML 1.1; dates and times are `TOMLDateTime` values, which keep their offset and all digits of fractional seconds; with `{bigint: true}`, integers beyond the safe integer range are read as `bigint` values (otherwise they are refused) |
+| `XML` | `parse` and `stringify` for XML 1.0: `parse` gives a compact object (`{item: {'@id': '7', '#text': 'Book'}}`) or, with `{compact: false}`, a node tree in document order, and `stringify` writes either. The document must be well-formed; internal entities are expanded, and external entities are never read |
 
 ```typescript
 import {JSON5, JSONC, JSONL, type JSONLParser, parseEnv, SemVer} from 'lakutata/utils'
@@ -174,6 +177,34 @@ console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
 //[{id: 1}] [{id: 2}] []
 console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
 //{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+On every runtime, `YAML`, `TOML` and `XML` parse and write as `Bun.YAML`, `Bun.TOML` and `Bun.XML` do.
+
+```typescript
+import {TOML, type TOMLDateTime, XML, YAML} from 'lakutata/utils'
+
+const compose: any = YAML.parse(`
+x-defaults: &defaults
+  restart: always
+services:
+  web:
+    <<: *defaults
+    ports: ["8080:80"]
+`)
+console.log(compose.services.web)
+//{restart: 'always', ports: ['8080:80']}
+console.log(YAML.stringify({name: 'app', replicas: 2}, null, 2))
+//name: app
+//replicas: 2
+const cargo: any = TOML.parse('[package]\nname = "app"\nreleased = 2024-05-01')
+const released: TOMLDateTime = cargo.package.released
+console.log(cargo.package.name, released.kind, released.toString())
+//app local-date 2024-05-01
+console.log(XML.parse('<item id="7">Book</item>'))
+//{item: {'@id': '7', '#text': 'Book'}}
+console.log(XML.stringify({item: {'@id': 7, '#text': 'Book'}}))
+//<item id="7">Book</item>
 ```
 
 ## 5. Compression

@@ -5,9 +5,9 @@ English | [中文](README.zh-CN.md)
 The utilities of the Lakutata framework. `Time` is a date and time in an IANA time zone, with a moment-style API
 (formatting, calendar arithmetic across daylight saving time changes, comparisons). The helpers, shared by the framework
 and its applications, cover strings and terminal text, objects, arrays and sets, hashes, checksums and encodings, UUIDs,
-versions and data formats (SemVer, JSON5, JSONC, JSON Lines, `.env` files), Zstandard compression, IP addresses, globs
-and statistics. They are plain functions and classes that can be used anywhere, inside an application or not, and
-are available on every runtime lakutata supports. The umbrella package `lakutata` re-exports them as
+versions and data formats (SemVer, JSON5, JSONC, JSON Lines, YAML, TOML, XML, `.env` files), Zstandard compression, IP
+addresses, globs and statistics. They are plain functions and classes that can be used anywhere, inside an application
+or not, and are available on every runtime lakutata supports. The umbrella package `lakutata` re-exports them as
 `lakutata/utils`, and also exports `Time` from `lakutata` itself.
 
 ## Installation
@@ -149,6 +149,30 @@ console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
 //[{id: 1}] [{id: 2}] []
 console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
 //{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+```typescript
+import {TOML, type TOMLDateTime, XML, YAML} from 'lakutata/utils'
+
+//YAML 1.2: anchors, aliases and merge keys
+console.log(YAML.parse('defaults: &d {restart: always}\nweb: {<<: *d, port: 80}').web)
+//{restart: 'always', port: 80}
+console.log(YAML.stringify({name: 'app', replicas: 2}, null, 2))
+//name: app
+//replicas: 2
+//TOML 1.1: dates and times as TOMLDateTime values
+const released: TOMLDateTime = TOML.parse('released = 1979-05-27T00:32:00-07:00').released
+console.log(released.kind, released.offset, released.toDate().toISOString())
+//offset-date-time -07:00 1979-05-27T07:32:00.000Z
+console.log(TOML.stringify({package: {name: 'app', version: '1.0.0'}}))
+//[package]
+//name = "app"
+//version = "1.0.0"
+//XML 1.0: a compact object or a node tree
+console.log(XML.parse('<item id="7">Book</item>'), XML.parse('<p>a<b>x</b></p>', {compact: false}).children)
+//{item: {'@id': '7', '#text': 'Book'}} ['a', {name: 'b', attributes: {}, children: ['x']}]
+console.log(XML.stringify({item: {'@id': 7, '#text': 'Book'}}))
+//<item id="7">Book</item>
 ```
 
 ### Compression
@@ -368,6 +392,9 @@ document every declaration, with examples.
 | `JSONC` | Parse JSON with comments and trailing commas (`tsconfig.json`) |
 | `JSONL`, `JSONLParser` | Parse and write JSON Lines, also in chunks as they arrive |
 | `parseEnv` | The variables of a `.env` file, parsed as Node.js parses them |
+| `YAML` | Parse and write YAML 1.2 (the core schema, anchors, aliases and merge keys), as `Bun.YAML` does |
+| `TOML`, `TOMLDateTime`, `TOMLDateTimeKind`, `TOMLParseOptions` | Parse and write TOML 1.1, as `Bun.TOML` does; dates and times keep their offset and all digits of fractional seconds |
+| `XML`, `XMLNode`, `XMLParseOptions` | Parse well-formed XML 1.0 into the compact object or the node tree of `Bun.XML`, and write either back |
 | `zstdCompress`, `zstdDecompress`, `zstdCompressSync`, `zstdDecompressSync` | Compress data with Zstandard into a single frame that any zstd decoder can read, and decompress zstd data |
 
 ### Type guards

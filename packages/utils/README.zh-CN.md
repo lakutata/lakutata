@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-Lakutata 框架的工具集。`Time` 是带 IANA 时区的日期时间，提供类似 moment 的 API（格式化、跨越夏令时切换的日历运算、比较）。辅助函数由框架及其应用共用，涵盖字符串和终端文本、对象、数组和集合、哈希、校验和与编码、UUID、版本号和数据格式（SemVer、JSON5、JSONC、JSON Lines、`.env` 文件）、Zstandard 压缩、IP 地址、glob 和统计。这些辅助函数是普通的函数和类，无论是否在应用中，都可以在任何地方使用，并且在 lakutata 支持的所有运行时上都可用。`lakutata` 包通过 `lakutata/utils` 重新导出这些工具，`lakutata` 本身也导出 `Time`。
+Lakutata 框架的工具集。`Time` 是带 IANA 时区的日期时间，提供类似 moment 的 API（格式化、跨越夏令时切换的日历运算、比较）。辅助函数由框架及其应用共用，涵盖字符串和终端文本、对象、数组和集合、哈希、校验和与编码、UUID、版本号和数据格式（SemVer、JSON5、JSONC、JSON Lines、YAML、TOML、XML、`.env` 文件）、Zstandard 压缩、IP 地址、glob 和统计。这些辅助函数是普通的函数和类，无论是否在应用中，都可以在任何地方使用，并且在 lakutata 支持的所有运行时上都可用。`lakutata` 包通过 `lakutata/utils` 重新导出这些工具，`lakutata` 本身也导出 `Time`。
 
 ## 安装
 
@@ -143,6 +143,30 @@ console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
 //[{id: 1}] [{id: 2}] []
 console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
 //{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+```typescript
+import {TOML, type TOMLDateTime, XML, YAML} from 'lakutata/utils'
+
+//YAML 1.2：锚点、别名和合并键
+console.log(YAML.parse('defaults: &d {restart: always}\nweb: {<<: *d, port: 80}').web)
+//{restart: 'always', port: 80}
+console.log(YAML.stringify({name: 'app', replicas: 2}, null, 2))
+//name: app
+//replicas: 2
+//TOML 1.1：日期和时间是 TOMLDateTime 值
+const released: TOMLDateTime = TOML.parse('released = 1979-05-27T00:32:00-07:00').released
+console.log(released.kind, released.offset, released.toDate().toISOString())
+//offset-date-time -07:00 1979-05-27T07:32:00.000Z
+console.log(TOML.stringify({package: {name: 'app', version: '1.0.0'}}))
+//[package]
+//name = "app"
+//version = "1.0.0"
+//XML 1.0：紧凑对象或节点树
+console.log(XML.parse('<item id="7">Book</item>'), XML.parse('<p>a<b>x</b></p>', {compact: false}).children)
+//{item: {'@id': '7', '#text': 'Book'}} ['a', {name: 'b', attributes: {}, children: ['x']}]
+console.log(XML.stringify({item: {'@id': 7, '#text': 'Book'}}))
+//<item id="7">Book</item>
 ```
 
 ### 压缩
@@ -349,6 +373,9 @@ console.log(start.isBetween('2024-03-01', '2024-03-31', null, '[]'), Time.max(st
 | `JSONC` | 解析带注释和尾随逗号的 JSON（`tsconfig.json`） |
 | `JSONL`、`JSONLParser` | 解析和写出 JSON Lines，也可以在分块到达时逐块解析 |
 | `parseEnv` | 按 Node.js 的规则解析 `.env` 文件中的变量 |
+| `YAML` | 解析和写出 YAML 1.2（核心 schema、锚点、别名和合并键），结果与 `Bun.YAML` 相同 |
+| `TOML`、`TOMLDateTime`、`TOMLDateTimeKind`、`TOMLParseOptions` | 解析和写出 TOML 1.1，结果与 `Bun.TOML` 相同；日期和时间保留时区偏移和小数秒的每一位 |
+| `XML`、`XMLNode`、`XMLParseOptions` | 将格式良好的 XML 1.0 解析为 `Bun.XML` 的紧凑对象或节点树，并可将这两种结构写回 XML |
 | `zstdCompress`、`zstdDecompress`、`zstdCompressSync`、`zstdDecompressSync` | 用 Zstandard 将数据压缩为任何 zstd 解码器都能读取的帧，以及解压 zstd 数据 |
 
 ### 类型判断

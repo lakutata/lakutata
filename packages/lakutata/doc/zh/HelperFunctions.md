@@ -1,6 +1,6 @@
 # Lakutata 辅助函数
 
-`lakutata/utils`（`@lakutata/utils` 包）导出框架及其应用共用的辅助工具：字符串、对象、数组和集合、哈希、校验和与编码、UUID、版本号和数据格式、压缩、IP 地址、glob、统计，以及 `Time`（见[时间（Time）](Time.md)）。这些工具是没有依赖的普通函数和类，在需要的地方直接导入即可；无论是否在应用中，都无需注册。每个函数在 lakutata 支持的所有运行时上都可用。更多细节以及各函数抛出的错误见 `@lakutata/utils` 的 README 和各函数的类型声明。
+`lakutata/utils`（`@lakutata/utils` 包）导出框架及其应用共用的辅助工具：字符串、对象、数组和集合、哈希、校验和与编码、UUID、版本号和数据格式（JSON5、YAML、TOML、XML 等）、压缩、IP 地址、glob、统计，以及 `Time`（见[时间（Time）](Time.md)）。这些工具是没有依赖的普通函数和类，在需要的地方直接导入即可；无论是否在应用中，都无需注册。每个函数在 lakutata 支持的所有运行时上都可用。更多细节以及各函数抛出的错误见 `@lakutata/utils` 的 README 和各函数的类型声明。
 
 ```typescript
 import {Application, Component, Time} from 'lakutata'
@@ -151,6 +151,9 @@ console.log(first < UUID.v7())
 | `JSONC` | 带注释和尾随逗号的 JSON 的 `parse`，即 `tsconfig.json` 的写法 |
 | `JSONL` | JSON Lines 的 `parse` 和 `stringify`，以及 `parser()`，用于分块到达的文本（来自套接字或子进程） |
 | `parseEnv(content)` | 按 Node.js 的规则解析 `.env` 文件中的变量；不修改 `process.env` |
+| `YAML` | YAML 1.2（核心 schema）的 `parse`、`parseAll` 和 `stringify`，支持锚点、别名和合并键（`<<`）；文本含多个文档时，`parse` 返回数组，`parseAll` 总是返回数组 |
+| `TOML` | TOML 1.1 的 `parse` 和 `stringify`；日期和时间是 `TOMLDateTime` 值，保留时区偏移和小数秒的每一位；传入 `{bigint: true}` 时，超出安全整数范围的整数解析为 `bigint`（否则报错） |
+| `XML` | XML 1.0 的 `parse` 和 `stringify`：`parse` 解析为紧凑对象（`{item: {'@id': '7', '#text': 'Book'}}`），传入 `{compact: false}` 时解析为按文档顺序排列的节点树，`stringify` 可写出这两种结构；文档必须格式良好，内部实体会展开，外部实体一律不读取 |
 
 ```typescript
 import {JSON5, JSONC, JSONL, type JSONLParser, parseEnv, SemVer} from 'lakutata/utils'
@@ -169,6 +172,34 @@ console.log(parser.push('{"id":1}\n{"id"'), parser.push(':2}\n'), parser.end())
 //[{id: 1}] [{id: 2}] []
 console.log(parseEnv('PORT=8080\nGREETING="Hello\\nWorld" # two lines\n'))
 //{GREETING: 'Hello\nWorld', PORT: '8080'}
+```
+
+在所有运行时上，`YAML`、`TOML` 和 `XML` 的解析和生成结果都与 `Bun.YAML`、`Bun.TOML` 和 `Bun.XML` 相同。
+
+```typescript
+import {TOML, type TOMLDateTime, XML, YAML} from 'lakutata/utils'
+
+const compose: any = YAML.parse(`
+x-defaults: &defaults
+  restart: always
+services:
+  web:
+    <<: *defaults
+    ports: ["8080:80"]
+`)
+console.log(compose.services.web)
+//{restart: 'always', ports: ['8080:80']}
+console.log(YAML.stringify({name: 'app', replicas: 2}, null, 2))
+//name: app
+//replicas: 2
+const cargo: any = TOML.parse('[package]\nname = "app"\nreleased = 2024-05-01')
+const released: TOMLDateTime = cargo.package.released
+console.log(cargo.package.name, released.kind, released.toString())
+//app local-date 2024-05-01
+console.log(XML.parse('<item id="7">Book</item>'))
+//{item: {'@id': '7', '#text': 'Book'}}
+console.log(XML.stringify({item: {'@id': 7, '#text': 'Book'}}))
+//<item id="7">Book</item>
 ```
 
 ## 5. 压缩
