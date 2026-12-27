@@ -541,6 +541,6 @@ sudo systemctl restart telemetry
 
 ## 11. 下一步
 
-- 如需在重启后保留读数，可以将读数存入服务工作目录中的 SQLite 数据库，并使用相对路径（安装后，`readings.sqlite` 即为 `/var/lib/telemetry/readings.sqlite`），做法见[带数据库的 REST API](RestAPI.md)。该数据库的驱动 better-sqlite3 是原生插件，安装包会将其放在可执行文件旁边（见[打包](../Packaging.md)第 3 节）。
+- 如需在重启后保留读数，可以将读数存入服务工作目录中的 SQLite 数据库，并使用相对路径（安装后，`readings.sqlite` 即为 `/var/lib/telemetry/readings.sqlite`），做法见[带数据库的 REST API](RestAPI.md)。该数据库使用的类型 `sqlite` 基于运行时自带的 SQLite，可执行文件无需为此附带原生插件。
 - 如需将读数发送到服务器，可以在 `sample()` 中通过 [NATS](../NATS.md) 发布读数，或者将读数加入[队列](../Queue.md)。
 - 在 Linux 设备上，服务还可以与系统交互：通过 [D-Bus](../DBus.md) 调用系统服务，或者使用 [containerd](../ContainerdIntegration.md) 或 [Docker](../DockerIntegration.md) 运行容器。

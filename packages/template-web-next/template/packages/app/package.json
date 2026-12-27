@@ -7,13 +7,17 @@
   "private": true,
   "type": "module",
   "main": "build/App.js",
+  "bin": {
+    "{$APP_ID}": "build/App.js"
+  },
   "scripts": {
     "clean": "lakutata clean",
     "build": "tsc",
     "rebuild": "npm run clean && npm run build",
     "dev": "npm run rebuild && node build/App.js",
     "start": "node build/App.js",
-    "test": "node --test \"build/tests/**/*.spec.js\""
+    "test": "node --test \"build/tests/**/*.spec.js\"",
+    "package:exe": "lakutata package exe"
   },
   "dependencies": {
     "compression": "^1.8.1",

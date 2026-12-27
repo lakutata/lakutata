@@ -14,6 +14,7 @@ npm test               # build the packages and run their tests
 npm run build          # build the packages in the order of their dependencies (ui, then app)
 npm start              # start the built service: http://localhost:8080
 npm run version:patch  # give every package its next patch version
+npm run package:exe    # compile the service into an executable for this platform: dist/{$APP_ID}/{$APP_ID}
 npm run docker:build   # build the image {$APP_ID}:<version>
 DOCKER_REPOSITORY=registry.example.com/team/{$APP_ID} npm run docker:push   # build the image for linux/amd64 and push it
 ```
@@ -26,6 +27,12 @@ use top-level `await`.
 Results and errors alike are answered as `{errno, errMsg, data}`, errors with status 200. When the environment sets
 `API_TOKEN`, every request except those to `/health` must carry `Authorization: Bearer <API_TOKEN>`
 (`packages/app/src/middlewares/Authenticate.ts`). `/health` reports whether the process is responding.
+
+The image holds the service compiled into machine code by Bun: the build stage of the `Dockerfile` runs
+`npm run package:exe`, and the image is Alpine with the executable and what it loads, without Node.js or
+`node_modules`. The unprivileged user `app` runs it. A dependency whose native addon is built on the V8 API of Node.js
+(better-sqlite3, for example) fails the build, which names it; a SQLite database uses the type `sqlite`, which needs no
+package.
 
 Run `docker login <registry>` once before pushing; Docker keeps the credentials. Both scripts turn off the build
 attestations (`--provenance=false --sbom=false`): some registries, such as GitLab's, list a tag that carries them as

@@ -69,7 +69,7 @@ npm install lakutata express
 npm install --save-dev typescript @types/node @types/express @lakutata/cli
 ```
 
-`express` 是下文所用 HTTP 适配器的底层库。适配器和驱动都是可选依赖，仅在使用时安装：`fastify`，`commander` 和 `@inquirer/prompts`（命令行工具），`socket.io`，`ws`，数据库驱动（`pg`、`mysql2`、`better-sqlite3` 等），以及缓存存储（`redis` 等）。
+`express` 是下文所用 HTTP 适配器的底层库。适配器和驱动都是可选依赖，仅在使用时安装：`fastify`，`commander` 和 `@inquirer/prompts`（命令行工具），`socket.io`，`ws`，数据库驱动（`pg`、`mysql2`、`mongodb` 等），以及缓存存储（`redis` 等）。
 
 `tsconfig.json`：
 

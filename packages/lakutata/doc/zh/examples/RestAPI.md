@@ -15,12 +15,11 @@
 ```bash
 npx @lakutata/cli create --name tasks --template service --yes
 cd tasks
-npm install better-sqlite3 -w app
 rm packages/app/src/controllers/ExampleController.ts packages/app/src/dtos/GreetDTO.ts
 echo '*.sqlite' >> .gitignore
 ```
 
-项目是一个工作区，服务位于 `packages/app` 中（见[项目结构](../ProjectStructure.md)）。服务通过 `better-sqlite3` 驱动使用 SQLite，因此需要安装该驱动；[数据库驱动](../DatabaseDrivers.md)中的其他数据库用法相同，只是驱动和选项不同。此外，本例删除了模板中的示例控制器，并让 git 忽略数据库文件。
+项目是一个工作区，服务位于 `packages/app` 中（见[项目结构](../ProjectStructure.md)）。服务通过数据库类型 `sqlite` 使用 SQLite，即 Node.js 和 Bun 自带的 SQLite，无需安装驱动包；[数据库驱动](../DatabaseDrivers.md)中的其他数据库用法相同，只是驱动和选项不同。此外，本例删除了模板中的示例控制器，并让 git 忽略数据库文件。
 
 ## 2. 实体
 
@@ -253,7 +252,7 @@ export function config(port: number = Number(process.env.PORT ?? 8080), database
         mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
         components: {
             database: buildDatabaseOptions({
-                type: 'better-sqlite3',
+                type: 'sqlite',
                 database: database,
                 entities: [Task],
                 //随服务一起编译的迁移（build/migrations），连接数据库时运行

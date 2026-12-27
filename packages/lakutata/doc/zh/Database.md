@@ -79,7 +79,7 @@ Application
 
 | 选项 | 默认值 | 含义 |
 |---|---|---|
-| `type` | 必填 | 驱动：`'postgres'`、`'mysql'`、`'better-sqlite3'`…… |
+| `type` | 必填 | 驱动：`'postgres'`、`'mysql'`、`'sqlite'`…… |
 | `entities` | | 实体类、`EntitySchema`，或者编译后文件的 glob（`'build/entities/*.js'`） |
 | `synchronize` | `false` | 每次连接时按实体更新表结构。仅用于开发 |
 | `logging` | `false` | TypeORM 记录的内容：`true`，或者由 `'query'`、`'error'`、`'schema'`、`'warn'`、`'info'`、`'log'` 组成的列表 |

@@ -84,7 +84,7 @@ The options are TypeORM's own, passed to it unchanged. Each driver's options are
 
 | Option | Default | Meaning |
 |---|---|---|
-| `type` | Required | The driver: `'postgres'`, `'mysql'`, `'better-sqlite3'`… |
+| `type` | Required | The driver: `'postgres'`, `'mysql'`, `'sqlite'`… |
 | `entities` | | The entity classes, `EntitySchema`s, or globs of their compiled files (`'build/entities/*.js'`) |
 | `synchronize` | `false` | Update the tables from the entities each time the database connects. For development only |
 | `logging` | `false` | What TypeORM logs: `true`, or a list among `'query'`, `'error'`, `'schema'`, `'warn'`, `'info'`, `'log'` |

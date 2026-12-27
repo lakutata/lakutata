@@ -13,6 +13,7 @@ npm test               # build the packages and run their tests
 npm run build          # build the packages in the order of their dependencies (ui, then app)
 npm start              # start the built service: http://localhost:8080
 npm run version:patch  # give every package its next patch version
+npm run package:exe    # compile the service into an executable for this platform: dist/{$APP_ID}/{$APP_ID}
 npm run docker:build   # build the image {$APP_ID}:<version>
 DOCKER_REPOSITORY=registry.example.com/team/{$APP_ID} npm run docker:push   # build the image for linux/amd64 and push it
 ```
@@ -25,6 +26,12 @@ When the service is packed (`lakutata package exe`, the installers), the standal
 (`packages/ui/.next/standalone`) is among its resources, declared with `"code": true` in `packages/app/package.json`.
 In the executable, the scripts of that build are compiled into machine code with the service; its copy among the
 resources holds the files the server reads (its manifests, the files of the pages).
+
+The image holds the service compiled into machine code by Bun: the build stage of the `Dockerfile` runs
+`npm run package:exe`, and the image is Alpine with the executable and what it loads, without Node.js or
+`node_modules`. The unprivileged user `app` runs it. A dependency whose native addon is built on the V8 API of Node.js
+(better-sqlite3, for example) fails the build, which names it; a SQLite database uses the type `sqlite`, which needs no
+package.
 
 Run `docker login <registry>` once before pushing; Docker keeps the credentials. Both scripts turn off the build
 attestations (`--provenance=false --sbom=false`): some registries, such as GitLab's, list a tag that carries them as

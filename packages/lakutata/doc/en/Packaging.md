@@ -7,7 +7,7 @@ A compiled application can be shipped without its `node_modules`, in three forms
 - **installers**: system packages (deb, rpm, pkg, msi…) that install the executable, put its program in the PATH and can
   register it as a service ([Installers](Installers.md)).
 
-A service is often deployed as a container image instead: see section 7.
+A service is often deployed as a container image, which holds its executable (section 7).
 
 `lakutata package bundle`, `package exe` and `package installer` build them with `@lakutata/builder`, which the project
 installs (`npm install --save-dev @lakutata/builder`; templates that pack their application already include it).
@@ -202,7 +202,7 @@ platforms are the 64-bit ones: macOS (x64, arm64), Windows (x64, arm64), and Lin
   Windows executables. macOS executables are signed ad hoc. Windows executables are not signed: sign them (signtool)
   before distributing them.
 
-A service deployed to the cloud usually runs on Node.js in a container image instead (section 7).
+The container images of the `service` and `web-*` templates hold the executable of the service (section 7).
 
 ## 6. At run time
 
@@ -269,7 +269,43 @@ LAKUTATA_ENV_FILE=/etc/greet.env ./greet
 
 ## 7. Container images
 
-The `service` and `web-*` templates have a `Dockerfile` and two scripts in the `package.json` at the project root:
+The `service` and `web-*` templates have a `Dockerfile` that builds the image from the executable of the application
+(section 5): its build stage installs the dependencies and runs `npm run package:exe`, and the image holds the directory
+of the executable on Alpine, without Node.js or `node_modules`. In a project named `shop`:
+
+```dockerfile
+# The build: the dependencies and the sources, compiled into machine code by Bun (npm run package:exe): dist/shop
+# holds the executable and what it loads
+FROM node:22-alpine AS build
+WORKDIR /project
+COPY . .
+RUN npm ci --no-audit --no-fund && npm run package:exe
+
+# The image: the executable, without Node.js, run by an unprivileged user; it needs the C++ library of the system
+FROM alpine:3
+RUN apk add --no-cache libstdc++ && adduser -D -H app
+ENV NODE_ENV=production PORT=8080
+COPY --from=build --chown=app:app /project/dist/shop /app
+WORKDIR /app
+USER app
+EXPOSE 8080
+# Whether the process answers: the dependencies (database, message broker) are not part of it, the service stays up
+# while they recover
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:$PORT/health" || exit 1
+CMD ["/app/shop"]
+```
+
+- The executable is named after the project, by the `bin` of `packages/app/package.json`. The `package:exe` script of
+  the project root makes it for the machine it runs on, in `dist/shop/`, as the build stage does in the container.
+- The executable has the native addons of the dependencies in `native/` (section 5). A dependency that compiles its addon
+  when it is installed needs the build tools in the build stage: add `RUN apk add --no-cache python3 make g++` before
+  `npm ci`. A dependency whose addon is built on the V8 API of Node.js fails the build, which names it (section 5).
+- The executables built on Alpine use musl and need the system's `libstdc++`, which the image installs.
+- The health check calls `/health` on the port set by `PORT`, with Alpine's `wget`.
+- The user `app` owns `/app`, the working directory, and runs the executable.
+
+The `package.json` at the project root has two scripts that build the image:
 
 ```json
 {

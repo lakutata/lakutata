@@ -2,8 +2,5 @@
   "scripts": {
     "package:host": "npm run build && npm run package -w app -- --outdir ../../dist/installer",
     "package:linux": "docker buildx build --file Dockerfile.installer --output type=local,dest=dist/installer ."
-  },
-  "devDependencies": {
-    "@lakutata/builder": "^{$LAKUTATA_VERSION}"
   }
 }

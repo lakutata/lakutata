@@ -85,7 +85,7 @@ npm install --save-dev typescript @types/node @types/express @lakutata/cli
 
 `express` is the library behind the HTTP adapter used below. Adapters and drivers are optional dependencies, installed
 only when they are used: `fastify`, `commander` and `@inquirer/prompts` (command-line tools), `socket.io`, `ws`,
-database drivers (`pg`, `mysql2`, `better-sqlite3`…) and cache stores (`redis`…).
+database drivers (`pg`, `mysql2`, `mongodb`…) and cache stores (`redis`…).
 
 `tsconfig.json`:
 

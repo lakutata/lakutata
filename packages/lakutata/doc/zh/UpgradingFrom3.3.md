@@ -1,6 +1,6 @@
 # 从 Lakutata 3.3 升级
 
-本页说明如何将基于 Lakutata 3.3（3.3.0 至 3.3.4）的项目升级到之后的 3.x 版本：需要同时升级的包、已经去掉的打包选项，以及如何让由 `web-next` 和 `web-nuxt` 模板创建的项目用上模板的新功能。应用本身的代码不需要修改。
+本页说明如何将基于 Lakutata 3.3（3.3.0 至 3.3.4）的项目升级到之后的 3.x 版本：需要同时升级的包、已经去掉的打包选项，以及如何让由模板创建的项目用上模板的新功能（`web-next` 和 `web-nuxt` 模板，以及 `service` 和 `web-*` 模板的容器镜像）。应用本身的代码不需要修改。
 
 Lakutata 2.x 的项目请参阅[从 Lakutata 2.x 升级](UpgradingFrom2.md)，1.x 的项目请参阅[从 Lakutata 1.x 升级](UpgradingFrom1.md)。
 
@@ -17,7 +17,7 @@ npm install --save-dev @lakutata/cli@latest @lakutata/builder@latest
 
 ## 2. 由 Bun 编译的可执行文件，以及去掉的打包选项
 
-所有可执行文件都由 Bun 编译为机器码，其中不再嵌入 Node.js。因此，由 `lakutata package exe` 打包的应用，以及由 `lakutata package installer` 以运行时 `node`（默认）打包的应用，改为在 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API）上运行，而不是在 Node.js 上运行：请对照 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility) 检查应用，并在发布前运行一次可执行文件（见[打包](Packaging.md)第 5 节）。Bun 随 `@lakutata/builder` 一起安装（打包工具的可选依赖），因此项目不再需要 `bun` 包。单文件包，以及以容器镜像部署的服务（模板的 `Dockerfile`），仍由 Node.js 运行。
+所有可执行文件都由 Bun 编译为机器码，其中不再嵌入 Node.js。因此，由 `lakutata package exe` 打包的应用，以及由 `lakutata package installer` 以运行时 `node`（默认）打包的应用，改为在 Bun（JavaScriptCore，以及 Bun 自身实现的 Node.js API）上运行，而不是在 Node.js 上运行：请对照 [Bun 的兼容性说明](https://bun.com/docs/compiler/compatibility) 检查应用，并在发布前运行一次可执行文件（见[打包](Packaging.md)第 5 节）。Bun 随 `@lakutata/builder` 一起安装（打包工具的可选依赖），因此项目不再需要 `bun` 包。单文件包仍由 Node.js 运行；模板的容器镜像中是可执行文件（见第 7 节）。
 
 | 以前 | 现在 |
 |---|---|
@@ -110,7 +110,17 @@ npm install --save-dev @lakutata/cli@latest @lakutata/builder@latest
 
 打包为可执行文件且使用 better-sqlite3 的应用需要这一步，对其他应用是可选的。数据库类型 `sqlite` 使用运行时自带的 SQLite：Node.js 22.13 及以上版本的 `node:sqlite`，以及 Bun 的 `bun:sqlite`。它不需要安装驱动包，读写的数据库文件与 `better-sqlite3` 相同；可执行文件加载不了 better-sqlite3，因此应使用这个类型（见[数据库驱动](DatabaseDrivers.md)）。缓存的 SQLite 存储在没有安装 better-sqlite3 时使用 `node:sqlite`。
 
-## 7. 检查升级结果
+## 7. `service` 和 `web-*` 模板的容器镜像
+
+这些模板的 `Dockerfile` 用服务的可执行文件构建镜像，镜像中没有 Node.js（见[打包](Packaging.md)第 7 节）。由这些模板创建的项目，无论基于 3.3 还是 3.4，都可以按以下方式改用这种镜像：
+
+- 打包指南第 7 节中的 `Dockerfile`（换成项目的名称），并在 `.dockerignore` 中加入 `**/dist`；
+- 在 `packages/app/package.json` 中加入以项目命名可执行文件的 `bin`（`"bin": {"shop": "build/App.js"}`）和脚本 `"package:exe": "lakutata package exe"`；
+- 在项目根目录的 `package.json` 中加入脚本 `"package:exe": "npm run build && npm run package:exe -w app -- --outdir ../../dist"`，并在开发依赖中加入与 `@lakutata/cli` 版本相同的 `@lakutata/builder`。
+
+这样，服务改为在 Bun 上运行：第 2 节同样适用于它；如果它使用 better-sqlite3，第 6 节也适用。保留原有 `Dockerfile` 的项目，其镜像中仍由 Node.js 运行服务。
+
+## 8. 检查升级结果
 
 - `npm run build` 和项目的测试通过。
 - 按发布时的方式打包应用（`npm run package`、`lakutata package exe` 或 `lakutata package installer`），并在其他目录中运行打包结果：可执行文件在 Bun 上运行，而不是在 Node.js 上运行；打包后的应用读取没有随它打包的 glob 时会抛出错误。

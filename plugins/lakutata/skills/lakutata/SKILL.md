@@ -108,6 +108,7 @@ installed guide it names describes the feature: an older release may not have it
 | Need | Use | Not |
 |---|---|---|
 | A database, SQLite included | `buildDatabaseOptions()` with the entities and repositories of `lakutata/orm` (`Database.md`) | `better-sqlite3`, `pg` or `mysql2` imported in a component |
+| A SQLite file | `type: 'sqlite'`, the SQLite built into Node.js 22.13+ and Bun: nothing installed, and it also works in executables (`DatabaseDrivers.md`) | `type: 'better-sqlite3'` and the `better-sqlite3` package, unless the file is encrypted, the runtime has no built-in SQLite (Node.js before 22.13) or the application is a mobile one |
 | Password hashes (bcrypt or Argon2id) | `PasswordHash` from `lakutata/provider/passwordHash` (`Security.md`) | `bcrypt`, `argon2`, `crypto.scrypt` |
 | CSRF tokens; cookies | `generateCSRFToken()`/`verifyCSRFToken()`; `parseCookie()`/`serializeCookie()` from `lakutata/security` (`Security.md`) | `csurf`, `csrf-csrf`; `cookie` |
 | Signatures with key pairs, key agreement, SM2/SM3/SM4, ChaCha20-Poly1305 | `sign()`/`verifySignature()`, `deriveSharedKey()`, `encryptBySM2()`, `hash()`, `encryptByKey(data, key, {algorithm})` from `lakutata/security` (`Security.md`), which work in Bun and Electron too | `sm-crypto`, `elliptic`, `tweetnacl`; `node:crypto` for an algorithm Bun or Electron lacks |
@@ -176,7 +177,7 @@ Separate packages, installed when they are needed (the table of guides says what
 
 The packages with native code (`barcode`, `netif`, `thermal`, `serial`, `math`, `mongo-embedded`) compile it when they
 are installed, which needs Python 3 and a C++ compiler. The adapters and drivers need their library installed
-(`express`, `fastify`, `commander`, `socket.io`, `ws`, `pg`, `mysql2`, `better-sqlite3`, `ioredis`…): they are optional
+(`express`, `fastify`, `commander`, `socket.io`, `ws`, `pg`, `mysql2`, `ioredis`…): they are optional
 peer dependencies, of `lakutata` or of the package that uses them.
 
 ## An application

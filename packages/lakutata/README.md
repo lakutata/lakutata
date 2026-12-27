@@ -55,7 +55,7 @@ Keep `include`: the published options also compile JavaScript files (`allowJs`),
 configuration file in the project root (`eslint.config.js`, `vite.config.ts`).
 
 Transports and integrations rely on optional peer dependencies, which you install only when you use them: `express` or
-`fastify`, `commander`, `socket.io`, `ws`, database drivers (`pg`, `mysql2`, `better-sqlite3`…) and cache stores
+`fastify`, `commander`, `socket.io`, `ws`, database drivers (`pg`, `mysql2`, `mongodb`…) and cache stores
 (`redis`…). Each package's README lists its own.
 
 ## Usage

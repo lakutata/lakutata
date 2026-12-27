@@ -47,8 +47,8 @@
 | `lakutata/adapter/commander` | `commander`（12 到 15）；提示输入需要 `@inquirer/prompts`（7 或 8） |
 | `lakutata/adapter/socket.io` | `socket.io` 4 |
 | 基于 WebSocket 的 `lakutata/adapter/jsonrpc` | `ws` 8 |
-| 某种数据库 `type` | `pg`、`mysql2`（3.15.3+）、`better-sqlite3` 12（取代 `sqlite3`）、`mongodb` 7、`mssql` 12、`oracledb`、`sql.js` 等 |
-| 某种缓存存储 | `redis`（4 或 5）或 `@redis/client`、`memjs`、`mongodb`、`mysql2`、`pg`、`better-sqlite3`（2.x 中 SQLite 存储使用的是 `sqlite3`） |
+| 某种数据库 `type` | `pg`、`mysql2`（3.15.3+）、`mongodb` 7、`mssql` 12、`oracledb`、`sql.js` 等；`sqlite` 在 Node.js 22.13+ 和 Bun 上无需安装任何包（不再使用 `sqlite3`；更早的 Node.js 上使用 `better-sqlite3` 12） |
+| 某种缓存存储 | `redis`（4 或 5）或 `@redis/client`、`memjs`、`mongodb`、`mysql2`、`pg`；SQLite 存储在 Node.js 22.13+ 和 Bun 上无需安装任何包（2.x 中使用的是 `sqlite3`；更早的 Node.js 上使用 `better-sqlite3`） |
 | NATS、D-Bus | `@lakutata/nats`、`@lakutata/dbus`，使用与 `lakutata` 相同的次版本（其 peer 依赖只接受该次版本） |
 
 - **按第 3 节的表格改名**，然后构建。改名的函数均没有别名，因此编译器会报告每一个遗留的导入。之后再逐条检查第 4 节，编译器不会报告其中的变化。
@@ -93,9 +93,9 @@ ORM 从 TypeORM 0.3.24 升级到 TypeORM 1.1.2，其源码已并入 `@lakutata/o
 
 | 2.x | 3.x |
 |---|---|
-| `type: 'sqlite'`（驱动 `sqlite3`） | `type: 'better-sqlite3'`（驱动 `better-sqlite3`） |
+| `type: 'sqlite'`（驱动 `sqlite3`） | `type: 'sqlite'`，使用 Node.js 22.13+ 和 Bun 自带的 SQLite，无需驱动；更早的 Node.js 上使用 `type: 'better-sqlite3'` |
 | `PostgresConnectionOptions`、`MysqlConnectionOptions` 等 | `PostgresDataSourceOptions`、`MysqlDataSourceOptions` 等（旧名称为已弃用的别名） |
-| `SqliteConnectionOptions` | `BetterSqlite3DataSourceOptions` |
+| `SqliteConnectionOptions` | `SqliteDataSourceOptions`（`better-sqlite3` 对应 `BetterSqlite3DataSourceOptions`） |
 | `AbstractRepository` | 已移除：使用 `Repository`，或者 `repository.extend({...})` |
 | `relations: ['author']`、`select: ['id']` | `relations: {author: true}`、`select: {id: true}` |
 | `import {In} from 'typeorm'` | `import {In} from 'lakutata/orm'`：另行安装的 `typeorm` 包会成为另一份副本 |
@@ -225,6 +225,6 @@ MODE=production npm start           # 查看启动日志，然后按 Ctrl+C：on
 - 必填选项写成 `process.env.X || ''` 会导致启动失败；写成 `|| undefined` 才会使用默认值。
 - 名为 `startup`、`launched`、`beforeDestroy` 或 `acceptsOption` 的成员现在会被框架调用。
 - 决定运行模式的是部署环境的 `NODE_ENV`，而不是 `mode` 选项。
-- 2.x 的 SQLite 文件用 `type: 'better-sqlite3'` 打开。`better-sqlite3` 是针对某个 Node.js 版本构建的原生插件，因此 Electron 应用需要针对其所用 Electron 构建的版本。
+- 2.x 的 SQLite 文件用 `type: 'sqlite'` 打开，不再需要 `sqlite3`。在 22.13 之前的 Node.js 上，则用 `type: 'better-sqlite3'` 打开；`better-sqlite3` 是针对某个 Node.js 版本构建的原生插件，因此 Electron 应用需要针对其所用 Electron 构建的版本。
 - 2.x 为超过 72 字节的密码生成的哈希已无法通过校验，请为这些用户安排密码重置。
 - 用 `statusCode === 500` 判断访问被拒绝、或者比较 `err === 'AccessDenyException'` 的代码将不再匹配，请改为比较 `errno`。

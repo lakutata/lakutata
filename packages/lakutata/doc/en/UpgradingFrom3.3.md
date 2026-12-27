@@ -2,7 +2,8 @@
 
 This guide describes how to upgrade a project built on Lakutata 3.3 (3.3.0 to 3.3.4) to a later 3.x release: the
 packages to upgrade together, the removed packaging options, and the changes that bring the new features of the
-`web-next` and `web-nuxt` templates to projects created from them. The application code itself does not change.
+templates to projects created from them (the `web-next` and `web-nuxt` templates, and the container images of the
+`service` and `web-*` templates). The application code itself does not change.
 
 A project on Lakutata 2.x follows [Upgrading from Lakutata 2.x](UpgradingFrom2.md), and one on 1.x follows
 [Upgrading from Lakutata 1.x](UpgradingFrom1.md).
@@ -29,8 +30,8 @@ Bun compiles every executable into machine code; Node.js is no longer embedded i
 (JavaScriptCore, with Bun's implementation of the Node.js APIs) instead of Node.js: check it against
 [Bun's compatibility notes](https://bun.com/docs/compiler/compatibility) and run the executable before distributing it
 ([Packaging](Packaging.md), section 5). Bun is installed with `@lakutata/builder` (its optional dependencies), so the
-project's `bun` package is no longer needed. A bundle, and a service deployed in a container image (the `Dockerfile` of
-the templates), still run on Node.js.
+project's `bun` package is no longer needed. A bundle still runs on Node.js; the container images of
+the templates hold the executable (section 7).
 
 | Before | Now |
 |---|---|
@@ -144,7 +145,23 @@ The database type `sqlite` uses the SQLite built into the runtime: `node:sqlite`
 it is the type to use in executables, which cannot load better-sqlite3 ([Database drivers](DatabaseDrivers.md)). The SQLite store of the cache uses `node:sqlite` when better-sqlite3 is not
 installed.
 
-## 7. Checking the upgrade
+## 7. The container images of the `service` and `web-*` templates
+
+The `Dockerfile` of these templates builds the image from the executable of the service, without Node.js
+([Packaging](Packaging.md), section 7). To move a project created from one of them, on 3.3 or on 3.4, to this image,
+change:
+
+- the `Dockerfile` of section 7 of the packaging guide, with the name of the project, and `**/dist` in `.dockerignore`;
+- in `packages/app/package.json`, a `bin` that names the executable after the project (`"bin": {"shop": "build/App.js"}`)
+  and the script `"package:exe": "lakutata package exe"`;
+- in the `package.json` of the project root, the script
+  `"package:exe": "npm run build && npm run package:exe -w app -- --outdir ../../dist"`, and `@lakutata/builder` in the
+  development dependencies, at the version of `@lakutata/cli`.
+
+The service then runs on Bun: section 2 applies to it, and section 6 when it uses better-sqlite3. A project that keeps
+its `Dockerfile` keeps running on Node.js in its image.
+
+## 8. Checking the upgrade
 
 - `npm run build` and the tests of the project pass.
 - Pack the application as it is distributed (`npm run package`, `lakutata package exe` or `lakutata package installer`)

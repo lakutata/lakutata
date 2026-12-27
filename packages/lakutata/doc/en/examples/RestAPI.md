@@ -18,15 +18,14 @@ controller, and tests.
 ```bash
 npx @lakutata/cli create --name tasks --template service --yes
 cd tasks
-npm install better-sqlite3 -w app
 rm packages/app/src/controllers/ExampleController.ts packages/app/src/dtos/GreetDTO.ts
 echo '*.sqlite' >> .gitignore
 ```
 
 The project is a workspace whose service is `packages/app` ([Project Structure](../ProjectStructure.md)). The service
-uses SQLite through the `better-sqlite3` driver, installed here; any other database listed in [Database
-Drivers](../DatabaseDrivers.md) works the same way, with its own driver and options. The template's example controller
-is removed, and the database file is kept out of git.
+uses SQLite through the database type `sqlite`, the SQLite built into Node.js and Bun, which needs no driver package;
+any other database listed in [Database Drivers](../DatabaseDrivers.md) works the same way, with its own driver and
+options. The template's example controller is removed, and the database file is kept out of git.
 
 ## 2. The entity
 
@@ -269,7 +268,7 @@ export function config(port: number = Number(process.env.PORT ?? 8080), database
         mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
         components: {
             database: buildDatabaseOptions({
-                type: 'better-sqlite3',
+                type: 'sqlite',
                 database: database,
                 entities: [Task],
                 //The migrations compiled with the service (build/migrations), run when it connects

@@ -592,8 +592,8 @@ working directory.
 
 - To keep the readings across restarts, store them in a SQLite database in the service's working directory, with a
   relative path (once installed, `readings.sqlite` is `/var/lib/telemetry/readings.sqlite`), as in [A REST API with a
-  database](RestAPI.md). Its driver, better-sqlite3, is a native addon, which the installers ship next to the executable
-  ([Packaging](../Packaging.md), section 3).
+  database](RestAPI.md). Its database type, `sqlite`, uses the SQLite built into the runtime: the executable needs no
+  native addon for it.
 - To send the readings to a server, publish them from `sample()` over [NATS](../NATS.md), or add them to a
   [queue](../Queue.md).
 - On a Linux device, the service can also work with the system: call system services over [D-Bus](../DBus.md), or run

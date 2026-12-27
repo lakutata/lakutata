@@ -63,8 +63,8 @@ that the project declares and the installed one. There is no upgrade command: th
 | `lakutata/adapter/commander` | `commander` (12 to 15); `@inquirer/prompts` (7 or 8) for the prompts |
 | `lakutata/adapter/socket.io` | `socket.io` 4 |
 | `lakutata/adapter/jsonrpc` over WebSocket | `ws` 8 |
-| A database `type` | `pg`, `mysql2` (3.15.3+), `better-sqlite3` 12 (instead of `sqlite3`), `mongodb` 7, `mssql` 12, `oracledb`, `sql.js`… |
-| A cache store | `redis` (4 or 5) or `@redis/client`, `memjs`, `mongodb`, `mysql2`, `pg`, `better-sqlite3` (the SQLite store used `sqlite3` in 2.x) |
+| A database `type` | `pg`, `mysql2` (3.15.3+), `mongodb` 7, `mssql` 12, `oracledb`, `sql.js`…; nothing for `sqlite` on Node.js 22.13+ and Bun (`sqlite3` is no longer used; `better-sqlite3` 12 on an older Node.js) |
+| A cache store | `redis` (4 or 5) or `@redis/client`, `memjs`, `mongodb`, `mysql2`, `pg`; nothing for the SQLite store on Node.js 22.13+ and Bun (it used `sqlite3` in 2.x; `better-sqlite3` on an older Node.js) |
 | NATS, D-Bus | `@lakutata/nats`, `@lakutata/dbus`, in the same minor version as `lakutata` (their peer dependencies accept that minor version only) |
 
 - **Rename** using the tables in section 3, then build: none of the renamed functions has an alias, so the compiler
@@ -123,9 +123,9 @@ package):
 
 | 2.x | 3.x |
 |---|---|
-| `type: 'sqlite'` (driver `sqlite3`) | `type: 'better-sqlite3'` (driver `better-sqlite3`) |
+| `type: 'sqlite'` (driver `sqlite3`) | `type: 'sqlite'`, the SQLite built into Node.js 22.13+ and Bun, without a driver; `type: 'better-sqlite3'` on an older Node.js |
 | `PostgresConnectionOptions`, `MysqlConnectionOptions`… | `PostgresDataSourceOptions`, `MysqlDataSourceOptions`… (the old names are deprecated aliases) |
-| `SqliteConnectionOptions` | `BetterSqlite3DataSourceOptions` |
+| `SqliteConnectionOptions` | `SqliteDataSourceOptions` (`BetterSqlite3DataSourceOptions` for `better-sqlite3`) |
 | `AbstractRepository` | Removed: a `Repository`, or `repository.extend({...})` |
 | `relations: ['author']`, `select: ['id']` | `relations: {author: true}`, `select: {id: true}` |
 | `import {In} from 'typeorm'` | `import {In} from 'lakutata/orm'`: a `typeorm` package would be another copy |
@@ -315,8 +315,9 @@ MODE=production npm start           # the launch log, then Ctrl+C: onDone runs, 
 - With `process.env.X || ''` for a required option, the launch fails; `|| undefined` lets the default apply.
 - A member named `startup`, `launched`, `beforeDestroy` or `acceptsOption` is now called by the framework.
 - The deployment's `NODE_ENV`, not the `mode` option, determines the mode.
-- 2.x SQLite files open with `type: 'better-sqlite3'`. `better-sqlite3` is a native addon built for one version of
-  Node.js: an Electron application needs the build made for its Electron version.
+- 2.x SQLite files open with `type: 'sqlite'`, without `sqlite3`. On a Node.js before 22.13 they open with
+  `type: 'better-sqlite3'`, a native addon built for one version of Node.js: an Electron application needs the build made
+  for its Electron version.
 - Hashes that 2.x created from passwords longer than 72 bytes no longer validate: plan a password reset for those users.
 - Code that checks `statusCode === 500` for a denied access, or compares `err === 'AccessDenyException'`, no longer
   matches: compare the `errno`.

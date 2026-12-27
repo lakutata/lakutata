@@ -133,7 +133,7 @@ The common connection options (the TypeORM documentation describes each driver's
 
 | Option | What it sets |
 |---|---|
-| `type` | The driver: `'postgres'`, `'mysql'`, `'better-sqlite3'`… |
+| `type` | The driver: `'postgres'`, `'mysql'`, `'sqlite'`… |
 | `url` or `host`, `port`, `username`, `password`, `database` | The server and the database |
 | `schema` | The PostgreSQL schema of the tables (by default the server's `search_path`, usually `public`) |
 | `entities` | The entity classes, `EntitySchema`s, or glob paths to their compiled files (`'build/entities/*.js'`) |

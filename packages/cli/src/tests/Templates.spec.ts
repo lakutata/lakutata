@@ -225,8 +225,10 @@ async function serveFromExecutable(project: string, assets: (page: string) => Pa
     if (resources) assert.match(made.output, /Resources next to the executable: ui/)
     else assert.doesNotMatch(made.output, /Resources/)
     //The code of the application in the executable, no script next to it
-    if (!resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, 'app')).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
-    const file: string = path.join(project, 'packages', 'app', outdir, 'app', process.platform === 'win32' ? 'app.exe' : 'app')
+    //The executable named after the project (the bin of the app)
+    const [name] = Object.keys(JSON.parse(readFileSync(path.join(project, 'packages', 'app', 'package.json'), 'utf8')).bin)
+    if (!resources) assert.deepStrictEqual(filesUnder(path.join(project, 'packages', 'app', outdir, name)).filter((file: string): boolean => /\.[cm]?js$/.test(file)), [])
+    const file: string = path.join(project, 'packages', 'app', outdir, name, process.platform === 'win32' ? `${name}.exe` : name)
     const executable: string = path.join(served.prepare?.(path.dirname(file)) || path.dirname(file), path.basename(file))
     const port: number = 20000 + Math.floor(Math.random() * 5000)
     const child = spawn(executable, [], {cwd: tmpdir(), env: {...process.env, PORT: String(port), NODE_ENV: 'production'}, stdio: 'ignore'})
@@ -469,7 +471,14 @@ describe('The templates of the repository', (): void => {
     it('creates a service whose workspace builds and passes its tests', async (): Promise<void> => {
         const project: string = await create('service', 'Orders')
         assert.ok(existsSync(path.join(project, '.dockerignore')))
-        assert.ok(existsSync(path.join(project, 'Dockerfile')))
+        //The image holds the executable of the service, named after the project, without Node.js
+        const dockerfile: string = readFileSync(path.join(project, 'Dockerfile'), 'utf8')
+        assert.match(dockerfile, /RUN npm ci --no-audit --no-fund && npm run package:exe\n/)
+        assert.match(dockerfile, /COPY --from=build --chown=app:app \/project\/dist\/orders \/app\n/)
+        assert.match(dockerfile, /CMD \["\/app\/orders"\]\n$/)
+        assert.doesNotMatch(dockerfile, /\{\$APP_|CMD \["node"/)
+        assert.strictEqual(JSON.parse(readFileSync(path.join(project, 'package.json'), 'utf8')).scripts['package:exe'], 'npm run build && npm run package:exe -w app -- --outdir ../../dist')
+        assert.deepStrictEqual(JSON.parse(readFileSync(path.join(project, 'packages', 'app', 'package.json'), 'utf8')).bin, {orders: 'build/App.js'})
         assert.doesNotMatch(readFileSync(path.join(project, 'packages', 'app', 'src', 'config', 'Config.ts'), 'utf8'), /\{\$APP_/)
         install(project, ['express', 'compression', '@types/express', '@types/compression', '@types/node'])
         //The scripts of the workspace: its packages built in order, then tested

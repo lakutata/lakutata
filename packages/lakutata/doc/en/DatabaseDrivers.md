@@ -23,10 +23,13 @@ your database alongside it.
 npm install lakutata pg
 ```
 
-SQLite files use `sqlite` (the SQLite built into Node.js and Bun) or `better-sqlite3`, and `sqljs` where neither runs. TypeORM also
-has drivers for JavaScript on mobile platforms (`capacitor`, `cordova`, `expo`, `nativescript`, `react-native`);
-Lakutata does not use them. Instead, a mobile application built from the `mobile-react` template runs the Lakutata
-application in Node.js, with the drivers in this guide (see [The mobile applications](#the-mobile-applications)).
+SQLite files use `sqlite`, the SQLite built into Node.js 22.13 and later and into Bun: nothing is installed for it, and
+it also works in the executables (`lakutata package exe`). Use `better-sqlite3` only for an encrypted file (`key`), on a
+runtime without a built-in SQLite (a Node.js before 22.13), and in the mobile applications ([The mobile
+applications](#the-mobile-applications)); `sqljs` runs where neither of them does. TypeORM also has drivers for
+JavaScript on mobile platforms (`capacitor`, `cordova`, `expo`, `nativescript`, `react-native`); Lakutata does not use
+them. Instead, a mobile application built from the `mobile-react` template runs the Lakutata application in Node.js,
+with the drivers in this guide (see [The mobile applications](#the-mobile-applications)).
 
 ## What applies to every driver
 

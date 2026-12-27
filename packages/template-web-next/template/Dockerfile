@@ -1,18 +1,20 @@
-# The build: the dependencies and the sources, compiled
+# The build: the dependencies and the sources, compiled into machine code by Bun (npm run package:exe): dist/{$APP_ID}
+# holds the executable and what it loads
 FROM node:22-alpine AS build
 WORKDIR /project
 COPY . .
-RUN npm ci --no-audit --no-fund && npm run build && npm prune --omit=dev
+RUN npm ci --no-audit --no-fund && npm run package:exe
 
-# The image: the compiled service and its production dependencies, run by an unprivileged user
-FROM node:22-alpine
+# The image: the executable, without Node.js, run by an unprivileged user; it needs the C++ library of the system
+FROM alpine:3
+RUN apk add --no-cache libstdc++ && adduser -D -H app
 ENV NODE_ENV=production PORT=8080
-WORKDIR /project
-COPY --from=build --chown=node:node /project /project
-USER node
+COPY --from=build --chown=app:app /project/dist/{$APP_ID} /app
+WORKDIR /app
+USER app
 EXPOSE 8080
 # Whether the process answers: the dependencies (database, message broker) are not part of it, the service stays up
 # while they recover
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-CMD ["node", "packages/app/build/App.js"]
+    CMD wget -q -O /dev/null "http://127.0.0.1:$PORT/health" || exit 1
+CMD ["/app/{$APP_ID}"]

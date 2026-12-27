@@ -22,7 +22,7 @@
 npm install lakutata pg
 ```
 
-SQLite 文件使用 `sqlite`（Node.js 和 Bun 自带的 SQLite）或 `better-sqlite3`；两者都无法运行的环境中使用 `sqljs`。TypeORM 还提供面向移动平台 JavaScript 环境的驱动（`capacitor`、`cordova`、`expo`、`nativescript`、`react-native`），Lakutata 不使用这些驱动。`mobile-react` 模板的手机应用在 Node.js 中运行 Lakutata 应用，使用的是本页介绍的驱动（见[手机应用](#手机应用)）。
+SQLite 文件使用 `sqlite`，即 Node.js 22.13 及以上版本和 Bun 自带的 SQLite：无需安装任何包，在可执行文件（`lakutata package exe`）中同样可用。仅在以下情况使用 `better-sqlite3`：加密的数据库文件（`key`）、没有自带 SQLite 的运行时（22.13 之前的 Node.js），以及手机应用（见[手机应用](#手机应用)）；两者都无法运行的环境中使用 `sqljs`。TypeORM 还提供面向移动平台 JavaScript 环境的驱动（`capacitor`、`cordova`、`expo`、`nativescript`、`react-native`），Lakutata 不使用这些驱动。`mobile-react` 模板的手机应用在 Node.js 中运行 Lakutata 应用，使用的是本页介绍的驱动（见[手机应用](#手机应用)）。
 
 ## 所有驱动通用的规则
 

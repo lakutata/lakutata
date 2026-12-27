@@ -44,7 +44,7 @@ npm install lakutata                      # 或者在已有项目中安装框架
 
 请保留 `include`：发布的选项也会编译 JavaScript 文件（`allowJs`），因此缺少该字段时，项目根目录下的配置文件（`eslint.config.js`、`vite.config.ts`）会导致构建失败。
 
-传输方式和各项集成所需的 peer 依赖均为可选，仅在使用时才需要安装：`express` 或 `fastify`、`commander`、`socket.io`、`ws`、数据库驱动（`pg`、`mysql2`、`better-sqlite3`……）以及缓存存储（`redis`……）。各个包的 README 列出了各自所需的依赖。
+传输方式和各项集成所需的 peer 依赖均为可选，仅在使用时才需要安装：`express` 或 `fastify`、`commander`、`socket.io`、`ws`、数据库驱动（`pg`、`mysql2`、`mongodb`……）以及缓存存储（`redis`……）。各个包的 README 列出了各自所需的依赖。
 
 ## 用法
 

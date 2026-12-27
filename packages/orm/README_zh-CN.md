@@ -107,7 +107,7 @@ Application
 
 | 选项 | 含义 |
 |---|---|
-| `type` | 驱动：`'postgres'`、`'mysql'`、`'better-sqlite3'`…… |
+| `type` | 驱动：`'postgres'`、`'mysql'`、`'sqlite'`…… |
 | `url` 或 `host`、`port`、`username`、`password`、`database` | 服务器和数据库 |
 | `schema` | 表所在的 PostgreSQL schema（默认取服务器的 `search_path`，通常是 `public`） |
 | `entities` | 实体类、`EntitySchema`，或者编译后文件的 glob（`'build/entities/*.js'`） |

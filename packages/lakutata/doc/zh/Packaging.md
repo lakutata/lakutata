@@ -6,7 +6,7 @@
 - **可执行文件**：由 Bun 编译为机器码的应用，无需安装 Node.js 即可运行；
 - **安装包**：系统的软件包（deb、rpm、pkg、msi 等），用于安装可执行文件、将程序加入 PATH，并可将程序注册为服务（见[安装包](Installers.md)）。
 
-服务也常以容器镜像的形式部署，见第 7 节。
+服务也常以容器镜像的形式部署，镜像中是服务的可执行文件（见第 7 节）。
 
 `lakutata package bundle`、`package exe` 和 `package installer` 借助 `@lakutata/builder` 生成上述三种形式，项目需要安装此构建器（`npm install --save-dev @lakutata/builder`；需要打包应用的模板已包含该依赖）。
 
@@ -129,7 +129,7 @@ Bun 将应用、它依赖的包以及应用单独运行的脚本（worker、子�
 - **环境**：`process.env.NODE_ENV` 在应用运行时读取，与 Node.js 中相同。可执行文件不会加载运行时所在目录中的 `.env` 和 `bunfig.toml`，请改用 `LAKUTATA_ENV_FILE`（第 6 节）。
 - **图标与签名**：`package.json` 中的 `lakutata.icon`（256 像素或更大的正方形 PNG）会用作 Windows 可执行文件的图标。macOS 的可执行文件使用临时签名（ad hoc）。Windows 的可执行文件没有签名，发布前请用 signtool 签名。
 
-部署到云端的服务通常改为在容器镜像中由 Node.js 运行（见第 7 节）。
+`service` 和 `web-*` 模板的容器镜像中是服务的可执行文件（见第 7 节）。
 
 ## 6. 运行时
 
@@ -185,7 +185,38 @@ LAKUTATA_ENV_FILE=/etc/greet.env ./greet
 
 ## 7. 容器镜像
 
-`service` 和 `web-*` 模板带有 `Dockerfile`，并在项目根目录的 `package.json` 中提供两个脚本：
+`service` 和 `web-*` 模板带有 `Dockerfile`，用应用的可执行文件（第 5 节）构建镜像：构建阶段安装依赖并运行 `npm run package:exe`，镜像以 Alpine 为基础，只包含可执行文件所在的目录，没有 Node.js，也没有 `node_modules`。以名为 `shop` 的项目为例：
+
+```dockerfile
+# The build: the dependencies and the sources, compiled into machine code by Bun (npm run package:exe): dist/shop
+# holds the executable and what it loads
+FROM node:22-alpine AS build
+WORKDIR /project
+COPY . .
+RUN npm ci --no-audit --no-fund && npm run package:exe
+
+# The image: the executable, without Node.js, run by an unprivileged user; it needs the C++ library of the system
+FROM alpine:3
+RUN apk add --no-cache libstdc++ && adduser -D -H app
+ENV NODE_ENV=production PORT=8080
+COPY --from=build --chown=app:app /project/dist/shop /app
+WORKDIR /app
+USER app
+EXPOSE 8080
+# Whether the process answers: the dependencies (database, message broker) are not part of it, the service stays up
+# while they recover
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:$PORT/health" || exit 1
+CMD ["/app/shop"]
+```
+
+- 可执行文件以项目命名，名称来自 `packages/app/package.json` 的 `bin`。项目根目录的 `package:exe` 脚本为运行它的机器制作可执行文件，输出到 `dist/shop/`，与容器中构建阶段的做法相同。
+- 可执行文件将依赖的原生插件放在 `native/` 中（第 5 节）。如果某个依赖在安装时编译原生插件，构建阶段需要构建工具：在 `npm ci` 之前加入 `RUN apk add --no-cache python3 make g++`。依赖的原生插件若基于 Node.js 的 V8 API 构建，构建会失败，并指出是哪个包（第 5 节）。
+- 在 Alpine 上构建的可执行文件使用 musl，需要系统的 `libstdc++`，镜像会安装它。
+- 健康检查用 Alpine 的 `wget` 访问 `PORT` 所设端口上的 `/health`。
+- 用户 `app` 拥有工作目录 `/app`，并运行可执行文件。
+
+项目根目录的 `package.json` 提供两个构建镜像的脚本：
 
 ```json
 {

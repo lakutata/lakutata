@@ -1,7 +1,4 @@
 {
-  "bin": {
-    "{$APP_ID}": "build/App.js"
-  },
   "scripts": {
     "package": "lakutata package installer"
   },
