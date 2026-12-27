@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/crypto-compat",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "The node:crypto algorithms some runtimes lack (argon2, ChaCha20-Poly1305, AES-OCB, AES-XTS, SM2, SM3, SM4, SHA-3, BLAKE2…) in pure JavaScript, with the interface of node:crypto; added to the executables by @lakutata/builder, and available to libraries through compatCrypto().",
   "keywords": [
     "lakutata",

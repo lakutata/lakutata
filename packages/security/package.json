@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/security",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Security providers and functions of the lakutata framework (password hashing with bcrypt or Argon2id, HMAC, encryption with AES-GCM, ChaCha20-Poly1305 or SM4, digests, signatures with Ed25519, ECDSA, RSA-PSS or SM2, key agreement, SM2 encryption and key exchange, CSRF tokens, cookies), in Node.js, Bun and Electron.",
   "keywords": [
     "lakutata",
@@ -76,10 +76,10 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
-    "@lakutata/crypto-compat": "3.4.0"
+    "@lakutata/crypto-compat": "3.4.1"
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.4.0"
+    "@lakutata/core": "~3.4.1"
   },
   "devDependencies": {
     "cookie": "2.0.2"

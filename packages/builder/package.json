@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/builder",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "The builder of the applications of the lakutata framework: their bundles, with the polyfills of the built-in objects their runtime lacks, their executables compiled into machine code by Bun with their native addons and their resources, their installers.",
   "keywords": [
     "lakutata",
@@ -50,7 +50,7 @@
     "test:installer:windows": "npm run compile && node --test dist/esm/tests/InstallerWindows.spec.js"
   },
   "dependencies": {
-    "@lakutata/crypto-compat": "3.4.0",
+    "@lakutata/crypto-compat": "3.4.1",
     "@petamoriken/float16": "3.9.3",
     "acorn": "^8.19.0",
     "core-js": "3.52.0",
@@ -91,7 +91,7 @@
     "package.json"
   ],
   "devDependencies": {
-    "@lakutata/utils": "~3.4.0",
+    "@lakutata/utils": "~3.4.1",
     "piscina": "^5.3.2",
     "tinypool": "^2.2.0",
     "workerpool": "^10.0.3"

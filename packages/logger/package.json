@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/logger",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "The logger component of the lakutata framework: pino's JSON lines or readable colored lines, to stdout or any stream.",
   "keywords": [
     "lakutata",
@@ -50,7 +50,7 @@
     "test:unit:dist": "node --test \"dist/esm/tests/*.spec.js\""
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.4.0"
+    "@lakutata/core": "~3.4.1"
   },
   "engines": {
     "node": ">=18.10.0"
