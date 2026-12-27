@@ -53,9 +53,11 @@ jobs:
       - name: Build the website
         working-directory: website
         run: npm ci --no-audit --no-fund && npm run build
-      # The pages changed since the deployed website, by its sitemap, read before it is replaced
+      # The pages changed since the deployed website, by its sitemap, read before it is replaced; a failure leaves them
+      # unsubmitted, not the website undeployed
       - name: List the changed pages
         id: indexnow
+        continue-on-error: true
         working-directory: website
         run: |
           node scripts/indexnow.mjs "$RUNNER_TEMP/indexnow.json"
@@ -87,7 +89,7 @@ jobs:
         env:
           BODY: ${{ needs.build.outputs.indexnow }}
         run: |
-          status=$(printf '%s' "$BODY" | curl -sS -o response.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' --data-binary @-) || status=000
+          status=$(printf '%s' "$BODY" | curl -sS --max-time 60 -o response.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' --data-binary @-) || status=000
           if [ "$status" = 200 ] || [ "$status" = 202 ]; then
             echo "IndexNow: HTTP $status"
           else

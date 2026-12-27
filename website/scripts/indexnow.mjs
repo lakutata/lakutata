@@ -39,7 +39,7 @@ if (!existsSync(keyFile) || readFileSync(keyFile, 'utf8').trim() !== KEY) throw 
 const built = pages(readFileSync(join(DIST, 'sitemap.xml'), 'utf8'))
 let deployed
 try {
-    const response = await fetch(`${SITE}/sitemap.xml`)
+    const response = await fetch(`${SITE}/sitemap.xml`, {signal: AbortSignal.timeout(60000)})
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     deployed = pages(await response.text())
 } catch (error) {

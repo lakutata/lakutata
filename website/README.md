@@ -35,14 +35,16 @@ reference, which is faster while you write.
 
 ## Publishing on GitHub Pages
 
-The workflow `.github/workflows/website.yml` builds the packages and the site, then deploys it to GitHub Pages. It
-only runs when started by hand for now. To publish:
+The workflow `.github/workflows/website.yml` builds the packages and the site, then deploys it to GitHub Pages. It runs
+on every push to `main` that changes the sources of the pages, and can also be started by hand from the **Actions** tab.
+In the repository settings, under **Pages**, the source is **GitHub Actions** and the custom domain is `lakutata.com`.
 
-1. In the repository settings, under **Pages**, set the source to **GitHub Actions**.
-2. Run the **Website** workflow from the **Actions** tab. To deploy on every push to `main`, enable the `push` trigger
-   in the workflow.
-3. Under **Pages**, enter `lakutata.com` as the custom domain, and turn on **Enforce HTTPS** once the certificate is
-   ready.
+After each deployment, the workflow submits the pages that changed to IndexNow, which Bing, Yandex, Naver and other
+search engines use; Google reads the sitemap instead. `scripts/indexnow.mjs` compares the sitemap of the new build with
+the one on the site and lists the pages that were added or removed, and those whose date changed (the date of the last
+commit of the file the page comes from). API reference pages have no date, so only added or removed ones are submitted.
+The search engines check the submissions against the key file `src/public/<key>.txt`; the key is also written in the
+script, so change both together.
 
 ## The domain
 
