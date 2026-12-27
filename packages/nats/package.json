@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/nats",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "description": "The NATS component of the lakutata framework: messaging, service proxies, service entrypoint and large payloads.",
   "keywords": [
     "lakutata",
@@ -55,9 +55,9 @@
     "nats": "^2.29.3"
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.3.2",
-    "@lakutata/entrypoint": "~3.3.2",
-    "@lakutata/utils": "~3.3.2"
+    "@lakutata/core": "~3.4.0",
+    "@lakutata/entrypoint": "~3.4.0",
+    "@lakutata/utils": "~3.4.0"
   },
   "engines": {
     "node": ">=18.10.0"

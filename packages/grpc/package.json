@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/grpc",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "description": "gRPC for the lakutata framework: its client and its server over HTTP/2 with a schema-driven protobuf codec (no native addon), and the service entrypoint and the service proxy of the service actions over gRPC.",
   "keywords": [
     "lakutata",
@@ -62,9 +62,9 @@
     "test:interop": "sh test-env/interop.sh"
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.3.2",
-    "@lakutata/entrypoint": "~3.3.2",
-    "@lakutata/netif": "~3.3.2"
+    "@lakutata/core": "~3.4.0",
+    "@lakutata/entrypoint": "~3.4.0",
+    "@lakutata/netif": "~3.4.0"
   },
   "peerDependenciesMeta": {
     "@lakutata/core": {
@@ -88,6 +88,6 @@
     "package.json"
   ],
   "devDependencies": {
-    "@lakutata/netif": "~3.3.2"
+    "@lakutata/netif": "~3.4.0"
   }
 }

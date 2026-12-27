@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/ldap",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "description": "LDAP for lakutata applications: a server component (backends, interceptors, the schema, access control, StartTLS and LDAPS, listening on network interfaces) and a client component, on the engine @lakutata/ldap-engine, which it re-exports.",
   "keywords": [
     "lakutata",
@@ -79,12 +79,12 @@
     "package.json"
   ],
   "dependencies": {
-    "@lakutata/ldap-engine": "3.3.2"
+    "@lakutata/ldap-engine": "3.4.0"
   },
   "peerDependencies": {
-    "@lakutata/core": "~3.3.2",
-    "@lakutata/orm": "~3.3.2",
-    "@lakutata/netif": "~3.3.2"
+    "@lakutata/core": "~3.4.0",
+    "@lakutata/orm": "~3.4.0",
+    "@lakutata/netif": "~3.4.0"
   },
   "peerDependenciesMeta": {
     "@lakutata/netif": {
@@ -92,7 +92,7 @@
     }
   },
   "devDependencies": {
-    "@lakutata/netif": "~3.3.2",
-    "@lakutata/orm": "~3.3.2"
+    "@lakutata/netif": "~3.4.0",
+    "@lakutata/orm": "~3.4.0"
   }
 }
