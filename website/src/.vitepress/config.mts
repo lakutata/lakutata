@@ -304,7 +304,7 @@ export default defineConfig({
             image: image,
             codeRepository: REPOSITORY,
             programmingLanguage: 'TypeScript',
-            runtimePlatform: 'Node.js',
+            runtimePlatform: ['Node.js', 'Bun'],
             license: 'https://opensource.org/licenses/MIT',
             inLanguage: zh ? 'zh-CN' : 'en'
         })])

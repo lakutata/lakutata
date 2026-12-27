@@ -1,5 +1,6 @@
 # Builds the website (website/) and deploys it to GitHub Pages, on the pushes to main changing what its pages are made
-# of, and by hand (Actions → Website → Run workflow). The repository settings use "GitHub Actions" as the source of Pages.
+# of, and by hand (Actions → Website → Run workflow), then submits the pages that changed to IndexNow. The repository
+# settings use "GitHub Actions" as the source of Pages.
 name: Website
 
 on:
@@ -27,6 +28,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      indexnow: ${{ steps.indexnow.outputs.body }}
     steps:
       # The whole history: the sitemap dates each page by the last commit of the file it comes from
       - uses: actions/checkout@v4
@@ -50,6 +53,13 @@ jobs:
       - name: Build the website
         working-directory: website
         run: npm ci --no-audit --no-fund && npm run build
+      # The pages changed since the deployed website, by its sitemap, read before it is replaced
+      - name: List the changed pages
+        id: indexnow
+        working-directory: website
+        run: |
+          node scripts/indexnow.mjs "$RUNNER_TEMP/indexnow.json"
+          if [ -s "$RUNNER_TEMP/indexnow.json" ]; then echo "body=$(cat "$RUNNER_TEMP/indexnow.json")" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -64,3 +74,22 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The search engines that take IndexNow (Bing, Yandex, Naver…) are told which pages changed once they are deployed; a
+  # refused submission is a warning of the run, the website being deployed already (Google reads the sitemap)
+  indexnow:
+    needs: [build, deploy]
+    if: needs.build.outputs.indexnow != ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Submit the changed pages to IndexNow
+        env:
+          BODY: ${{ needs.build.outputs.indexnow }}
+        run: |
+          status=$(printf '%s' "$BODY" | curl -sS -o response.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' --data-binary @-) || status=000
+          if [ "$status" = 200 ] || [ "$status" = 202 ]; then
+            echo "IndexNow: HTTP $status"
+          else
+            echo "::warning::IndexNow answered HTTP $status: $(cat response.txt 2>/dev/null)"
+          fi
