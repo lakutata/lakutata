@@ -15,11 +15,12 @@ An IoC application framework for Node.js and TypeScript
 
 </div>
 
-Lakutata provides web services, command-line tools, desktop (Electron, NW.js) applications and embedded devices with one
-programming model. An application is a tree of objects (components, providers, controllers) that a container creates;
-DTOs validate object options and action input; and transports expose the controllers over HTTP (Express, Fastify), the
-command line (Commander), service calls (HTTP, Socket.IO, JSON-RPC 2.0, gRPC, NATS, Electron IPC, NW.js, React Native),
-MCP, D-Bus, schedules and message queues. One controller method can serve several of them at the same time.
+Lakutata provides web services, command-line tools, embedded devices, and desktop (Electron, NW.js) and mobile (React
+Native for Android, iOS and HarmonyOS) applications with one programming model. An application is a tree of objects
+(components, providers, controllers) that a container creates; DTOs validate object options and action input; and
+transports expose the controllers over HTTP (Express, Fastify), the command line (Commander), service calls (HTTP,
+Socket.IO, JSON-RPC 2.0, gRPC, NATS, Electron IPC, NW.js, React Native), MCP, D-Bus, schedules and message queues. One
+controller method can serve several of them at the same time.
 
 ## Quick start
 
@@ -32,8 +33,8 @@ curl 'http://localhost:8080/example?name=you'     # {"message":"Hello, you!"}
 ```
 
 Lakutata requires Node.js 18.10 or later (`>=18.10.0`). The `lakutata create` templates provide a web service, a
-command-line tool, an HTTP API with a React, Vue, Next.js or Nuxt interface, or an Electron or NW.js desktop
-application. An application written manually looks like this:
+command-line tool, an HTTP API with a React, Vue, Next.js or Nuxt interface, an Electron or NW.js desktop application,
+or a React Native mobile application for Android, iOS and HarmonyOS. An application written manually looks like this:
 
 ```typescript
 import {Application, DTO} from 'lakutata'
@@ -86,7 +87,7 @@ Application.run(() => ({
 | [`@lakutata/mutex`](packages/mutex) | Locks shared between processes and instances | yes |
 | [`@lakutata/queue`](packages/queue) | Message queues over memory, Redis, NATS, RabbitMQ or Kafka | yes |
 | [`@lakutata/i18n`](packages/i18n) | Messages in several languages (ICU MessageFormat) | yes |
-| [`@lakutata/security`](packages/security) | Password hashing, HMAC, encryption (AES-GCM, ChaCha20-Poly1305, SM4), digests, signatures, key agreement and SM2 in every runtime, CSRF tokens and cookies | yes |
+| [`@lakutata/security`](packages/security) | Password hashing, digests, encryption, signatures and key agreement (SM2, SM3 and SM4 included) in every runtime; CSRF tokens and cookies | yes |
 | [`@lakutata/monitor`](packages/monitor) | CPU, memory, event loop and HTTP request monitors | yes |
 | [`@lakutata/docker`](packages/docker) | Docker images, containers and networks | yes |
 | [`@lakutata/containerd`](packages/containerd) | containerd without Docker, for embedded Linux devices | yes |
@@ -107,7 +108,7 @@ Application.run(() => ({
 | [`@lakutata/ldap-engine`](packages/ldap-engine) | LDAP without an application: the protocol, a client, and a server whose backends store the entries | no |
 | [`@lakutata/cli`](packages/cli) | The `lakutata` command: projects, workspaces, migrations, packaging | no |
 | [`@lakutata/builder`](packages/builder) | Bundles, executables and installers, used by `lakutata package` | no |
-| [`@lakutata/crypto-compat`](packages/crypto-compat) | The `node:crypto` algorithms some runtimes lack (Argon2, ChaCha20-Poly1305, AES-CCM, AES-OCB, AES-XTS, AES key wrap, SM4, ARIA, Camellia, SM3, SHA-3, BLAKE2) in JavaScript, with the interface of `node:crypto`; added to the executables by `@lakutata/builder`, with DSA signatures and the key types Bun lacks (SM2, Ed448, X448…); `compatCrypto()` for libraries, and SM2 of GB/T 32918 | no |
+| [`@lakutata/crypto-compat`](packages/crypto-compat) | The `node:crypto` algorithms some runtimes lack (Argon2, SM3, SM4, SHA-3…) in JavaScript, with the interface of `node:crypto`, added to the executables by `@lakutata/builder` | no |
 
 The `lakutata create` templates are the `@lakutata/template-*` packages, listed by `@lakutata/templates`.
 

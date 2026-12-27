@@ -124,10 +124,10 @@ function markdown() {
     writeFileSync(join(SRC, 'public', 'llms.txt'), [
         '# Lakutata',
         '',
-        '> An IoC application framework for Node.js and TypeScript: web services, command line tools, desktop (Electron)',
-        '> applications and services on devices. The guides and the examples below are plain Markdown. The same files ship in',
-        '> the npm package lakutata (node_modules/lakutata/doc/en), in the version a project has installed: those win over these,',
-        '> which follow the latest sources.',
+        '> An IoC application framework for Node.js and TypeScript: web services, command line tools, desktop (Electron,',
+        '> NW.js) and mobile (React Native) applications, and services on devices. The guides and the examples below are',
+        '> plain Markdown. The same files ship in the npm package lakutata (node_modules/lakutata/doc/en), in the version a',
+        '> project has installed: those win over these, which follow the latest sources.',
         '',
         'The Agent Skill of Lakutata, for AI coding assistants: https://lakutata.com/skill/',
         '',
@@ -150,7 +150,7 @@ function markdown() {
     writeFileSync(join(SRC, 'public', 'zh', 'llms.txt'), [
         '# Lakutata',
         '',
-        '> 面向 Node.js 和 TypeScript 的 IoC 应用框架：Web 服务、命令行工具、桌面（Electron）应用和设备上的服务。下面的指南和示例都是 Markdown 原文。同样的文件也随 npm 包 lakutata 发布（node_modules/lakutata/doc/zh），版本和项目安装的版本一致；两者都有时以已安装的包为准，这里的文件跟随最新的源码。',
+        '> 面向 Node.js 和 TypeScript 的 IoC 应用框架：Web 服务、命令行工具、桌面（Electron、NW.js）和手机（React Native）应用，以及设备上的服务。下面的指南和示例都是 Markdown 原文。同样的文件也随 npm 包 lakutata 发布（node_modules/lakutata/doc/zh），版本和项目安装的版本一致；两者都有时以已安装的包为准，这里的文件跟随最新的源码。',
         '',
         '供 AI 编程助手使用的 Lakutata 技能：https://lakutata.com/zh/skill/',
         '',

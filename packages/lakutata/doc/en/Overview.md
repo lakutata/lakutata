@@ -1,11 +1,11 @@
 # Lakutata Overview
 
-**Lakutata** is an IoC application framework for Node.js and TypeScript. It provides web services, CLI tools, desktop
-(Electron, NW.js) applications and embedded devices with one programming model: an application is a tree of objects
-(components, providers, controllers) that a container creates. DTOs validate their options and inputs, and transports
-expose the controllers: HTTP (Express, Fastify), CLI (Commander), service RPC (HTTP, Socket.IO, JSON-RPC 2.0, gRPC,
-NATS, Electron IPC, NW.js, React Native), schedules and message queues. One controller method can serve all of them at
-the same time.
+**Lakutata** is an IoC application framework for Node.js and TypeScript. It provides web services, CLI tools, embedded
+devices, and desktop (Electron, NW.js) and mobile (React Native for Android, iOS and HarmonyOS) applications with one
+programming model: an application is a tree of objects (components, providers, controllers) that a container creates.
+DTOs validate their options and inputs, and transports expose the controllers: HTTP (Express, Fastify), CLI (Commander),
+service RPC (HTTP, Socket.IO, JSON-RPC 2.0, gRPC, NATS, Electron IPC, NW.js, React Native), schedules and message
+queues. One controller method can serve all of them at the same time.
 
 The `lakutata` package re-exports the `@lakutata/*` packages under its subpaths (see the table below) and presets two
 components in every application: `log` (the `Logger`, which writes pino-compatible JSON lines) and `entrypoint` (the

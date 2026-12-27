@@ -243,7 +243,7 @@ export default defineConfig({
             })
         }
     },
-    description: 'An IoC framework for Node.js and TypeScript: web services, CLI tools, desktop and embedded applications',
+    description: 'An IoC framework for Node.js and TypeScript: web services, CLI tools, desktop, mobile and embedded applications',
     cleanUrls: true,
     //The guides copied as plain Markdown (scripts/content.mjs) are files to download, not pages
     srcExclude: ['public/**'],
@@ -343,7 +343,7 @@ export default defineConfig({
             label: '简体中文',
             lang: 'zh-CN',
             link: '/zh/',
-            description: '面向 Node.js 和 TypeScript 的 IoC 框架：Web 服务、命令行工具、桌面和嵌入式应用',
+            description: '面向 Node.js 和 TypeScript 的 IoC 框架：Web 服务、命令行工具、桌面、手机和嵌入式应用',
             themeConfig: {
                 nav: [
                     {text: '指南', link: '/zh/guide/Overview', activeMatch: '/zh/guide/'},

@@ -1,6 +1,6 @@
 # Lakutata 概述
 
-**Lakutata** 是一个基于 IoC 的 Node.js / TypeScript 应用框架，为 Web 服务、命令行工具、桌面（Electron、NW.js）应用和嵌入式设备提供同一套编程模型。在这一模型中，应用是一棵由容器创建的对象树（组件、提供者、控制器）。DTO 校验这些对象的选项和输入，各种传输方式则对外提供控制器：HTTP（Express、Fastify）、CLI（Commander）、服务调用（HTTP、Socket.IO、JSON-RPC 2.0、gRPC、NATS、Electron IPC、NW.js、React Native）、定时任务和消息队列。同一个控制器方法可以同时通过所有这些传输方式调用。
+**Lakutata** 是一个基于 IoC 的 Node.js / TypeScript 应用框架，为 Web 服务、命令行工具、桌面（Electron、NW.js）和手机（React Native，支持 Android、iOS 和鸿蒙）应用以及嵌入式设备提供同一套编程模型。在这一模型中，应用是一棵由容器创建的对象树（组件、提供者、控制器）。DTO 校验这些对象的选项和输入，各种传输方式则对外提供控制器：HTTP（Express、Fastify）、CLI（Commander）、服务调用（HTTP、Socket.IO、JSON-RPC 2.0、gRPC、NATS、Electron IPC、NW.js、React Native）、定时任务和消息队列。同一个控制器方法可以同时通过所有这些传输方式调用。
 
 `lakutata` 包通过各个子路径重新导出 `@lakutata/*` 系列包（见下表），并为每个应用预置两个组件：`log`（`Logger`，输出与 pino 兼容的 JSON 日志行）和 `entrypoint`（对外提供控制器的 `Entrypoint`）。
 

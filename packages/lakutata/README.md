@@ -19,10 +19,11 @@ English | [中文](README.zh-CN.md)
 # lakutata
 
 An IoC-based application framework for Node.js and TypeScript, with one programming model for web services, CLI tools,
-desktop (Electron, NW.js) applications and embedded devices. An application is a tree of objects (components, providers,
-controllers) that a container creates. DTOs validate their options and inputs, and transports expose the controllers:
-HTTP (Express, Fastify), CLI (Commander), service RPC (HTTP, Socket.IO, JSON-RPC 2.0, gRPC, NATS, Electron IPC, NW.js,
-React Native), schedules and message queues. One controller method can serve all of them at the same time.
+embedded devices, and desktop (Electron, NW.js) and mobile (React Native for Android, iOS and HarmonyOS) applications.
+An application is a tree of objects (components, providers, controllers) that a container creates. DTOs validate their
+options and inputs, and transports expose the controllers: HTTP (Express, Fastify), CLI (Commander), service RPC (HTTP,
+Socket.IO, JSON-RPC 2.0, gRPC, NATS, Electron IPC, NW.js, React Native), schedules and message queues. One controller
+method can serve all of them at the same time.
 
 This package is the framework itself: it re-exports the `@lakutata/*` packages under the subpaths listed below and
 presets two components in every application, `log` and `entrypoint`. Each subpath's typings document every declaration
@@ -31,7 +32,7 @@ with examples, and each `@lakutata/*` package has its own README.
 ## Installation
 
 ```shell
-npx @lakutata/cli create --name my-app   # a new project from a template (web, service, CLI, Electron, NW.js…)
+npx @lakutata/cli create --name my-app   # a new project from a template (web, service, CLI, Electron, NW.js, React Native…)
 npm install lakutata                      # or the framework in an existing project
 ```
 

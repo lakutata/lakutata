@@ -1,7 +1,7 @@
 {
   "name": "lakutata",
   "version": "3.3.4",
-  "description": "An IoC application framework for Node.js and TypeScript: one programming model for web services, CLI tools, desktop (Electron) and embedded applications.",
+  "description": "An IoC application framework for Node.js and TypeScript: one programming model for web services, CLI tools, desktop (Electron, NW.js), mobile (React Native) and embedded applications.",
   "type": "module",
   "exports": {
     ".": {
@@ -366,6 +366,9 @@
     "fastify",
     "cli",
     "electron",
+    "nwjs",
+    "react-native",
+    "bun",
     "microservices",
     "rpc",
     "grpc",

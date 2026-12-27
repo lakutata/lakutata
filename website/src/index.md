@@ -5,7 +5,7 @@ titleTemplate: One programming model for every Node.js application
 hero:
   name: Lakutata
   text: One programming model for every Node.js application
-  tagline: An IoC framework for TypeScript. Web services, CLI tools, desktop and embedded applications share the same objects, validation and controllers.
+  tagline: An IoC framework for TypeScript. Web services, CLI tools, desktop, mobile and embedded applications share the same objects, validation and controllers.
   image:
     src: /logo.svg
     alt: Lakutata
@@ -28,7 +28,7 @@ features:
   - title: Validation everywhere
     details: DTOs validate options, inputs and results, convert to JSON Schema and produce typed errors.
   - title: Batteries included
-    details: Databases (TypeORM), caching, locks, message queues (Redis, NATS, RabbitMQ, Kafka), internationalization, logging, Docker and containerd, hashing and encryption.
+    details: Databases (TypeORM), caching, locks, message queues (Redis, NATS, RabbitMQ, Kafka), internationalization, logging, Docker and containerd, hashing, encryption and signatures, including SM2, SM3 and SM4.
   - title: From the first line to the installer
     details: The Lakutata command-line tool creates a project from a template, bundles it, and builds executables and installers. An executable is the application compiled into machine code by Bun.
   - title: Typed and documented
