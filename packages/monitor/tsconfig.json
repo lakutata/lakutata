@@ -44,6 +44,7 @@
     "scripts",
     "build",
     "distro",
+    "dist",
     "publish.mjs",
     "rollup.mjs"
   ]
