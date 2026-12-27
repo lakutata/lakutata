@@ -17,9 +17,9 @@ const LOAD_FACTOR: number = 0.95
 const MAX_KICKS: number = 500
 
 /**
- * The most buckets a filter has (2^27: 1 GiB of 16-bit fingerprints)
+ * The most buckets a filter has (2^26: 512 MiB of 16-bit fingerprints, the bit of every slot below 2^32)
  */
-const MAX_BUCKETS: number = 2 ** 27
+const MAX_BUCKETS: number = 2 ** 26
 
 /**
  * The seed of the hash of the fingerprint of an element (its bucket comes from the hash with the seed 0)
@@ -46,13 +46,14 @@ const HEADER_LENGTH: number = 40
  */
 export interface CuckooFilterOptions {
     /**
-     * The number of elements the filter is made for (it holds at least as many; past them, additions may fail).
+     * The number of elements the filter holds at least (it is sized with room to spare; past them, additions may
+     * fail).
      */
     capacity: number
     /**
      * The probability that `has()` answers true for an element never added, which the filter keeps to about this or
-     * less (from 0.000123 to 1, exclusive):
-     * it sets the bits of the fingerprints (⌈log2(8 / errorRate)⌉, from 4 to 16).
+     * less (from 0.000123 to 1, exclusive): it sets the bits of the fingerprints, the least number from 8 to 16 for which
+     * 8 / 2^bits is at most the error rate.
      * @default 0.01
      */
     errorRate?: number
@@ -84,10 +85,12 @@ function mix(fingerprint: number): number {
  * have been added, and from which added elements can be removed. Each element is kept as a short fingerprint in one of
  * two buckets of four (the second bucket of a fingerprint is its hash minus the first, modulo the number of buckets,
  * which needs no power of two); `has()` never answers false for an element added, and for an element never added it
- * answers true at about the error rate or less. An element added several times is kept several times (up to eight in its two
- * buckets), and `delete()`
- * removes one of them; deleting an element that was never added may remove the fingerprint of another. When both
- * buckets of an element are full, fingerprints are moved to their other bucket; when that fails, `add()` returns false.
+ * answers true at about the error rate or less. The filter holds at least its capacity; when both buckets of an element
+ * are full, fingerprints are moved to their other bucket, and when that fails the last one waits in a victim slot,
+ * after which `add()` returns false (unlike `BloomFilter.add()`, which returns the filter) until a deletion makes room.
+ * An element added several times is kept several times: about eight copies fill its two buckets, and a further copy
+ * fills the filter until one is deleted. `delete()` removes one copy; deleting an element that was never added may
+ * remove the fingerprint of another.
  * Elements are strings (read as UTF-8) or bytes, hashed with xxHash32, and the moves follow a generator with a fixed
  * seed, so the same additions give the same filter, and the same `toBytes()`, on every runtime.
  * @example
@@ -102,29 +105,30 @@ function mix(fingerprint: number): number {
  */
 export class CuckooFilter {
 
-    readonly #capacity: number
-    readonly #errorRate: number
-    readonly #fingerprintBits: number
-    readonly #buckets: number
-    readonly #slotCount: number
-    readonly #packed: Uint8Array
+    #capacity: number
+    #errorRate: number
+    #fingerprintBits: number
+    #buckets: number
+    #slotCount: number
+    #packed: Uint8Array
     #count: number = 0
     #random: number = RANDOM_SEED
     #victim: { bucket: number, fingerprint: number } | undefined
 
     /**
-     * Make an empty filter for a number of elements and an error rate: fingerprints of ⌈log2(8 / errorRate)⌉ bits, and
-     * buckets of four, enough for the capacity at 95% load.
+     * Make an empty filter for a number of elements and an error rate: fingerprints of 8 to 16 bits (8 / 2^bits at most
+     * the error rate), and buckets of four for the capacity plus 3·√capacity elements at 95% load, so that the capacity is
+     * held even in small filters.
      * @param options `capacity` and `errorRate`.
      * @throws {RangeError} When the capacity is not a positive integer, the error rate is not between 0.000123 and 1, or
-     * the filter would need more than 2^27 buckets.
+     * the filter would need more than 2^26 buckets.
      * @example
      * ```typescript
      * import {CuckooFilter} from 'lakutata/utils'
      *
      * const filter: CuckooFilter = new CuckooFilter({capacity: 1000, errorRate: 0.001})
      * console.log(filter.buckets, filter.fingerprintBits)
-     * //264 13
+     * //289 13
      * ```
      */
     constructor(options: CuckooFilterOptions) {
@@ -132,9 +136,10 @@ export class CuckooFilter {
         const errorRate: number = options?.errorRate ?? 0.01
         if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError('The capacity of a CuckooFilter must be a positive integer')
         if (typeof errorRate !== 'number' || !(errorRate > 0 && errorRate < 1)) throw new RangeError('The error rate of a CuckooFilter must be between 0 and 1')
-        const fingerprintBits: number = Math.max(4, Math.ceil(Math.log2(2 * BUCKET_SIZE / errorRate)))
+        let fingerprintBits: number = 8
+        while (2 ** fingerprintBits * errorRate < 2 * BUCKET_SIZE) fingerprintBits++
         if (fingerprintBits > 16) throw new RangeError('The error rate of a CuckooFilter must be at least 0.000123 (8 / 2^16, fingerprints of 16 bits)')
-        const buckets: number = Math.max(2, Math.ceil(capacity / (BUCKET_SIZE * LOAD_FACTOR)))
+        const buckets: number = Math.max(2, Math.ceil((capacity + 3 * Math.sqrt(capacity)) / (BUCKET_SIZE * LOAD_FACTOR)))
         if (buckets > MAX_BUCKETS) throw new RangeError(`A CuckooFilter of this capacity needs ${buckets} buckets, more than ${MAX_BUCKETS}`)
         this.#capacity = capacity
         this.#errorRate = errorRate
@@ -158,7 +163,7 @@ export class CuckooFilter {
      */
     #get(slot: number): number {
         const bit: number = slot * this.#fingerprintBits
-        const byte: number = bit >>> 3
+        const byte: number = Math.floor(bit / 8)
         const window: number = this.#packed[byte] | (this.#packed[byte + 1] << 8) | (this.#packed[byte + 2] << 16)
         return (window >>> (bit & 7)) & ((1 << this.#fingerprintBits) - 1)
     }
@@ -170,8 +175,8 @@ export class CuckooFilter {
      */
     #set(slot: number, fingerprint: number): void {
         const bit: number = slot * this.#fingerprintBits
-        const byte: number = bit >>> 3
-        const shift: number = bit & 7
+        const byte: number = Math.floor(bit / 8)
+        const shift: number = bit % 8
         const mask: number = ((1 << this.#fingerprintBits) - 1) << shift
         const window: number = ((this.#packed[byte] | (this.#packed[byte + 1] << 8) | (this.#packed[byte + 2] << 16)) & ~mask) | (fingerprint << shift)
         this.#packed[byte] = window & 0xFF
@@ -198,17 +203,20 @@ export class CuckooFilter {
         const invalid = (): TypeError => new TypeError('The bytes are not those of a CuckooFilter')
         if (!(bytes instanceof Uint8Array) || bytes.length < HEADER_LENGTH || MAGIC.some((byte: number, index: number): boolean => bytes[index] !== byte)) throw invalid()
         const view: DataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        const fingerprintBits: number = bytes[5]
+        const buckets: number = view.getUint32(8, true)
         const capacity: number = view.getUint32(12, true)
         const errorRate: number = view.getFloat64(16, true)
-        if (bytes[4] !== VERSION || bytes[6] !== BUCKET_SIZE) throw invalid()
-        //The fingerprints and the buckets follow from the capacity and the error rate
-        let filter: CuckooFilter
-        try {
-            filter = new CuckooFilter({capacity: capacity, errorRate: errorRate})
-        } catch {
-            throw invalid()
-        }
-        if (bytes[5] !== filter.#fingerprintBits || view.getUint32(8, true) !== filter.#buckets || bytes.length !== HEADER_LENGTH + filter.#slotBytes) throw invalid()
+        if (bytes[4] !== VERSION || bytes[6] !== BUCKET_SIZE || fingerprintBits < 8 || fingerprintBits > 16 || buckets < 2 || buckets > MAX_BUCKETS || capacity < 1 || !(errorRate > 0 && errorRate < 1)) throw invalid()
+        //The filter as it was written: its fingerprints and buckets are those of its bytes, not computed again
+        const filter: CuckooFilter = new CuckooFilter({capacity: 1})
+        filter.#capacity = capacity
+        filter.#errorRate = errorRate
+        filter.#fingerprintBits = fingerprintBits
+        filter.#buckets = buckets
+        filter.#slotCount = buckets * BUCKET_SIZE
+        filter.#packed = new Uint8Array(Math.ceil(filter.#slotCount * fingerprintBits / 8) + 2)
+        if (bytes.length !== HEADER_LENGTH + filter.#slotBytes) throw invalid()
         const maximum: number = 2 ** filter.#fingerprintBits - 1
         filter.#packed.set(bytes.subarray(HEADER_LENGTH))
         let stored: number = 0
@@ -473,7 +481,7 @@ export class CuckooFilter {
      * import {CuckooFilter} from 'lakutata/utils'
      *
      * console.log(new CuckooFilter({capacity: 1000}).toBytes().length)
-     * //1360
+     * //1485
      * ```
      */
     public toBytes(): Uint8Array {

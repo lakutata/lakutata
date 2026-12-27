@@ -61,13 +61,13 @@ describe('BloomFilter', (): void => {
         const read: BloomFilter = BloomFilter.fromBytes(bytes)
         assert.deepStrictEqual(read.toBytes(), bytes)
         assert.ok(read.has('e42') && read.capacity === 1000 && read.errorRate === 0.01)
-        for (const invalid of [new Uint8Array(10), bytes.slice(0, 100), Uint8Array.from(bytes, (byte: number, index: number): number => index === 0 ? 0 : byte), Uint8Array.from(bytes, (byte: number, index: number): number => index === 5 ? 9 : byte)]) {
+        for (const invalid of [new Uint8Array(10), bytes.slice(0, 100), Uint8Array.from(bytes, (byte: number, index: number): number => index === 0 ? 0 : byte), Uint8Array.from(bytes, (byte: number, index: number): number => index === 5 ? 0 : byte)]) {
             assert.throws((): unknown => BloomFilter.fromBytes(invalid), TypeError)
         }
     })
 
     it('refuses a capacity or an error rate it cannot be made for', (): void => {
-        for (const options of [{capacity: 0}, {capacity: 1.5}, {capacity: 10, errorRate: 0}, {capacity: 10, errorRate: 1}, {capacity: 1e9, errorRate: 1e-9}]) {
+        for (const options of [{capacity: 0}, {capacity: 1.5}, {capacity: 10, errorRate: 0}, {capacity: 10, errorRate: 1}, {capacity: 1e9, errorRate: 1e-9}, {capacity: 10, errorRate: 1e-100}, {capacity: 2 ** 33, errorRate: 0.99}]) {
             assert.throws((): unknown => new BloomFilter(options), RangeError, JSON.stringify(options))
         }
     })
@@ -76,9 +76,9 @@ describe('BloomFilter', (): void => {
 describe('CuckooFilter', (): void => {
     it('is sized by its capacity and error rate', (): void => {
         const filter: CuckooFilter = new CuckooFilter({capacity: 1000})
-        assert.deepStrictEqual([filter.buckets, filter.fingerprintBits, filter.capacity, filter.errorRate], [264, 10, 1000, 0.01])
+        assert.deepStrictEqual([filter.buckets, filter.fingerprintBits, filter.capacity, filter.errorRate], [289, 10, 1000, 0.01])
         assert.strictEqual(new CuckooFilter({capacity: 1000, errorRate: 0.001}).fingerprintBits, 13)
-        assert.strictEqual(new CuckooFilter({capacity: 10, errorRate: 0.4}).fingerprintBits, 5)
+        assert.strictEqual(new CuckooFilter({capacity: 10, errorRate: 0.4}).fingerprintBits, 8)
     })
 
     it('never forgets an element held, and answers true for absent ones at about the error rate or less', (): void => {
@@ -89,6 +89,17 @@ describe('CuckooFilter', (): void => {
             for (let index: number = 0; index < 20000; index++) assert.ok(filter.has(`present-${index}`))
             const rate: number = falsePositiveRate((element: string): boolean => filter.has(element), 100000)
             assert.ok(rate < errorRate * 1.5, `${rate} for ${errorRate}`)
+        }
+    })
+
+    it('holds at least its capacity, small filters and short fingerprints included', (): void => {
+        for (const errorRate of [0.5, 0.05, 0.01, 0.001]) {
+            for (const capacity of [1, 2, 3, 5, 8, 13, 20, 30, 50, 80, 130, 200, 300, 500]) {
+                for (let set: number = 0; set < 40; set++) {
+                    const filter: CuckooFilter = new CuckooFilter({capacity: capacity, errorRate: errorRate})
+                    for (let index: number = 0; index < capacity; index++) assert.ok(filter.add(`${set}-${index}`), `${errorRate} ${capacity} ${set} ${index}`)
+                }
+            }
         }
     })
 
@@ -137,8 +148,8 @@ describe('CuckooFilter', (): void => {
         for (let index: number = 0; index < 1000; index++) filter.add(`e${index}`)
         for (let index: number = 0; index < 100; index++) filter.delete(`e${index * 3}`)
         const bytes: Uint8Array = filter.toBytes()
-        assert.strictEqual(bytes.length, 1360)
-        assert.strictEqual(xxHash64(bytes).toString(16), '2b1a09291e74c59b')
+        assert.strictEqual(bytes.length, 1485)
+        assert.strictEqual(xxHash64(bytes).toString(16), '4c4672458300b2ea')
         const read: CuckooFilter = CuckooFilter.fromBytes(bytes)
         assert.deepStrictEqual(read.toBytes(), bytes)
         assert.strictEqual(read.count, 900)

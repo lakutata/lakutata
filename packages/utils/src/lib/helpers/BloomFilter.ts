@@ -84,18 +84,18 @@ function positions(element: ChecksumInput, bits: number, hashes: number, visit: 
  */
 export class BloomFilter {
 
-    readonly #bits: number
-    readonly #hashes: number
-    readonly #capacity: number
-    readonly #errorRate: number
-    readonly #array: Uint8Array
+    #bits: number
+    #hashes: number
+    #capacity: number
+    #errorRate: number
+    #array: Uint8Array
 
     /**
      * Make an empty filter sized for a number of elements and an error rate: `bits` = ⌈−n·ln p / (ln 2)²⌉, `hashes` =
      * round(bits / n · ln 2).
      * @param options `capacity` and `errorRate`.
-     * @throws {RangeError} When the capacity is not a positive integer, the error rate is not between 0 and 1, or the
-     * filter would need more than 2^31 bits.
+     * @throws {RangeError} When the capacity is not an integer from 1 to 2^32 − 1, the error rate is not between 0 and 1,
+     * or the filter would need more than 2^31 bits or more than 255 hashes.
      * @example
      * ```typescript
      * import {BloomFilter} from 'lakutata/utils'
@@ -108,12 +108,14 @@ export class BloomFilter {
     constructor(options: BloomFilterOptions) {
         const capacity: number = options?.capacity
         const errorRate: number = options?.errorRate ?? 0.01
-        if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError('The capacity of a BloomFilter must be a positive integer')
+        if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 0xFFFFFFFF) throw new RangeError('The capacity of a BloomFilter must be an integer from 1 to 2^32 - 1')
         if (typeof errorRate !== 'number' || !(errorRate > 0 && errorRate < 1)) throw new RangeError('The error rate of a BloomFilter must be between 0 and 1')
         const bits: number = Math.max(8, Math.ceil(-capacity * Math.log(errorRate) / (Math.LN2 * Math.LN2)))
         if (bits > MAX_BITS) throw new RangeError(`A BloomFilter of this capacity and error rate needs ${bits} bits, more than ${MAX_BITS}`)
+        const hashes: number = Math.max(1, Math.round(bits / capacity * Math.LN2))
+        if (hashes > 255) throw new RangeError(`A BloomFilter of this error rate needs ${hashes} hashes, more than 255`)
         this.#bits = bits
-        this.#hashes = Math.max(1, Math.round(bits / capacity * Math.LN2))
+        this.#hashes = hashes
         this.#capacity = capacity
         this.#errorRate = errorRate
         this.#array = new Uint8Array(Math.ceil(bits / 8))
@@ -142,16 +144,14 @@ export class BloomFilter {
         const bits: number = view.getUint32(8, true)
         const capacity: number = view.getUint32(12, true)
         const errorRate: number = view.getFloat64(16, true)
-        if (bytes[4] !== VERSION || capacity < 1 || !(errorRate > 0 && errorRate < 1)) throw invalid()
-        //The bits and the hashes follow from the capacity and the error rate
-        let filter: BloomFilter
-        try {
-            filter = new BloomFilter({capacity: capacity, errorRate: errorRate})
-        } catch {
-            throw invalid()
-        }
-        if (filter.#bits !== bits || filter.#hashes !== hashes || bytes.length !== HEADER_LENGTH + filter.#array.length) throw invalid()
-        filter.#array.set(bytes.subarray(HEADER_LENGTH))
+        if (bytes[4] !== VERSION || hashes < 1 || bits < 8 || bits > MAX_BITS || capacity < 1 || !(errorRate > 0 && errorRate < 1) || bytes.length !== HEADER_LENGTH + Math.ceil(bits / 8)) throw invalid()
+        //The filter as it was written: its bits and hashes are those of its bytes, not computed again
+        const filter: BloomFilter = new BloomFilter({capacity: 1})
+        filter.#bits = bits
+        filter.#hashes = hashes
+        filter.#capacity = capacity
+        filter.#errorRate = errorRate
+        filter.#array = bytes.slice(HEADER_LENGTH)
         return filter
     }
 
