@@ -102,7 +102,7 @@ export function templating(template: string, data: object | any[], {
     }
 
     const replace = (placeholder: string, key: string) => {
-        let value = data
+        let value: any = data
         for (const property of key.split('.')) {
             value = value ? value[property] : undefined
         }

@@ -25,13 +25,14 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "strict": true,
-    "noImplicitAny": false,
+    "noImplicitAny": true,
     "strictPropertyInitialization": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "skipLibCheck": true,
     "allowArbitraryExtensions": true,
     "isolatedModules": true,
+    "rewriteRelativeImportExtensions": true,
     "declarationMap": true
   },
   "exclude": [

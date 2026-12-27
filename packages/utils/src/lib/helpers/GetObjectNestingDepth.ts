@@ -9,7 +9,7 @@ function nestingDepthOf(target: Object, ancestors: Set<Object>): number {
     ancestors.add(target)
     let nestingDepth: number = 0
     for (const key of keys) {
-        const value: unknown = target[key]
+        const value: unknown = (target as Record<string, unknown>)[key]
         //null is a leaf, and so is an object containing itself (a circular reference)
         if (typeof value === 'object' && value !== null && !ancestors.has(value)) nestingDepth = Math.max(nestingDepth, nestingDepthOf(value, ancestors))
     }

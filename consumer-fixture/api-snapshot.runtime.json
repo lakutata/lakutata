@@ -231,6 +231,7 @@
     "Time",
     "URLBuilder",
     "UUID",
+    "YAML",
     "arrayToSet",
     "camelCase",
     "cloneDeep",
