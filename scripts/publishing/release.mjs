@@ -1,12 +1,12 @@
 // The release of the packages of the workspace (lakutata and @lakutata/*): the working tree clean, the packages rebuilt
-// and checked, their version bumped (committed and tagged, not pushed), then published by npm, one after the other in
+// once and checked, their version bumped (committed and tagged, not pushed), then published by npm, one after the other in
 // the order of their dependencies, with the dist-tag of the channel. npm, not lerna publish: lerna asks for a one-time
 // password when the registry asks for a second factor, npm authenticates in the browser. Lerna only lists the packages
 // in the order of their dependencies (lerna list --toposort): the versions are bumped here. Run again once the version
 // is tagged (a publication interrupted), it publishes the packages not published yet.
 //
 // The packages released: a patch (3.1.1 → 3.1.2) releases the packages changed since the tag of the last release
-// (their tests apart), the ones never published, and the ones depending on them at a version their new one does not
+// (their tests and the scripts of their manifests that build and test them apart), the ones never published, and the ones depending on them at a version their new one does not
 // match. They take the version of the release, the others keep theirs: a package can go from 3.1.1 to 3.1.3. A minor
 // or a major release, a prerelease, the release of a prerelease and --all release all the packages. A package released
 // depends on the others at their exact version (dependencies) or at their patches (peerDependencies, devDependencies
@@ -35,6 +35,7 @@ import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {parseArgs, promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
+import {changedPackages, testedPackages, withDependents} from '../testing/packages.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const {values: options, positionals: [channel]} = parseArgs({
@@ -48,12 +49,17 @@ const {values: options, positionals: [channel]} = parseArgs({
         'dry-run': {type: 'boolean', default: false}
     }
 })
-//The checks run before the version is bumped: a failure leaves the repository as it was
-const GATES = ['lint', 'test:unit', 'test:types', 'test:api-surface', 'test:api-docs', 'test:cjs-interop', 'test:installed']
+//The checks run before the version is bumped, on the packages built once: a failure leaves the repository as it was.
+//UNIT is the unit tests of the packages selected (scripts/testing/packages.mjs): in a patch, the packages released and
+//the ones depending on a package changed; all of them otherwise
+const UNIT = 'unit tests'
+const GATES = ['lint', UNIT, 'check:types', 'check:api-surface', 'check:api-docs', 'test:cjs-interop', 'test:installed']
 //The files of a package neither published nor building it: their changes do not release it
 const UNPUBLISHED = [/^src\/tests\//, /^test-env\//]
 //The files out of the packages building them all: their changes release them all
 const BUILD = [/^scripts\/package-build\//]
+//The scripts of a manifest its users run: a change of the others (building and testing the package) does not release it
+const LIFECYCLE = ['preinstall', 'install', 'postinstall', 'prepare']
 //The fields of the manifests naming the other packages of the workspace
 const FIELDS = ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies']
 
@@ -197,6 +203,21 @@ function workspacePackages() {
 }
 
 /**
+ * Whether a manifest changed between a commit and HEAD, the scripts its users do not run apart
+ * @param file
+ * @param base the commit
+ */
+function manifestChanged(file, base) {
+    const published = (manifest) => ({...manifest, scripts: Object.fromEntries(Object.entries(manifest.scripts ?? {}).filter(([name]) => LIFECYCLE.includes(name)))})
+    const show = (commit) => JSON.parse(execFileSync('git', ['show', `${commit}:${file}`], {cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}))
+    try {
+        return JSON.stringify(published(show(base))) !== JSON.stringify(published(show('HEAD')))
+    } catch {
+        return true
+    }
+}
+
+/**
  * The packages of a patch: the ones changed since the tag of the last release, the ones never published, the ones
  * depending on them at a version their new one does not match
  * @param packages
@@ -215,6 +236,7 @@ function patchPackages(packages, tags, current, version) {
     for (const {directory, manifest} of packages) {
         const prefix = `packages/${directory}/`
         const files = changed.filter((file) => file.startsWith(prefix) && !UNPUBLISHED.some((pattern) => pattern.test(file.slice(prefix.length))))
+            .filter((file) => file !== `${prefix}package.json` || manifestChanged(file, base))
         if (!tags.get(manifest.name)) released.set(manifest.name, 'never published')
         else if (files.length) released.set(manifest.name, `changed (${files.length} ${files.length === 1 ? 'file' : 'files'})`)
     }
@@ -306,12 +328,24 @@ if (newer.length) {
     throw new Error(`The dist-tag ${tag} gives a version newer than ${version} on ${REGISTRY} (${named}${newer.length > 3 ? ` and ${newer.length - 3} more` : ''}): give the release another dist-tag (--tag ${tag}-${major}.${minor})`)
 }
 
+//The packages whose unit tests run
+const tested = resumed ? [] : partial ? testedPackages(packages, new Set([...released.keys(), ...withDependents(packages, changedPackages(packages, `v${current}`))])) : testedPackages(packages)
+if (!resumed) {
+    console.log(options['skip-gates'] ? '\nNo checks (--skip-gates)' : `\nThe checks, after one build: ${GATES.join(', ')}`)
+    if (!options['skip-gates']) console.log(`The unit tests of ${tested.length} packages: ${tested.join(', ') || 'none'}`)
+}
+
 if (options['dry-run']) {
     console.log('\nDry run: nothing built, bumped or published')
 } else {
     run('npm', ['run', 'rebuild'])
     if (!resumed) {
-        if (!options['skip-gates']) for (const gate of GATES) run('npm', ['run', gate])
+        if (!options['skip-gates']) {
+            for (const gate of GATES) {
+                if (gate !== UNIT) run('npm', ['run', gate])
+                else if (tested.length) run('node', ['scripts/testing/packages.mjs', 'test', ...tested])
+            }
+        }
         bump(packages, released, version)
     }
     //The packages at the version of the release, in the order of their dependencies

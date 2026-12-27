@@ -1,0 +1,81 @@
+# The unit tests of the packages a push or a pull request affects (scripts/testing/packages.mjs: the packages changed
+# and the ones depending on them), on Linux, macOS and Windows at the same time. The packages are built once; the native
+# addons are built for the packages tested only. The suites needing Docker, the installers and the verification of a
+# release (verify:release) run before a release, not here.
+name: Test
+
+on:
+  # The branches, not the tags (a release tags a commit tested already)
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push of the same branch replaces the run of the older one
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.affected.outputs.packages }}
+      addons: ${{ steps.affected.outputs.addons }}
+    steps:
+      # The whole history: the changes are counted from the commit before the push, or from the one the branch shares
+      # with main
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: List the packages affected
+        id: affected
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/testing/packages.mjs affected --base "$BASE" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The downloads of npm, kept between the runs (the repository has no lock file at its root)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-test-${{ runner.os }}-${{ hashFiles('package.json', 'packages/*/package.json') }}
+          restore-keys: npm-test-${{ runner.os }}-
+      # The install scripts of the workspace build every native addon: they are skipped, and those of the other
+      # dependencies (the binaries of better-sqlite3, koffi…) run afterwards
+      - name: Install the dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund && node scripts/testing/packages.mjs externals
+      - name: Build the packages
+        env:
+          LAKUTATA_SKIP_ADDON_BUILD: '1'
+        run: npm run build
+      - name: Build the native addons
+        if: needs.plan.outputs.addons != '[]'
+        env:
+          ADDONS: ${{ join(fromJSON(needs.plan.outputs.addons), ' ') }}
+        run: node scripts/testing/packages.mjs addons $ADDONS
+      - name: Run the unit tests
+        env:
+          PACKAGES: ${{ join(fromJSON(needs.plan.outputs.packages), ' ') }}
+        run: node scripts/testing/packages.mjs test $PACKAGES
