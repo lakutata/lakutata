@@ -4,6 +4,7 @@ import path from 'node:path'
 import {Writable} from 'node:stream'
 import {ThermalPrinterConnectionException} from '../../exceptions/ThermalPrinterConnectionException.js'
 import {ThermalPrinterException} from '../../exceptions/ThermalPrinterException.js'
+import {deviceIdFields} from '../DeviceId.js'
 import {addon, type NativeUsbPrinter} from '../Native.js'
 import {type Channel, messageOf, streamChannel} from '../Stream.js'
 import type {UsbConnection} from '../Types.js'
@@ -30,6 +31,14 @@ async function attribute(file: string): Promise<string | undefined> {
  */
 function serialOf(text: string | undefined): string | undefined {
     return text && /^[\x20-\x2B\x2D-\x7E]+$/.test(text) ? text : undefined
+}
+
+/**
+ * The manufacturer of a printer: the one its USB device gives, else the one its IEEE 1284 id names (on Windows always,
+ * which gives only the driver's)
+ */
+function manufacturerOf(manufacturer: string | undefined, deviceId: string | undefined): string | undefined {
+    return manufacturer || (deviceId ? deviceIdFields(deviceId).MFG : undefined) || undefined
 }
 
 /**
@@ -73,6 +82,8 @@ export async function listLinuxUsbPrinters(root: string = '/'): Promise<UsbPrint
             if (productName) info.product = productName
             break
         }
+        const manufacturer: string | undefined = manufacturerOf(info.manufacturer, info.deviceId)
+        if (manufacturer) info.manufacturer = manufacturer
         printers.push(info)
     }
     return printers
@@ -85,9 +96,10 @@ export async function listUsbPrinters(): Promise<UsbPrinterInfo[]> {
     if (process.platform === 'linux' || process.platform === 'android') return await listLinuxUsbPrinters()
     if (process.platform === 'darwin' || process.platform === 'win32') {
         return (await addon().usbList()).map((printer: UsbPrinterInfo): UsbPrinterInfo => {
-            const {serialNumber, ...rest} = printer
+            const {serialNumber, manufacturer, ...rest} = printer
             const valid: string | undefined = serialOf(serialNumber)
-            return valid ? {...rest, serialNumber: valid} : rest
+            const maker: string | undefined = manufacturerOf(manufacturer, printer.deviceId)
+            return {...rest, ...(valid ? {serialNumber: valid} : {}), ...(maker ? {manufacturer: maker} : {})}
         })
     }
     return []

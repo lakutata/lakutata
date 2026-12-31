@@ -125,7 +125,7 @@ namespace printer {
             info.product = devicePropertyOf(node, DEVPKEY_Device_BusReportedDeviceDesc);
             if (info.product.empty()) info.product = devicePropertyOf(device.DevInst, DEVPKEY_Device_FriendlyName);
             if (info.product.empty()) info.product = devicePropertyOf(device.DevInst, DEVPKEY_Device_DeviceDesc);
-            info.manufacturer = devicePropertyOf(device.DevInst, DEVPKEY_Device_Manufacturer);
+            //No manufacturer: the one of the devices is the driver's ("Microsoft"), the printer's is in its IEEE 1284 id
             info.deviceId = deviceIdOf(detail->DevicePath);
             printers.push_back(info);
         }

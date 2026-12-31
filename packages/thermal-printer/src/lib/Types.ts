@@ -238,7 +238,8 @@ export interface PrinterCandidate {
     serialNumber?: string
 
     /**
-     * Its manufacturer.
+     * Its manufacturer: the one its USB device gives; for a USB printer without one (always on Windows), the one its
+     * IEEE 1284 id names.
      */
     manufacturer?: string
 

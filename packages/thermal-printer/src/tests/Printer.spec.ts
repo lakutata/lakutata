@@ -2,7 +2,7 @@ import {describe, it} from 'node:test'
 import assert from 'node:assert'
 import {spawn, type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {once} from 'node:events'
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
 import {createServer, type AddressInfo, type Server, type Socket} from 'node:net'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -394,6 +394,11 @@ describe('The thermal printers', (): void => {
             //An erased serial number (0xFF, read as ÿ): none
             writeFileSync(path.join(device, 'serial'), '\u00FF\n')
             assert.strictEqual((await listLinuxUsbPrinters(root))[0]!.serialNumber, undefined)
+            //A device without a manufacturer: the one its IEEE 1284 id names
+            unlinkSync(path.join(device, 'manufacturer'))
+            assert.strictEqual((await listLinuxUsbPrinters(root))[0]!.manufacturer, 'EPSON')
+            writeFileSync(path.join(device, '1-2:1.0/ieee1284_id'), 'CMD:ESC/POS;MDL:TM-T88VI;\n')
+            assert.strictEqual((await listLinuxUsbPrinters(root))[0]!.manufacturer, undefined)
             assert.deepStrictEqual(await listLinuxUsbPrinters(path.join(root, 'nowhere')), [])
         } finally {
             rmSync(root, {recursive: true, force: true})
