@@ -3,9 +3,10 @@ import assert from 'node:assert'
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {access, mkdtemp, readdir, rm, unlink, utimes, writeFile} from 'node:fs/promises'
-import {hostname, tmpdir} from 'node:os'
+import os, {hostname, tmpdir} from 'node:os'
 import path from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
+import {syncBuiltinESMExports} from 'node:module'
 import {Container} from '@lakutata/core'
 import {FileMutexDriver, MemoryMutexDriver, Mutex, MutexLock, MutexLostException, MutexTimeoutException, type MutexDriverOptions} from '../exports/Mutex.js'
 
@@ -355,6 +356,39 @@ describe('The locks', (): void => {
         setTimeout((): unknown => unlink(guard), 150)
         assert.ok(await driver.release('e', taken))
         assert.ok(Date.now() - started >= 140)
+    })
+
+    it('names the host by its computer name where os.hostname() fails, and never takes over for a host without a name', async (): Promise<void> => {
+        const gone: number = spawnSync(process.execPath, ['-e', '']).pid!
+        const file = (name: string): string => path.join(directory, `${createHash('sha256').update(`test:host:${name}`).digest('hex')}.lock`)
+        const computerName: string | undefined = process.env.COMPUTERNAME
+        const real: typeof os.hostname = os.hostname
+        //Windows 7: uv_os_gethostname returned ENOSYS
+        os.hostname = (): string => {
+            throw new Error('A system error occurred: uv_os_gethostname returned ENOSYS (function not implemented)')
+        }
+        syncBuiltinESMExports()
+        let named: FileMutexDriver
+        let unnamed: FileMutexDriver
+        try {
+            process.env.COMPUTERNAME = 'WIN7-PC'
+            named = new FileMutexDriver(directory, 'test:host:')
+            delete process.env.COMPUTERNAME
+            unnamed = new FileMutexDriver(directory, 'test:host:')
+        } finally {
+            os.hostname = real
+            syncBuiltinESMExports()
+            if (computerName === undefined) delete process.env.COMPUTERNAME
+            else process.env.COMPUTERNAME = computerName
+        }
+        //Left by a process of this host which is gone: taken over at once
+        await writeFile(file('a'), JSON.stringify({name: 'a', token: 'left', pid: gone, host: 'WIN7-PC', expires: Date.now() + 60000}))
+        assert.ok(await named.acquire('a', 10000))
+        //Left by a host without a name, which may be another one: kept until it expires
+        await writeFile(file('b'), JSON.stringify({name: 'b', token: 'left', pid: gone, host: '', expires: Date.now() + 60000}))
+        assert.strictEqual(await unnamed.acquire('b', 10000), undefined)
+        await writeFile(file('b'), JSON.stringify({name: 'b', token: 'left', pid: gone, host: '', expires: Date.now() - 1}))
+        assert.ok(await unnamed.acquire('b', 10000))
     })
 
     it('tries once with a timeout of 0, the round trip of a slow store included', async (): Promise<void> => {

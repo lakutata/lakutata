@@ -235,7 +235,13 @@ interface PendingRequest {
  * The default id of a node: its host name made fit for the subjects, and a random suffix
  */
 function defaultNodeId(): string {
-    const host: string = hostname().replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 100) || 'node'
+    let host: string = ''
+    try {
+        host = hostname()
+    } catch {
+        //Not given by the system (os.hostname() throws ENOSYS on Windows 7, which has no GetHostNameW)
+    }
+    host = host.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 100) || 'node'
     return `${host}-${randomBytes(4).toString('hex')}`
 }
 

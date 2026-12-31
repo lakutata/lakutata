@@ -79,6 +79,22 @@ console.log(text)
         assert.match(output, /without shared memory/)
     })
 
+    it('loads where the system gives no host name (Windows 7), its lines with an empty hostname', (): void => {
+        const output: string = execFileSync(process.execPath, ['--input-type=module', '-e', `
+import os from 'node:os'
+import {syncBuiltinESMExports} from 'node:module'
+os.hostname = () => {
+    throw new Error('A system error occurred: uv_os_gethostname returned ENOSYS (function not implemented)')
+}
+syncBuiltinESMExports()
+const {Container} = await import('@lakutata/core')
+const {Logger} = await import('${new URL('../exports/Logger.js', import.meta.url).href}')
+const logger = await new Container().set(Logger, {pretty: false, sync: true})
+logger.info('started')
+`], {cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8'})
+        assert.deepStrictEqual({...JSON.parse(output), time: 0, pid: 0}, {level: 30, time: 0, pid: 0, hostname: '', name: 'Unknown', msg: 'started'})
+    })
+
     it('writes the buffered lines when the process exits', (): void => {
         const output: string = runChild(`
 const logger = await new Container().set(Logger, {colorize: false})

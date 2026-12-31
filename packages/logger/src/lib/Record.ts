@@ -6,7 +6,19 @@ import {stringify} from './Stringify.js'
 
 export const LEVELS: Record<string, number> = {trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60, silent: Infinity}
 
-const HOSTNAME: string = hostname()
+/**
+ * The host name of the log lines: empty where the system does not give it (os.hostname() throws ENOSYS on Windows 7,
+ * which has no GetHostNameW)
+ */
+function hostnameOf(): string {
+    try {
+        return hostname()
+    } catch {
+        return ''
+    }
+}
+
+const HOSTNAME: string = hostnameOf()
 
 /**
  * The JSON of a log value, undefined if it is not logged

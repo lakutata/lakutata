@@ -40,6 +40,18 @@ type GuardFile = {
 }
 
 /**
+ * The name of this host in the lock files and the guards: its computer name on Windows 7, which has no GetHostNameW
+ * (os.hostname() throws ENOSYS there), empty when the system gives neither
+ */
+function hostOf(): string {
+    try {
+        return hostname()
+    } catch {
+        return process.env.COMPUTERNAME ?? ''
+    }
+}
+
+/**
  * Whether a process of this host runs
  * @param pid
  */
@@ -90,7 +102,7 @@ export class FileMutexDriver extends MutexDriver {
      */
     public readonly expiring: boolean = true
 
-    readonly #host: string = hostname()
+    readonly #host: string = hostOf()
 
     /**
      * Create a driver on a directory, created at the first acquisition when it does not exist.
@@ -130,7 +142,17 @@ export class FileMutexDriver extends MutexDriver {
      * @returns Whether it may be taken over.
      */
     protected stale(lock: LockFile): boolean {
-        return lock.expires <= Date.now() || (lock.host === this.#host && lock.pid !== process.pid && !processRuns(lock.pid))
+        return lock.expires <= Date.now() || this.#gone(lock)
+    }
+
+    /**
+     * Whether a lock file or a guard was written by another process of this host which no longer runs; never on a host
+     * without a name, since others without one may share the directory.
+     * @param holder The content of the lock file or of the guard.
+     * @returns Whether its process is gone.
+     */
+    #gone(holder: LockFile | GuardFile): boolean {
+        return this.#host !== '' && holder.host === this.#host && holder.pid !== process.pid && !processRuns(holder.pid)
     }
 
     /**
@@ -227,7 +249,7 @@ export class FileMutexDriver extends MutexDriver {
             }
             const held: GuardFile | undefined = await this.read<GuardFile>(guard)
             const broken: boolean = held
-                ? Date.now() - held.since > ABANDONED || (held.host === this.#host && held.pid !== process.pid && !processRuns(held.pid))
+                ? Date.now() - held.since > ABANDONED || this.#gone(held)
                 : await this.abandoned(guard)
             //Broken: entered again at once, unless it could not be renamed away yet (busy on Windows)
             if (broken && await this.unguard(guard, held?.token)) continue
