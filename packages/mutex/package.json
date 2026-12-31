@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/mutex",
-  "version": "3.4.1",
+  "version": "3.4.4",
   "description": "The locks of the lakutata framework: mutual exclusion between the instances and the processes of an application, over memory, files, Redis, PostgreSQL or MySQL, held by tokens, renewed while they are held.",
   "keywords": [
     "lakutata",

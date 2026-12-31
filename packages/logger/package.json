@@ -1,6 +1,6 @@
 {
   "name": "@lakutata/logger",
-  "version": "3.4.1",
+  "version": "3.4.4",
   "description": "The logger component of the lakutata framework: pino's JSON lines or readable colored lines, to stdout or any stream.",
   "keywords": [
     "lakutata",
