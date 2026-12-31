@@ -70,7 +70,7 @@ async function restore(manager: ThermalPrinterManager): Promise<void> {
 }
 ```
 
-- `discover()` 列出候选设备，每项都带一个可以直接打开、也可以直接保存的 `connection`。USB 打印机还会给出其上报的 IEEE 1284 ID（`deviceId`）、该 ID 在 `printerModels()` 中对应的型号（`model`），以及其上报的指令语言（`language`）。网络打印机无法以这种方式找到，需要用户填写地址。
+- `discover()` 列出候选设备，每项都带一个可以直接打开、也可以直接保存的 `connection`。USB 打印机还会给出其上报的 IEEE 1284 ID（`deviceId`）、该 ID 在 `printerModels()` 中对应的型号（`model`），以及其上报的指令语言（`language`）。网络打印机无法以这种方式找到，需要用户填写地址。本包或 `@lakutata/serial` 的扩展没有编译或无法加载时（例如 Windows 的智能应用控制或其他应用程序控制策略拦截了没有签名的 `.node` 文件），会抛出错误。
 - `open(definition, name?)` 对每台设备只打开一次。再次打开同一台设备时，返回的是同一个对象（定义仍为第一次的定义），因此一台打印机上不会有两个队列交错发送数据。
 - `get(name)` 按名称获取打印机，`names()` 列出名称，`openPrinters()` 列出已打开的打印机，`close(printer)` 关闭一台打印机。
 - `validatePrinterDefinition()` 检查从文件读出的定义；介质在打开时由引擎检查。

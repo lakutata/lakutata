@@ -21,8 +21,8 @@ describe('The encoders', (): void => {
                 const got = raster === 'esc*' ? trimmed(every.pages[0]!, page.height) : every.pages[0]!
                 assert.strictEqual(got.height, page.height, `${raster} ${JSON.stringify(options)}`)
                 assert.ok(got.rows.equals(page.rows), `${raster} ${JSON.stringify(options)}: the dots differ`)
-                //The blank stretches fed over (the default): the same dots
-                const skipped = decodeEscPos(encode(image, {language: 'escpos', raster}))
+                //The blank stretches fed over (skipBlank): the same dots
+                const skipped = decodeEscPos(encode(image, {language: 'escpos', raster, skipBlank: true}))
                 assert.ok(sameDots(skipped.pages[0]!, skipped.feeds[0]!, page), `${raster} ${JSON.stringify(options)}: the dots differ once skipped`)
                 assert.ok(raster === 'esc*' || skipped.pages[0]!.height + skipped.feeds[0]! === page.height)
             }
@@ -33,14 +33,24 @@ describe('The encoders', (): void => {
         const image: PrintImage = await render('<div style="height:40mm;background:#000"></div>', {paper: 80})
         assert.strictEqual(image.height, 320)
         const bytes: Buffer = encode(image, {language: 'escpos', feed: 5, cut: 'partial', drawer: {pin: 5, on: 100, off: 400}})
-        //ESC @, GS P 0 203 (the feed counts in dots), then GS v 0 of 72 bytes × 255 rows
-        assert.deepStrictEqual([...bytes.subarray(0, 14)], [0x1B, 0x40, 0x1D, 0x50, 0x00, 203, 0x1D, 0x76, 0x30, 0x00, 72, 0, 255, 0])
+        //ESC @, then GS v 0 of 72 bytes × 255 rows (no GS P: the feed is blank rows)
+        assert.deepStrictEqual([...bytes.subarray(0, 10)], [0x1B, 0x40, 0x1D, 0x76, 0x30, 0x00, 72, 0, 255, 0])
         //The second band: the 65 rows left
-        assert.deepStrictEqual([...bytes.subarray(14 + 72 * 255, 14 + 72 * 255 + 8)], [0x1D, 0x76, 0x30, 0x00, 72, 0, 65, 0])
-        //The end: ESC J 40 (5 mm), GS V 66 0, ESC p 1 50 200
-        assert.deepStrictEqual([...bytes.subarray(-12)], [0x1B, 0x4A, 40, 0x1D, 0x56, 0x42, 0x00, 0x1B, 0x70, 0x01, 50, 200])
+        const second: number = 10 + 72 * 255
+        assert.deepStrictEqual([...bytes.subarray(second, second + 8)], [0x1D, 0x76, 0x30, 0x00, 72, 0, 65, 0])
+        //The feed: 40 blank rows (5 mm)
+        const fed: number = second + 8 + 72 * 65
+        assert.deepStrictEqual([...bytes.subarray(fed, fed + 8)], [0x1D, 0x76, 0x30, 0x00, 72, 0, 40, 0])
+        assert.ok(bytes.subarray(fed + 8, fed + 8 + 72 * 40).every((byte: number): boolean => byte === 0))
+        //The end: GS V 66 0, ESC p 1 50 200
+        assert.deepStrictEqual([...bytes.subarray(fed + 8 + 72 * 40)], [0x1D, 0x56, 0x42, 0x00, 0x1B, 0x70, 0x01, 50, 200])
         const decoded = decodeEscPos(bytes)
-        assert.deepStrictEqual([decoded.motionUnit, decoded.feeds, decoded.cuts, decoded.drawer], [203, [40], ['partial'], {pin: 5, on: 100, off: 400}])
+        assert.deepStrictEqual([decoded.motionUnit, decoded.pages[0]!.height, decoded.feeds, decoded.cuts, decoded.drawer], [0, 360, [0], ['partial'], {pin: 5, on: 100, off: 400}])
+        //GS ( L: the feed as blank rows too; ESC *: ESC J 40 after GS P 0 203 (its bands count in the motion unit)
+        const graphicsFed = decodeEscPos(encode(image, {language: 'escpos', raster: 'gsl', feed: 5}))
+        assert.deepStrictEqual([graphicsFed.motionUnit, graphicsFed.pages[0]!.height, graphicsFed.feeds], [0, 360, [0]])
+        const columns = decodeEscPos(encode(image, {language: 'escpos', raster: 'esc*', feed: 5}))
+        assert.deepStrictEqual([columns.motionUnit, columns.feeds], [203, [40]])
         //Without feed nor ESC *: no GS P; a smaller band height
         const plain: Buffer = encode(image, {language: 'escpos', bandHeight: 100, initialize: false})
         assert.deepStrictEqual([...plain.subarray(0, 8)], [0x1D, 0x76, 0x30, 0x00, 72, 0, 100, 0])
@@ -97,8 +107,8 @@ describe('The encoders', (): void => {
         const image: PrintImage = await render(html, {paper: 58})
         const page = image.pages[0]!
         for (const raster of ['gsv0', 'gsl', 'esc*'] as const) {
-            const skipped: Buffer = encode(image, {language: 'escpos', raster})
-            const every: Buffer = encode(image, {language: 'escpos', raster, skipBlank: false})
+            const skipped: Buffer = encode(image, {language: 'escpos', raster, skipBlank: true})
+            const every: Buffer = encode(image, {language: 'escpos', raster})
             //Most of the 160 blank rows of 48 bytes not sent (ESC *: its whole bands of 24 rows)
             assert.ok(every.length - skipped.length > 140 * 48, `${raster}: ${every.length} → ${skipped.length}`)
             const decoded = decodeEscPos(skipped)
@@ -107,14 +117,16 @@ describe('The encoders', (): void => {
             assert.ok(sameDots(decoded.pages[0]!, decoded.feeds[0]!, page), raster)
         }
         //A blank stretch under a millimetre stays in the rows sent: a band, then a feed of 20 mm, then one band
-        const bands: number = (encode(image, {language: 'escpos'}).toString('latin1').match(/\x1Dv0/g) ?? []).length
+        const bands: number = (encode(image, {language: 'escpos', skipBlank: true}).toString('latin1').match(/\x1Dv0/g) ?? []).length
         assert.strictEqual(bands, 2)
-        //Every row sent: no feed, no GS P
-        const every = decodeEscPos(encode(image, {language: 'escpos', skipBlank: false}))
-        assert.deepStrictEqual([every.motionUnit, every.feeds], [0, [0]])
+        //Every row sent (the default, and false): no feed, no GS P
+        for (const skipBlank of [undefined, false]) {
+            const every = decodeEscPos(encode(image, {language: 'escpos', skipBlank}))
+            assert.deepStrictEqual([every.motionUnit, every.feeds, every.pages[0]!.height], [0, [0], page.height])
+        }
         //ESC/POS over 255 dpi: GS P cannot set the dot pitch, every row sent
         const fine: PrintImage = await render(html, {width: 48, dpi: 300})
-        assert.strictEqual(decodeEscPos(encode(fine, {language: 'escpos'})).motionUnit, 0)
+        assert.strictEqual(decodeEscPos(encode(fine, {language: 'escpos', skipBlank: true})).motionUnit, 0)
         //TSPL: a BITMAP for each stretch printed, the label the same
         const label: PrintImage = await render(html, {label: {width: 48, height: 60}, dpi: 203})
         const tspl = decodeTspl(encode(label, {language: 'tspl'}))

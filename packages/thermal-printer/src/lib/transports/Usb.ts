@@ -25,6 +25,14 @@ async function attribute(file: string): Promise<string | undefined> {
 }
 
 /**
+ * A serial number as a USB device gives one: printable ASCII without a comma, the characters Windows takes (it ignores
+ * any other serial number). An erased one, read as "ÿ" (0xFF) on Linux, is none
+ */
+function serialOf(text: string | undefined): string | undefined {
+    return text && /^[\x20-\x2B\x2D-\x7E]+$/.test(text) ? text : undefined
+}
+
+/**
  * The USB printers of Linux: the devices of the usblp driver (/sys/class/usbmisc/lpN, written as /dev/usb/lpN), the
  * IEEE 1284 id the driver read from each, the ids of the USB device above it
  * @param root the root of the file system (another one for the tests)
@@ -57,7 +65,7 @@ export async function listLinuxUsbPrinters(root: string = '/'): Promise<UsbPrint
             info.vendorId = parseInt(vendor, 16)
             const product: string | undefined = await attribute(path.join(directory, 'idProduct'))
             if (product !== undefined) info.productId = parseInt(product, 16)
-            const serialNumber: string | undefined = await attribute(path.join(directory, 'serial'))
+            const serialNumber: string | undefined = serialOf(await attribute(path.join(directory, 'serial')))
             if (serialNumber) info.serialNumber = serialNumber
             const manufacturer: string | undefined = await attribute(path.join(directory, 'manufacturer'))
             if (manufacturer) info.manufacturer = manufacturer
@@ -75,7 +83,13 @@ export async function listLinuxUsbPrinters(root: string = '/'): Promise<UsbPrint
  */
 export async function listUsbPrinters(): Promise<UsbPrinterInfo[]> {
     if (process.platform === 'linux' || process.platform === 'android') return await listLinuxUsbPrinters()
-    if (process.platform === 'darwin' || process.platform === 'win32') return await addon().usbList()
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+        return (await addon().usbList()).map((printer: UsbPrinterInfo): UsbPrinterInfo => {
+            const {serialNumber, ...rest} = printer
+            const valid: string | undefined = serialOf(serialNumber)
+            return valid ? {...rest, serialNumber: valid} : rest
+        })
+    }
     return []
 }
 

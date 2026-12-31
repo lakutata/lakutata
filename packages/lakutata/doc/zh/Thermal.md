@@ -70,7 +70,7 @@ async function restore(manager: ThermalPrinterManager): Promise<void> {
 }
 ```
 
-- `discover()` 查找 USB 打印机（附带打印机上报的 IEEE 1284 ID、该 ID 在型号表中对应的型号及其指令语言）、系统打印队列，以及串口和蓝牙端口。网络打印机无法通过这种方式找到，需要填写地址。
+- `discover()` 查找 USB 打印机（附带打印机上报的 IEEE 1284 ID、该 ID 在型号表中对应的型号及其指令语言）、系统打印队列，以及串口和蓝牙端口。网络打印机无法通过这种方式找到，需要填写地址。所需的原生扩展没有编译或无法加载时（例如 Windows 的智能应用控制或其他应用程序控制策略拦截了没有签名的 `.node` 文件），会抛出错误。
 - `open()` 为每台设备只创建一次 `ThermalPrinter`。再次打开同一台设备时，得到的是同一个对象，因此一台打印机上不会有两个队列交错发送数据。`get(name)` 按名称取回该对象，`close()` 将其关闭。
 - `printer.definition` 是需要保存的 JSON；`validatePrinterDefinition()` 用于检查已保存的定义。
 
@@ -142,9 +142,9 @@ async function label(printer: ThermalPrinter, barcode: Barcode): Promise<void> {
 | 选项 | 作用 |
 |---|---|
 | `cut` | 每页之后切纸（打印机需配备切刀）：`'partial'` 为半切，`'full'`（或 `true`）为全切；ESC/POS、TSPL、ZPL 均支持。默认不切纸 |
-| `feed` | ESC/POS：每页打印后走纸的毫米数（`15` 表示走纸越过 15 毫米外的撕纸口）。默认为 0；与 `cut` 互不影响 |
+| `feed` | ESC/POS：每页打印后走纸的毫米数（`15` 表示走纸越过 15 毫米外的撕纸口），以空白行发送。默认为 0；与 `cut` 互不影响 |
 | `drawer` | ESC/POS：最后一页之后弹开钱箱 |
-| `skipBlank` | ESC/POS 和 TSPL：1 毫米及以上的空白不发送（ESC/POS 以走纸跳过），从而减少一张小票的数据量。默认开启；如果打印机打出的空白偏短或偏长，请设为 `false` |
+| `skipBlank` | ESC/POS 和 TSPL：1 毫米及以上的空白不发送（ESC/POS 以走纸跳过），从而减少一张小票的数据量。TSPL 默认开启。ESC/POS 默认关闭，因为很多小票机走纸偏短；如果某台打印机开启后空白长度正确，可以设为 `true` |
 | `language` | 没有 `model` 时的指令语言：`'escpos'`、`'tspl'`、`'zpl'` |
 | `copies`、`sensor`、`gap`、`density`、`speed` | 标签打印机：份数、标签检测方式（间隙、黑标、连续纸）、浓度、速度 |
 

@@ -165,15 +165,17 @@ console.log(escpos.length, zpl.length, tspl.length)
 
 - **ESC/POS** (receipt printers): each page as raster bands, sent with `'gsv0'` (`GS v 0`, the default), `'gsl'`
   (`GS ( L`, which Epson recommends) or `'esc*'` (`ESC *`, 24-dot columns, the oldest), as `raster` selects. A band
-  holds `bandHeight` rows (255 by default: small printers have small buffers). After each page, `feed` (millimetres) and
-  `cut` (`'full'` or `'partial'`, after the paper is fed to the cutter); after the last one, `drawer` opens the cash
-  drawer (`true` for pin 2, or `{pin, on, off}` in milliseconds). The feed and the `ESC *` bands count in the printer's
-  vertical motion unit, so the encoder first sets it to the dot pitch (`GS P`).
-- **`skipBlank`** (ESC/POS and TSPL, on by default): a blank stretch of a millimetre or more is not sent. ESC/POS feeds
-  the paper over it, TSPL sends one `BITMAP` for each stretch printed. A receipt takes fewer bytes, which matters on a
-  slow link (a serial port at 9600 bits a second takes about 960 bytes a second). Set it to `false` on a printer whose
-  feed does not follow `GS P` (the receipt's gaps come out too short or too long). ESC/POS over 255 dpi sends every row;
-  ZPL already compresses its blank rows.
+  holds `bandHeight` rows (255 by default: small printers have small buffers). After each page, `feed` (millimetres,
+  sent as blank rows) and `cut` (`'full'` or `'partial'`, after the paper is fed to the cutter); after the last one,
+  `drawer` opens the cash drawer (`true` for pin 2, or `{pin, on, off}` in milliseconds). With `'esc*'` or
+  `skipBlank`, the encoder first sets the printer's vertical motion unit to the dot pitch (`GS P`), because the `ESC *`
+  bands and the `ESC J` feeds count in that unit.
+- **`skipBlank`** (TSPL: on by default; ESC/POS: off by default): a blank stretch of a millimetre or more is not sent.
+  TSPL sends one `BITMAP` for each stretch printed, at its row. ESC/POS feeds the paper over the stretch with `ESC J`,
+  after `GS P`; many receipt printers do not follow `GS P` and feed too little, each by its own amount, so ESC/POS
+  sends every row unless `skipBlank` is `true`. Turn it on for a printer whose blank stretches come out at the right
+  length with it: a receipt then takes fewer bytes, which matters on a slow link (a serial port at 9600 bits a second takes
+  about 960 bytes a second). ESC/POS over 255 dpi sends every row; ZPL already compresses its blank rows.
 - **TSPL** (TSC and many Chinese label printers): the label size, its `sensor` (`'gap'`, `'mark'` or `'continuous'`)
   and `gap`, `density` (0 to 15), `speed`, then each page a `BITMAP` printed in `copies`.
 - **ZPL** (Zebra and printers that emulate it): each page a label of its width and length, its sensor (`^MN`),

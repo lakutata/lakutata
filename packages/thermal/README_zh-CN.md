@@ -126,8 +126,8 @@ const tspl: Buffer = encode(label, {language: 'tspl', gap: 2, density: 8})
 console.log(escpos.length, zpl.length, tspl.length)
 ```
 
-- **ESC/POS**（小票机）：每页编码为 `raster` 指定的位图指令，即 `'gsv0'`（`GS v 0`，默认）、`'gsl'`（`GS ( L`，Epson 推荐）或 `'esc*'`（`ESC *`，24 点一列，最早的指令）。每段最多 `bandHeight` 行（默认 255，因为小打印机的缓冲区较小）。每页之后是 `feed`（毫米）和 `cut`（`'full'` 或 `'partial'`，先走纸到切刀）；最后一页之后，`drawer` 打开钱箱（`true` 表示 2 号引脚，或 `{pin, on, off}`，单位为毫秒）。走纸和 `ESC *` 的分段按打印机的纵向移动单位计数，因此编码器先用 `GS P` 将该单位设为一个点。
-- **`skipBlank`**（ESC/POS 和 TSPL，默认开启）：1 毫米及以上的空白不发送。ESC/POS 用走纸跳过空白，TSPL 只为有内容的部分各发送一个 `BITMAP`。这样一张小票的数据更少，在慢速连接上尤为明显（9600 波特率的串口每秒约传输 960 字节）。如果打印机的走纸不识别 `GS P`（小票中的空白打印出来偏短或偏长），请将该选项设为 `false`。ESC/POS 在 255 dpi 以上时仍会发送每一行；ZPL 本身就会压缩空白行。
+- **ESC/POS**（小票机）：每页编码为 `raster` 指定的位图指令，即 `'gsv0'`（`GS v 0`，默认）、`'gsl'`（`GS ( L`，Epson 推荐）或 `'esc*'`（`ESC *`，24 点一列，最早的指令）。每段最多 `bandHeight` 行（默认 255，因为小打印机的缓冲区较小）。每页之后是 `feed`（毫米，以空白行发送）和 `cut`（`'full'` 或 `'partial'`，先走纸到切刀）；最后一页之后，`drawer` 打开钱箱（`true` 表示 2 号引脚，或 `{pin, on, off}`，单位为毫秒）。使用 `'esc*'` 或 `skipBlank` 时，编码器先用 `GS P` 将打印机的纵向移动单位设为一个点，因为 `ESC *` 的分段和 `ESC J` 走纸都按该单位计数。
+- **`skipBlank`**（TSPL 默认开启，ESC/POS 默认关闭）：1 毫米及以上的空白不发送。TSPL 只为有内容的部分各发送一个 `BITMAP`，放在其所在的行。ESC/POS 先发 `GS P`，再用 `ESC J` 走纸跳过空白；但很多小票机不识别 `GS P`，走纸偏短，且各机型偏短的程度不同，因此除非将 `skipBlank` 设为 `true`，ESC/POS 会发送每一行。如果某台打印机开启该选项后空白长度正确，可以开启它：这样一张小票的数据更少，在慢速连接上尤为明显（9600 波特率的串口每秒约传输 960 字节）。ESC/POS 在 255 dpi 以上时仍会发送每一行；ZPL 本身就会压缩空白行。
 - **TSPL**（TSC 和许多国产标签机）：标签尺寸、`sensor`（`'gap'`、`'mark'` 或 `'continuous'`）和 `gap`、`density`（0 到 15）、`speed`，然后每页一个 `BITMAP`，打印 `copies` 份。
 - **ZPL**（Zebra 及其兼容打印机）：每页一张标签，带宽度和长度、传感器（`^MN`）、`density`（0 到 30，`~SD`）、`speed`（`^PR`），页面是一个图形字段（`^GF`），默认压缩（`compress`）。
 - **`cut`** 在三种语言中都表示每页之后切纸（打印机需配备切刀）：`'full'`（或 `true`）为全切，`'partial'` 为半切。TSPL 上设置 `SET CUTTER 1` 或 `SET PARTIAL_CUTTER 1`，ZPL 上设置切刀模式（`^MMC`，始终全切）。`false` 关闭标签打印机的切刀（`SET CUTTER OFF`、`^MMT`），标签打印机会将该设置保留到之后的任务。未设置 `cut` 时不切纸，标签打印机保持原有的设置。

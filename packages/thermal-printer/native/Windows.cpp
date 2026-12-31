@@ -107,14 +107,22 @@ namespace printer {
             if (!SetupDiGetDeviceInterfaceDetailW(set, &interfaceData, detail, size, nullptr, &device)) continue;
             UsbInfo info;
             info.path = narrow(detail->DevicePath);
-            //The printer node (USBPRINT\…) sits under its USB device (USB\VID_04B8&PID_0202\SERIAL)
-            DEVINST parent = 0;
-            const std::string usb = CM_Get_Parent(&parent, device.DevInst, 0) == CR_SUCCESS ? instanceOf(parent) : "";
+            //The interface belongs to the USB device itself (USB\VID_04B8&PID_0202\SERIAL), to one of its functions
+            //(USB\VID_04B8&PID_0202&MI_00\…, the serial number in the device above it) or to a node under it
+            //(USBPRINT\…): up to the USB device, never to the hub above it
+            DEVINST node = device.DevInst, parent = 0;
+            std::string usb = instanceOf(node);
+            while ((usb.find("VID_") == std::string::npos || usb.find("&MI_") != std::string::npos) && CM_Get_Parent(&parent, node, 0) == CR_SUCCESS) {
+                const std::string above = instanceOf(parent);
+                if (above.find("VID_") == std::string::npos) break;
+                node = parent;
+                usb = above;
+            }
             info.vendorId = hexAfter(usb, "VID_");
             info.productId = hexAfter(usb, "PID_");
             const size_t last = usb.rfind('\\');
             if (last != std::string::npos && usb.find('&', last) == std::string::npos) info.serialNumber = usb.substr(last + 1);
-            if (parent) info.product = devicePropertyOf(parent, DEVPKEY_Device_BusReportedDeviceDesc);
+            info.product = devicePropertyOf(node, DEVPKEY_Device_BusReportedDeviceDesc);
             if (info.product.empty()) info.product = devicePropertyOf(device.DevInst, DEVPKEY_Device_FriendlyName);
             if (info.product.empty()) info.product = devicePropertyOf(device.DevInst, DEVPKEY_Device_DeviceDesc);
             info.manufacturer = devicePropertyOf(device.DevInst, DEVPKEY_Device_Manufacturer);

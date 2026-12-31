@@ -39,7 +39,8 @@ export interface EncodeOptions {
 
     /**
      * ESC/POS: the paper pushed out after each page, in millimetres (`15`: past a tear bar 15 mm away; each printer has
-     * its own distance). It does not depend on `cut`: with both, the paper is fed, then cut.
+     * its own distance). It is sent as blank rows, so its length is the same on every printer; with the raster `esc*`
+     * it is sent as `ESC J`. It does not depend on `cut`: with both, the paper is fed, then cut.
      * @default 0
      */
     feed?: Length
@@ -48,9 +49,11 @@ export interface EncodeOptions {
      * ESC/POS and TSPL: the blank stretches of a page (a millimetre or more without a dot) are not sent: the paper is fed
      * over them (ESC/POS: `ESC J`, after `GS P` sets the feed to the dot pitch) or the label is left white there (TSPL:
      * one `BITMAP` for each stretch printed). Fewer bytes on a slow link (a serial port at 9600 bits a second takes about
-     * 960 bytes a second). ZPL compresses its blank rows already. `false` sends every row: for a printer whose feed does
-     * not follow `GS P`. ESC/POS over 255 dpi sends every row, as `GS P` cannot give the dot pitch there.
-     * @default true
+     * 960 bytes a second). ZPL compresses its blank rows already. ESC/POS sends every row by default: many receipt
+     * printers do not follow `GS P` and feed too little, each by its own amount. Turn it on for an ESC/POS printer whose
+     * blank stretches come out at the right length with it. ESC/POS over 255 dpi sends every row, as `GS P` cannot give the
+     * dot pitch there. TSPL skips them by default, as its bitmaps are placed at their rows.
+     * @default false for ESC/POS, true for TSPL
      */
     skipBlank?: boolean
 
@@ -171,21 +174,22 @@ function feedOf(dots: number): Buffer[] {
 }
 
 /**
- * ESC/POS: each page as raster commands in bands (its blank stretches fed over), then the feed, the cut; the drawer after
- * the last page
+ * ESC/POS: each page as raster commands in bands (its blank stretches fed over when skipBlank is on), then the feed, the
+ * cut; the drawer after the last page
  */
 function encodeEscPos(image: PrintImage, options: EncodeOptions, raster: EscPosRaster): Buffer {
     const chunks: Buffer[] = []
     if (options.initialize !== false) chunks.push(Buffer.from([ESC, 0x40]))
     const feed: number = options.feed === undefined ? 0 : dotsOf(options.feed, image.dotsPerMm, 'feed')
-    //ESC J n (the feed) and ESC 3 n (the bands of ESC *) count in the vertical motion unit, not always a dot (1/360 inch
-    //on some Epson models): GS P sets it to the dot pitch (the horizontal one left as it is); the blank stretches are
-    //skipped only where it can be set
+    //ESC J n (the feeds of ESC * and the skipped stretches) and ESC 3 n (the bands of ESC *) count in the vertical
+    //motion unit, not always a dot (1/360 inch on some Epson models): GS P sets it to the dot pitch (the horizontal one
+    //left as it is). Printers that do not follow GS P feed too little, so the raster commands send blank rows instead
+    //(the feed, and the blank stretches unless skipBlank is on); the stretches are skipped only where GS P can be sent
     const unit: boolean = Math.round(image.dpi) <= 255
-    const least: number = options.skipBlank !== false && unit ? Math.max(1, Math.round(image.dotsPerMm)) : 0
+    const least: number = options.skipBlank === true && unit ? Math.max(1, Math.round(image.dotsPerMm)) : 0
     const pages = image.pages.map((page: PrintPage) => ({page, stretches: stretchesOf(page, raster === 'esc*' ? (least ? 24 : 0) : least, raster === 'esc*' ? 24 : 1)}))
     const skipping: boolean = pages.some((entry): boolean => entry.stretches.some((stretch): boolean => stretch.blank))
-    if ((feed > 0 || raster === 'esc*' || skipping) && unit) chunks.push(Buffer.from([GS, 0x50, 0x00, Math.round(image.dpi)]))
+    if ((raster === 'esc*' || skipping) && unit) chunks.push(Buffer.from([GS, 0x50, 0x00, Math.round(image.dpi)]))
     for (const {page, stretches} of pages) {
         const bytes: number = page.bytesPerRow
         if (raster === 'esc*') {
@@ -209,32 +213,39 @@ function encodeEscPos(image: PrintImage, options: EncodeOptions, raster: EscPosR
                 chunks.push(band)
                 }
             }
-            //The default line spacing back
+            //The default line spacing back, then the feed in dots
             chunks.push(Buffer.from([ESC, 0x32]))
+            chunks.push(...feedOf(feed))
         } else {
             //GS ( L carries 65525 bytes of data at most (its length on two bytes, 10 of them its header) and 1662 rows
             const most: number = raster === 'gsl' ? Math.min(options.bandHeight ?? 255, 1662, Math.floor(65525 / bytes)) : options.bandHeight ?? 255
+            //A band of rows: GS v 0, or GS ( L fn 112 (the graphics into the print buffer, monochrome, single size) and
+            //fn 50 (printed)
+            const band = (data: Buffer, rows: number): void => {
+                if (raster === 'gsv0') {
+                    chunks.push(Buffer.from([GS, 0x76, 0x30, 0x00, bytes & 0xFF, bytes >> 8, rows & 0xFF, rows >> 8]), data)
+                } else {
+                    const length: number = data.length + 10
+                    chunks.push(Buffer.from([GS, 0x28, 0x4C, length & 0xFF, length >> 8, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, page.width & 0xFF, page.width >> 8, rows & 0xFF, rows >> 8]), data)
+                    chunks.push(Buffer.from([GS, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]))
+                }
+            }
             for (const stretch of stretches) {
                 if (stretch.blank) {
                     chunks.push(...feedOf(stretch.to - stretch.from))
                     continue
                 }
                 for (let top = stretch.from; top < stretch.to; top += most) {
-                const rows: number = Math.min(most, stretch.to - top)
-                const data: Buffer = rowsOf(page, top, top + rows)
-                if (raster === 'gsv0') {
-                    chunks.push(Buffer.from([GS, 0x76, 0x30, 0x00, bytes & 0xFF, bytes >> 8, rows & 0xFF, rows >> 8]), data)
-                } else {
-                    //GS ( L fn 112: the graphics into the print buffer (monochrome, single size); fn 50: printed
-                    const length: number = data.length + 10
-                    chunks.push(Buffer.from([GS, 0x28, 0x4C, length & 0xFF, length >> 8, 0x30, 0x70, 0x30, 0x01, 0x01, 0x31, page.width & 0xFF, page.width >> 8, rows & 0xFF, rows >> 8]), data)
-                    chunks.push(Buffer.from([GS, 0x28, 0x4C, 0x02, 0x00, 0x30, 0x32]))
-                }
+                    const rows: number = Math.min(most, stretch.to - top)
+                    band(rowsOf(page, top, top + rows), rows)
                 }
             }
+            //The feed as blank rows
+            for (let left = feed; left > 0; left -= most) {
+                const rows: number = Math.min(most, left)
+                band(Buffer.alloc(bytes * rows), rows)
+            }
         }
-        //The feed in dots
-        chunks.push(...feedOf(feed))
         //GS V 65/66 0: fed to the cutter, then cut (full, partial)
         if (options.cut === 'full' || options.cut === true) chunks.push(Buffer.from([GS, 0x56, 0x41, 0x00]))
         else if (options.cut === 'partial') chunks.push(Buffer.from([GS, 0x56, 0x42, 0x00]))

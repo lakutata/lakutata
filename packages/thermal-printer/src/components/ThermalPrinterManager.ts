@@ -87,7 +87,9 @@ export class ThermalPrinterManager extends Component {
     /**
      * Find the printers and the ports printers may be on: USB printers (with the model their IEEE 1284 id names), the
      * print queues of the system, the serial ports and the ports of paired Bluetooth devices (with `@lakutata/serial`
-     * installed). Network printers are not found: their address is entered.
+     * installed). Network printers are not found: their address is entered. It fails when the addon of this package or
+     * of `@lakutata/serial` is not built or cannot be loaded (for example, when Smart App Control or another application
+     * control policy of Windows blocks an unsigned one); a source that fails otherwise is left out.
      * @param options What it looks for.
      * @returns The candidates, each with a connection ready to be opened and saved.
      * @example
@@ -102,9 +104,12 @@ export class ThermalPrinterManager extends Component {
             options.queues === false ? [] : queueCandidates(),
             options.serial === false ? [] : serialCandidates()
         ])
-        //An addon not built (its install script skipped) is told; another source failing leaves the others
+        //An addon not built (its install script skipped) or not loaded (a policy of Windows blocking it; the one of
+        //@lakutata/serial too) is told; another source failing leaves the others
         for (const result of settled) {
-            if (result.status === 'rejected' && /is not built/.test(String((result.reason as Error)?.message))) throw result.reason
+            if (result.status !== 'rejected') continue
+            const reason = result.reason as NodeJS.ErrnoException | undefined
+            if (/is not built|could not be loaded/.test(String(reason?.message)) || reason?.code === 'ERR_DLOPEN_FAILED') throw result.reason
         }
         return settled.flatMap((result): PrinterCandidate[] => result.status === 'fulfilled' ? result.value : [])
     }

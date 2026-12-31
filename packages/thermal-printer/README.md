@@ -82,7 +82,9 @@ async function restore(manager: ThermalPrinterManager): Promise<void> {
 - `discover()` lists candidates, each with a `connection` ready to be opened and saved. For a USB printer, it also
   returns the IEEE 1284 ID that the printer reports (`deviceId`), the model in `printerModels()` that the ID names
   (`model`) and the command language it reports (`language`). Network printers cannot be found this way: the user enters
-  their address.
+  their address. It fails when the addon of this package or of `@lakutata/serial` is not built or cannot be loaded
+  (for example, when Smart App Control or another application control policy of Windows blocks an unsigned `.node`
+  file).
 - `open(definition, name?)` opens a printer once for its device: opening the same device again returns the same
   object (with its first definition), so that two queues never mix their data on one printer.
 - `get(name)` returns a printer by its name, `names()` lists the names, `openPrinters()` lists the open printers, and

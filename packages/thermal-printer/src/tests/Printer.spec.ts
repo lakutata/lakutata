@@ -391,6 +391,9 @@ describe('The thermal printers', (): void => {
                 manufacturer: 'EPSON',
                 product: 'TM-T88VI'
             }])
+            //An erased serial number (0xFF, read as ÿ): none
+            writeFileSync(path.join(device, 'serial'), '\u00FF\n')
+            assert.strictEqual((await listLinuxUsbPrinters(root))[0]!.serialNumber, undefined)
             assert.deepStrictEqual(await listLinuxUsbPrinters(path.join(root, 'nowhere')), [])
         } finally {
             rmSync(root, {recursive: true, force: true})

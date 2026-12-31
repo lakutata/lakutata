@@ -27,6 +27,9 @@ if (native && !existsSync(path.join(root, 'build/Release/thermal_printer.node'))
 // The addon not built (its install script not run): an error telling how to build it
 const MISSING = 'The addon of @lakutata/thermal-printer (build/Release/thermal_printer.node) is not built: the install script of the package did not run. Bun and pnpm run it only for the dependencies they trust (trustedDependencies in the package.json for Bun, pnpm approve-builds for pnpm): allow it, then install again or run npm rebuild @lakutata/thermal-printer.'
 const NONE = 'The addon of @lakutata/thermal-printer exists on macOS and Windows only'
+// The addon there but not loaded (a file of another Node.js, or blocked: Smart App Control and the other application
+// control policies of Windows block an unsigned file): its error kept, told as the addon's
+const FAILED = 'The addon of @lakutata/thermal-printer (build/Release/thermal_printer.node) could not be loaded: '
 
 await writeFile(path.join(root, 'dist/esm/lib/Addon.js'), `import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
@@ -38,7 +41,7 @@ export function loadAddon() {
         loaded = createRequire(import.meta.url)(fileURLToPath(new URL('../../../build/Release/thermal_printer.node', import.meta.url)));
     } catch (error) {
         if (error?.code === 'MODULE_NOT_FOUND') throw new Error(${JSON.stringify(MISSING)}, {cause: error});
-        throw error;
+        throw new Error(${JSON.stringify(FAILED)} + error?.message, {cause: error});
     }
     return loaded;
 }
@@ -54,7 +57,7 @@ function loadAddon() {
         loaded = require(require("node:path").join(__dirname, "..", "..", "..", "build", "Release", "thermal_printer.node"));
     } catch (error) {
         if (error?.code === 'MODULE_NOT_FOUND') throw new Error(${JSON.stringify(MISSING)}, {cause: error});
-        throw error;
+        throw new Error(${JSON.stringify(FAILED)} + error?.message, {cause: error});
     }
     return loaded;
 }

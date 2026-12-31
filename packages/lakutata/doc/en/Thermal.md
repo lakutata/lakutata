@@ -83,7 +83,8 @@ async function restore(manager: ThermalPrinterManager): Promise<void> {
 
 - `discover()` finds USB printers (with the IEEE 1284 ID they report, the model it names in the table and their
   command language), system print queues, and serial and Bluetooth ports. Network printers are not found this way: their
-  address is entered.
+  address is entered. It fails when a native addon it needs is not built or cannot be loaded (for example, when Smart
+  App Control or another application control policy of Windows blocks an unsigned `.node` file).
 - `open()` creates a `ThermalPrinter` once for each device: opening the same device again returns the same object, so
   that two queues never mix their data on one printer. `get(name)` returns it by name, and `close()` closes it.
 - `printer.definition` is the JSON to save; `validatePrinterDefinition()` checks a saved one.
@@ -164,9 +165,9 @@ async function label(printer: ThermalPrinter, barcode: Barcode): Promise<void> {
 | Option | What it does |
 |---|---|
 | `cut` | Cut after each page, on a printer with a cutter: `'partial'` (a half cut) or `'full'` (or `true`); on ESC/POS, TSPL and ZPL. Nothing is cut by default |
-| `feed` | ESC/POS: the paper pushed out after each page, in millimetres (`15`: past a tear bar 15 mm away). 0 by default. It does not depend on `cut` |
+| `feed` | ESC/POS: the paper pushed out after each page, in millimetres (`15`: past a tear bar 15 mm away), sent as blank rows. 0 by default. It does not depend on `cut` |
 | `drawer` | ESC/POS: open the cash drawer after the last page |
-| `skipBlank` | ESC/POS and TSPL: blank stretches of a millimetre or more are not sent (ESC/POS feeds the paper over them), so a receipt takes fewer bytes. On by default; `false` for a printer whose gaps come out too short or too long |
+| `skipBlank` | ESC/POS and TSPL: blank stretches of a millimetre or more are not sent (ESC/POS feeds the paper over them), so a receipt takes fewer bytes. On by default for TSPL. Off by default for ESC/POS, as many receipt printers feed too little; `true` for a printer whose gaps come out at the right length with it |
 | `language` | The command language when there is no `model`: `'escpos'`, `'tspl'`, `'zpl'` |
 | `copies`, `sensor`, `gap`, `density`, `speed` | Label printers: copies, how labels are detected (gap, black mark, continuous), darkness, speed |
 
